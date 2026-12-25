@@ -18,7 +18,7 @@ import android.view.WindowManager;
  * the focused window, which has to stay the game's while the player touches this one.
  *
  * In the style of the pause screen, with what the runtime finds in the running game (Live): a map made of the
- * game's own map pictures, the player's items, and the buttons that record what the rest needs. It asks for the map at the screen's pace while
+ * game's own map pictures, the player's items and quests. It asks for the map at the screen's pace while
  * its tab is open, for the rest twice a second, and draws only when something changed.
  */
 final class SecondScreen extends Presentation {
@@ -151,8 +151,6 @@ final class SecondScreen extends Presentation {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {null, null, null};
-        static final int[] COMMANDS = {0, 0, 0};
         // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
         static final String[] KINDS = {"RESTORE", "ENHANCE", "SUPPORT", "MATERIAL", "KEY ITEMS", "FISH", "OTHER"};
 
@@ -276,13 +274,7 @@ final class SecondScreen extends Presentation {
 
         private float listTop() { return 40 * u(); }
 
-        private float listBottom() { return getHeight() - 18.5f * u(); }
-
-        private float buttonTop() { return getHeight() - 17 * u(); }
-
-        private float buttonBottom() { return getHeight() - 8 * u(); }
-
-        private float buttonRight() { return (tab == 0 ? 36 : 50) * u(); }
+        private float listBottom() { return getHeight() - (tab == 2 ? 16 : 8) * u(); }  // the money is below the items
 
         private static final float ROW = 8;
 
@@ -424,8 +416,6 @@ final class SecondScreen extends Presentation {
         private void tap(float x, float y) {
             if (y < tabBottom() + 3 * u()) {
                 for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
-            } else if (BUTTONS[tab] != null && y >= buttonTop() && y < buttonBottom() && x < buttonRight()) {
-                Live.send(COMMANDS[tab]);
             } else if (tab == 2 && live.money != null && y >= 35 * u() && y < 43.5f * u()) {
                 for (int k = 0; k <= kinds(); k++)
                     if (x >= kindLeft(k) && x < kindLeft(k + 1)) {
@@ -519,12 +509,6 @@ final class SecondScreen extends Presentation {
             else if (tab == 1) quests(c);
             else items(c);
 
-            if (BUTTONS[tab] != null) {
-                fill.setColor(INK);
-                c.drawRect(4 * u, buttonTop(), buttonRight(), buttonBottom(), fill);
-                text.setColor(PAPER);
-                c.drawText(BUTTONS[tab], 7 * u, buttonTop() + 6 * u, text);
-            }
             text.setColor(INK);
             text.setTextSize(3.2f * u);
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
@@ -698,7 +682,7 @@ final class SecondScreen extends Presentation {
             }
             c.restore();
             String g = live.money + " G";
-            c.drawText(g, w - 4 * u - text.measureText(g), buttonTop() + 6 * u, text);
+            c.drawText(g, w - 4 * u - text.measureText(g), getHeight() - 11 * u, text);
         }
     }
 }

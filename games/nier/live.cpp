@@ -838,9 +838,13 @@ std::string text_state() {
         s += "item\t" + std::to_string(i.id) + "\t" + std::to_string(i.count) + "\t" + (n == g_names.end() ? "" : n->second) + "\t" +
              std::to_string(int(item_kind(i.id))) + "\t" + (nier::use::ready() && usable(i.id) ? "1" : "0") + "\n";
     }
+    const auto one_line = [](std::string t) {  // the game breaks the lines of long ones
+        std::replace_if(t.begin(), t.end(), [](char c) { return c == '\n' || c == '\r' || c == '\t'; }, ' ');
+        return t;
+    };
     for (const auto& [number, state] : g_quests)
-        s += "quest\t" + std::to_string(number) + "\t" + std::to_string(int(state.kind)) + "\t" + quest_name(g_quest_texts, number) +
-             "\t" + quest_help(g_quest_texts, number, state) + "\n";
+        s += "quest\t" + std::to_string(number) + "\t" + std::to_string(int(state.kind)) + "\t" + one_line(quest_name(g_quest_texts, number)) +
+             "\t" + one_line(quest_help(g_quest_texts, number, state)) + "\n";
     return s;
 }
 
