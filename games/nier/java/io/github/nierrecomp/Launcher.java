@@ -61,6 +61,7 @@ import java.util.Map;
  *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
+ *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
@@ -413,6 +414,10 @@ public class Launcher extends Activity {
                 new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
         options.add(new Option("NX_SECOND_SCREEN", "Segunda pantalla", "Second screen", new String[] {"1", "0"},
                 new String[] {"Activada", "Desactivada"}, new String[] {"On", "Off"}, 0));
+        options.add(new Option("NX_HIDE_MINIMAP", "Minimapa en la pantalla principal", "Main screen minimap",
+                new String[] {"0", "1"},
+                new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},
+                new String[] {"Shown", "Hidden (while the second screen shows it)"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
                 new String[] {"Activados", "Desactivados"}, new String[] {"On", "Off"}, 0));
         options.add(new Option("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls",

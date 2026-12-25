@@ -183,6 +183,8 @@ void sets_log();
 void ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c,
                    const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
                    const ProgramLayout& layout);
+// Before each draw: true when it is of an element that is to be left out of the picture (UiQuadWatch::hidden).
+bool ui_quad_hidden(uint32_t mode, bool indexed, const Cmd& c, const ShaderInfo* vs, const ShaderInfo* fs);
 // nvn_draw.cpp: `img` is a target of the open pass that a draw or clear of the pass wrote.
 bool pass_wrote(const GpuImage* img);
 void written_cpu_write(const uint8_t* p, uint64_t size);       // replay-time guest writes (logged when they meet one)

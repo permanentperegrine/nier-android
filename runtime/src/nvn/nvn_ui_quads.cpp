@@ -47,6 +47,7 @@ UiQuadCounts g_counts;
 GpuImage g_canvas, g_white;
 VkImageView g_canvas_view = VK_NULL_HANDLE;
 bool g_failed = false;
+bool g_border_seen = false;  // in this frame
 
 bool make_image(GpuImage& img, VkImageView& view, uint32_t side, VkImageUsageFlags usage) {
     VkDevice d = vk_device();
@@ -248,6 +249,41 @@ void forget_ui_picture(uint64_t id) {
     g_forget.push_back(id);
 }
 
+bool replay::ui_quad_hidden(uint32_t mode, bool indexed, const Cmd& c, const ShaderInfo* vs, const ShaderInfo* fs) {
+    if (!g_watched || !fs || mode != 4) return false;
+    const UiQuadWatch& w = g_watch;
+    if (!w.hidden || vs->hash != w.vs) return false;
+    const bool border = fs->hash == w.border_fs[0] || fs->hash == w.border_fs[1], icons = fs->hash == w.icons_fs;
+    if ((!border && !icons && fs->hash != w.fs) || !w.hidden()) return false;
+    if (!border && !icons) return g_border_seen;
+    const int count = indexed ? c.i[0] : c.i[1];
+    float block[8];
+    if (count < 6 || count % 6 != 0 || (border && count != 6 && count != 54) || !block_floats(1, block, 8)) return false;
+    float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+    for (int quad = 0; quad * 6 < count; quad++) {
+        float lo[2], hi[2];
+        if (!corners(0, 2, indexed, c, quad, lo, hi)) return false;
+        for (int k = 0; k < 4; k++) {
+            const float u = k & 1 ? hi[0] : lo[0], v = k & 2 ? hi[1] : lo[1];
+            const float x = block[0] * u + block[1] * v + block[3], y = block[4] * u + block[5] * v + block[7];
+            box[0] = std::min(box[0], x), box[1] = std::min(box[1], y), box[2] = std::max(box[2], x), box[3] = std::max(box[3], y);
+        }
+    }
+    const float x = (box[0] + box[2]) / 2, y = (box[1] + box[3]) / 2;
+    if (icons)
+        return g_border_seen && x >= w.icons_area[0] && y >= w.icons_area[1] && x <= w.icons_area[2] && y <= w.icons_area[3];
+    if (count == 54) {
+        bool same = true;
+        for (int k = 0; k < 4; k++) same &= std::fabs(box[k] - w.border[k]) < 4;
+        g_border_seen |= same;
+        return same;
+    }
+    // A mark at a corner: 20 wide, its middle 6 inside.
+    const auto near = [](float a, float from, float to) { return std::fabs(a - from - 6) < 3 || std::fabs(a - to + 6) < 3; };
+    return g_border_seen && box[2] - box[0] < 24 && box[3] - box[1] < 24 && near(x, w.border[0], w.border[2]) &&
+           near(y, w.border[1], w.border[3]);
+}
+
 void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c,
                            const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
                            const ProgramLayout& layout) {
@@ -363,7 +399,7 @@ void ui_quads_present() {
         g_forget.clear();
     }
     g_watch.frame(g_quads);
-    g_quads.quads.clear(), g_quads.has_view = false;
+    g_quads.quads.clear(), g_quads.has_view = false, g_border_seen = false;
 }
 
 }  // namespace nx::nvn

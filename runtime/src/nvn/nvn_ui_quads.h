@@ -39,6 +39,11 @@ struct UiQuadWatch {
     float icons_area[4] = {0, 0, 1600, 900};  // left, top, right, bottom: icons with their middle elsewhere are left out
     std::string view_vs, view_fs;  // a draw of every 3D frame whose vertex uniform block 0 starts with the view matrix
     std::function<bool()> wanted;  // false costs nothing
+    // The element that the quads are in, for leaving it out of the game's picture while `hidden` says so: its frame, of nine
+    // quads and a mark at each corner, comes first. Everything else on the screen stays, and so do the calls below.
+    std::string border_fs[2];
+    float border[4] = {};  // left, top, right, bottom
+    std::function<bool()> hidden;
     // On the thread that replays the game's commands.
     std::function<void(const UiFrame&)> frame;
     std::function<void(UiPicture&&)> picture;

@@ -927,7 +927,8 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     set_dynamic(cb, vp, sc);
 
     trace_skin(indexed, c, vs, fs);
-    if (indexed) {
+    if (ui_quad_hidden(mode, indexed, c, vs, fs)) {  // nothing drawn, the rest as always (nvn_ui_quads.cpp)
+    } else if (indexed) {
         uint32_t count = uint32_t(c.i[0]);
         if (exp_draw && exp3d == 2) count = std::min(count, 3u);
         if (g_bound.has_index && g_bound.index.buffer == in.index.buffer && g_bound.index.offset == in.index.offset &&

@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -698,6 +699,14 @@ void watch_quads() {
     std::copy(area, area + 4, w.icons_area);
     w.view_vs = "833624c03e17b4ae", w.view_fs = "089e6f0adee3a387";  // a full-screen pass of the 3D
     w.wanted = [] { return plat::monotonic_ns() < g_own_until.load(); };
+    // The launcher's "Main screen minimap": hidden, but only while the second screen is there to show one.
+    if (const char* e = std::getenv("NX_HIDE_MINIMAP"); e && e[0] == '1') {
+        w.border_fs[0] = "db501c4d4c142e11", w.border_fs[1] = "5a05b9f46313f632";
+        const float half = kMapSide / 2, border[4] = {kMapX - half, kMapY - half, kMapX + half, kMapY + half};
+        std::copy(border, border + 4, w.border);
+        w.hidden = w.wanted;
+        log("live: the game's minimap is hidden while the second screen shows one");
+    }
     w.frame = take_quads;
     w.picture = take_picture;
     nvn::set_ui_quad_watch(std::move(w));
