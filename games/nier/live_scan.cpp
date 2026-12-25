@@ -1,0 +1,368 @@
+#include "live_scan.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#if defined(__linux__)
+#include <sys/uio.h>
+#include <unistd.h>
+#endif
+
+namespace nier::live {
+
+namespace {
+
+constexpr size_t kPage = 4096, kBlock = 1 << 20;
+
+bool copy_some(uint64_t address, uint8_t* out, size_t size, size_t& got) {
+#if defined(__linux__)
+    iovec to{out, size}, from{reinterpret_cast<void*>(address), size};
+    const ssize_t n = process_vm_readv(getpid(), &to, 1, &from, 1, 0);
+    got = n > 0 ? size_t(n) : 0;
+    return got > 0;
+#else
+    (void)address, (void)out, (void)size;
+    got = 0;
+    return false;
+#endif
+}
+
+bool all_zero(const uint8_t* p, size_t n) { return n == 0 || (p[0] == 0 && std::memcmp(p, p + 1, n - 1) == 0); }
+
+template <class T>
+T at(const uint8_t* p) {
+    T v;
+    std::memcpy(&v, p, sizeof v);
+    return v;
+}
+
+}  // namespace
+
+bool read_memory(uint64_t address, void* out, size_t size) {
+    uint8_t* p = static_cast<uint8_t*>(out);
+    bool any = false;
+    while (size) {
+        size_t got = 0;
+        if (copy_some(address, p, size, got)) {
+            any = true;
+        } else {  // an unmapped page: zeros, and on with the next one
+            got = std::min<size_t>(size, kPage - address % kPage);
+            std::memset(p, 0, got);
+        }
+        address += got, p += got, size -= got;
+    }
+    return any;
+}
+
+void each_block(Range r, size_t overlap, const std::function<bool(uint64_t, const uint8_t*, size_t)>& fn) {
+    std::vector<uint8_t> buf(kBlock + overlap);
+    for (uint64_t a = r.from; a < r.to; a += kBlock) {
+        const size_t n = size_t(std::min<uint64_t>(kBlock + overlap, r.to - a));
+        if (!read_memory(a, buf.data(), n) || all_zero(buf.data(), n)) continue;
+        if (!fn(a, buf.data(), n)) return;
+    }
+}
+
+// ---- items ----
+
+bool slot_used(const Slot& s) { return s.status == kSlotUsed && s.id < 20000 && s.count >= 1 && s.count <= 9999; }
+bool slot_empty(const Slot& s) { return s.id == kNone && (s.status == kNone || s.status == 0) && (s.count == 0 || s.count == kNone); }
+
+std::vector<Slot> read_slots(uint64_t address, int count) {
+    std::vector<Slot> s(count);
+    if (!read_memory(address, s.data(), s.size() * sizeof(Slot))) s.clear();
+    return s;
+}
+
+std::vector<ItemTable> find_item_tables(const std::vector<Range>& ranges) {
+    std::vector<ItemTable> found;
+    auto known = [&](uint64_t a) {
+        for (const ItemTable& t : found)
+            if (a >= t.address && a < t.address + uint64_t(t.run) * sizeof(Slot)) return true;
+        return false;
+    };
+    for (const Range& r : ranges)
+        each_block(r, 16, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (size_t k = 4; k + 8 <= n; k += 4) {
+                if (at<uint32_t>(p + k) != kSlotUsed) continue;
+                if (!slot_used(at<Slot>(p + k - 4))) continue;
+                const uint64_t here = base + k - 4;
+                if (known(here)) continue;
+                // The slots around it: twice the table (the items left in the player's last body follow it).
+                const int around = 2 * kItemSlots;
+                const uint64_t back = std::min<uint64_t>((here - r.from) / sizeof(Slot), around);
+                const uint64_t ahead = std::min<uint64_t>((r.to - here) / sizeof(Slot), around);
+                std::vector<Slot> s = read_slots(here - back * sizeof(Slot), int(back + ahead));
+                if (s.empty()) continue;
+                auto good = [&](size_t i) { return slot_used(s[i]) || slot_empty(s[i]); };
+                size_t lo = size_t(back), hi = size_t(back);
+                while (lo > 0 && good(lo - 1)) lo--;
+                while (hi < s.size() && good(hi)) hi++;
+                if (hi - lo < size_t(kItemSlots)) continue;
+                ItemTable t{here - (back - lo) * sizeof(Slot), int(hi - lo), 0};
+                std::vector<uint32_t> ids;
+                for (size_t i = lo; i < lo + kItemSlots; i++)
+                    if (slot_used(s[i])) ids.push_back(s[i].id);
+                t.used = int(ids.size());
+                std::sort(ids.begin(), ids.end());  // the game stacks an item in one slot
+                const size_t distinct = size_t(std::unique(ids.begin(), ids.end()) - ids.begin());
+                if (distinct * 10 < ids.size() * 9) continue;
+                found.push_back(t);
+            }
+            return found.size() < 64;
+        });
+    return found;
+}
+
+std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges, std::string& how) {
+    // Three items whose ids are known and follow each other; the records of a table are a fixed distance apart.
+    static const char* const names[3] = {"item_mt_machine_S", "item_mt_machine_M", "item_mt_machine_L"};
+    constexpr uint32_t kFirst = 580;
+    std::vector<uint64_t> spots[3], pointers[3];
+    for (const Range& r : ranges)
+        each_block(r, 32, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (const uint8_t *q = p, *end = p + std::min(n, kBlock); q < end;) {
+                q = static_cast<const uint8_t*>(std::memchr(q, 'i', size_t(end - q)));
+                if (!q) break;
+                if (size_t(p + n - q) >= 18 && std::memcmp(q, names[0], 16) == 0 && q[17] == 0)
+                    for (int k = 0; k < 3; k++)
+                        if (q[16] == uint8_t(names[k][16]) && spots[k].size() < 256) spots[k].push_back(base + (q - p));
+                q++;
+            }
+            return true;
+        });
+    how = "names seen " + std::to_string(spots[0].size()) + "/" + std::to_string(spots[1].size()) + "/" +
+          std::to_string(spots[2].size());
+    std::map<uint32_t, std::string> out;
+    if (spots[0].empty() || spots[1].empty() || spots[2].empty()) return out;
+
+    auto text = [](uint64_t a) {
+        char s[64] = {};
+        read_memory(a, s, sizeof s - 1);
+        size_t n = 0;
+        while (n < 63 && (std::isalnum(uint8_t(s[n])) || s[n] == '_')) n++;
+        return n >= 3 && s[n] == 0 ? std::string(s, n) : std::string();
+    };
+    auto u32 = [](uint64_t a) { uint32_t v = 0; read_memory(a, &v, 4); return v; };
+    auto u64 = [](uint64_t a) { uint64_t v = 0; read_memory(a, &v, 8); return v; };
+    auto from = [&](const std::vector<uint64_t> (&where)[3], bool pointer) {
+        for (uint64_t a : where[0])
+            for (uint64_t b : where[1]) {
+                const int64_t stride = int64_t(b - a);
+                if (stride < 8 || stride > 4096 || stride % 4) continue;
+                if (std::find(where[2].begin(), where[2].end(), b + stride) == where[2].end()) continue;
+                for (int64_t d = -stride; d <= stride; d += 4) {
+                    if (u32(a + d) != kFirst || u32(b + d) != kFirst + 1 || u32(b + stride + d) != kFirst + 2) continue;
+                    for (int dir = -1; dir <= 1; dir += 2) {
+                        int bad = 0;
+                        for (int64_t k = dir < 0 ? -1 : 0; std::llabs(k) < 4000 && bad < 8; k += dir) {
+                            const uint64_t rec = a + k * stride;
+                            const uint32_t id = u32(rec + d);
+                            const std::string s = id < 20000 ? text(pointer ? u64(rec) : rec) : std::string();
+                            if (s.empty()) bad++;
+                            else bad = 0, out.emplace(id, s);
+                        }
+                    }
+                    how += std::string(pointer ? ", table of pointers" : ", table of names") + " at " +
+                           std::to_string(a) + " stride " + std::to_string(stride) + " id at " + std::to_string(d);
+                    return true;
+                }
+            }
+        return false;
+    };
+    if (from(spots, false)) return out;
+    for (const Range& r : ranges)
+        each_block(r, 0, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (size_t k = 0; k + 8 <= n; k += 8) {
+                const uint64_t v = at<uint64_t>(p + k);
+                if (v < ranges.front().from && v < ranges.back().from) continue;
+                for (int j = 0; j < 3; j++)
+                    if (pointers[j].size() < 256 && std::find(spots[j].begin(), spots[j].end(), v) != spots[j].end())
+                        pointers[j].push_back(base + k);
+            }
+            return true;
+        });
+    how += ", pointers " + std::to_string(pointers[0].size()) + "/" + std::to_string(pointers[1].size()) + "/" +
+           std::to_string(pointers[2].size());
+    from(pointers, true);
+    return out;
+}
+
+// ---- classes ----
+
+Classes find_classes(const Module& m) {
+    Classes c;
+    c.data = m.data;
+    c.is_vtable.assign(size_t(m.data.size() / 8 + 1), false);
+    std::vector<uint8_t> ro(m.ro.size());
+    if (!ro.empty()) read_memory(m.ro.from, ro.data(), ro.size());
+    auto class_name = [&](uint64_t a) {  // an Itanium type name: "N6app5cItemE", "6Pl0000"
+        std::string s;
+        if (!m.ro.has(a)) return s;
+        const size_t o = size_t(a - m.ro.from);
+        size_t n = 0;
+        while (o + n < ro.size() && n < 200 && (std::isalnum(ro[o + n]) || ro[o + n] == '_')) n++;
+        if (n < 3 || o + n >= ro.size() || ro[o + n]) return s;
+        if (ro[o] != 'N' && ro[o] != 'S' && !std::isdigit(ro[o])) return s;
+        s.assign(reinterpret_cast<const char*>(&ro[o]), n);
+        return s;
+    };
+    std::vector<uint8_t> d(m.data.size());
+    if (d.empty()) return c;
+    read_memory(m.data.from, d.data(), d.size());
+    const size_t words = d.size() / 8;
+    auto w = [&](size_t k) { return at<uint64_t>(&d[k * 8]); };
+    std::unordered_map<uint64_t, std::string> types;
+    for (size_t k = 0; k + 1 < words; k++)
+        if (m.all.has(w(k)) && !m.text.has(w(k)) && m.ro.has(w(k + 1)))
+            if (std::string s = class_name(w(k + 1)); !s.empty()) types.emplace(m.data.from + k * 8, std::move(s));
+    for (size_t k = 1; k + 1 < words; k++) {
+        if (!m.text.has(w(k + 1)) || (w(k + 1) & 3)) continue;
+        const int64_t top = int64_t(w(k - 1));
+        if (top > 0 || top < -0x100000) continue;
+        const uint64_t type = w(k);
+        auto t = types.find(type);
+        if (t == types.end() && (type || top)) continue;  // no type information: two zero words
+        const uint64_t v = m.data.from + (k + 1) * 8;
+        c.is_vtable[k + 1] = true;
+        c.name.emplace(v, t == types.end() ? std::string() : t->second + (top ? " (base at " + std::to_string(-top) + ")" : ""));
+    }
+    return c;
+}
+
+std::map<uint64_t, Instances> count_instances(const Classes& c, const std::vector<Range>& ranges) {
+    std::map<uint64_t, Instances> out;
+    for (const Range& r : ranges)
+        each_block(r, 0, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (size_t k = 0; k + 8 <= n; k += 8) {
+                const uint64_t v = at<uint64_t>(p + k);
+                if (!c.has(v)) continue;
+                Instances& i = out[v];
+                if (i.count < 4) i.first[i.count] = base + k;
+                i.count++;
+            }
+            return true;
+        });
+    return out;
+}
+
+// ---- strings ----
+
+std::map<std::string, uint64_t> find_strings(const std::vector<Range>& ranges, const std::vector<std::string>& words,
+                                             size_t limit) {
+    static const std::vector<bool> plain = [] {
+        std::vector<bool> t(256);
+        for (int k = 0; k < 256; k++) t[k] = (k < 128 && std::isalnum(k)) || k == '_' || k == '-' || k == '.' || k == '/';
+        return t;
+    }();
+    std::map<std::string, uint64_t> out;
+    auto take = [&](const std::string& s, uint64_t a) {
+        std::string low = s;
+        for (char& ch : low) ch = char(std::tolower(uint8_t(ch)));
+        for (const std::string& word : words)
+            if (low.find(word) != std::string::npos) {
+                out.emplace(s, a);
+                return;
+            }
+    };
+    for (const Range& r : ranges)
+        each_block(r, 128, [&](uint64_t base, const uint8_t* p, size_t n) {
+            const size_t end = std::min(n, kBlock);
+            // `step` 1: ASCII, 2: UTF-16. A string starts after something that is not a character of one.
+            for (size_t step = 1; step <= 2; step++) {
+                auto ok = [&](size_t k) { return k + step <= n && plain[p[k]] && (step == 1 || p[k + 1] == 0); };
+                for (size_t k = 0; k < end;) {
+                    if (!ok(k)) {
+                        k += step;
+                        continue;
+                    }
+                    size_t e = k;
+                    while (e - k < 64 * step && ok(e)) e += step;
+                    const size_t len = (e - k) / step;
+                    const bool ends = e + step <= n && p[e] == 0 && (step == 1 || p[e + 1] == 0);
+                    if (len >= 5 && len < 64 && ends) {
+                        std::string s;
+                        for (size_t q = k; q < e; q += step) s += char(p[q]);
+                        take(s, base + k);
+                    }
+                    k = e + step;
+                }
+            }
+            return out.size() < limit;
+        });
+    return out;
+}
+
+// ---- the player ----
+
+namespace {
+float distance(const Walk::Point& a, const float* f) { return std::hypot(a.x - f[0], a.y - f[1], a.z - f[2]); }
+constexpr float kStill = 0.02f;
+constexpr size_t kMaxPoints = 8u << 20;  // 24 bytes each
+}  // namespace
+
+void Walk::begin(const std::vector<Range>& ranges) {
+    points_.clear();
+    for (const Range& r : ranges)
+        each_block(r, 0, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (size_t k = 0; k + 16 <= n; k += 16) {
+                if (at<uint32_t>(p + k + 12) != 0x3F800000u) continue;
+                float f[3];
+                std::memcpy(f, p + k, 12);
+                bool good = true;
+                for (float v : f) good &= std::isfinite(v) && std::fabs(v) < 20000.0f;
+                if (!good || std::fabs(f[0]) + std::fabs(f[2]) < 1.5f) continue;  // units, colours, the origin
+                points_.push_back({base + k, f[0], f[1], f[2]});
+            }
+            return points_.size() < kMaxPoints;
+        });
+}
+
+void Walk::refresh(const std::function<bool(Point&, const float*)>& keep) {
+    std::vector<uint8_t> buf(kBlock);
+    uint64_t have = ~0ull;
+    size_t out = 0;
+    for (size_t k = 0; k < points_.size(); k++) {
+        Point p = points_[k];
+        const uint64_t block = p.address & ~uint64_t(kBlock - 1);
+        float f[4] = {};
+        // Many points in a block: the whole block at once; when few are left, each by itself.
+        if (points_.size() > 20000) {
+            if (block != have) read_memory(block, buf.data(), buf.size()), have = block;
+            std::memcpy(f, &buf[size_t(p.address - block)], 16);
+        } else {
+            read_memory(p.address, f, 16);
+        }
+        if (f[3] == 1.0f && std::isfinite(f[0]) && std::isfinite(f[1]) && std::isfinite(f[2]) && keep(p, f))
+            points_[out++] = p;
+    }
+    points_.resize(out);
+}
+
+void Walk::still() {
+    refresh([](Point& p, const float* f) { return distance(p, f) < kStill; });
+}
+void Walk::mark() {
+    refresh([](Point& p, const float* f) { return p.x = f[0], p.y = f[1], p.z = f[2], true; });
+}
+void Walk::moved(float least, float most) {
+    refresh([=](Point& p, const float* f) {
+        const float d = distance(p, f);
+        return d >= least && d <= most;
+    });
+}
+
+std::vector<std::vector<Walk::Point>> clusters(const std::vector<Walk::Point>& points, float radius) {
+    std::vector<std::vector<Walk::Point>> out;
+    for (const Walk::Point& p : points) {
+        const float f[3] = {p.x, p.y, p.z};
+        auto it = std::find_if(out.begin(), out.end(), [&](const auto& c) { return distance(c.front(), f) < radius; });
+        if (it != out.end()) it->push_back(p);
+        else if (out.size() < 4096) out.push_back({p});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
+    return out;
+}
+
+}  // namespace nier::live

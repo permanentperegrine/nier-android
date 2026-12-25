@@ -7,11 +7,15 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace nier {
 
 // Distinct code blocks written, or -1 with `error` set. progress(done, total) counts the DAT archives.
 long extract_shaders(const std::string& data000_cpk, const std::string& out_dir,
                      const std::function<void(int, int)>& progress, std::string& error);
+
+// The paths of the files in a CPK, empty with `error` set when it cannot be read.
+std::vector<std::string> list_cpk(const std::string& cpk, std::string& error);
 
 }  // namespace nier

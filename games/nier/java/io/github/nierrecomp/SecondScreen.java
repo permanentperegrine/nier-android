@@ -17,8 +17,9 @@ import android.view.WindowManager;
  * The window on the second display (GameActivity). It never takes the focus: the controller's buttons and sticks go to
  * the focused window, which has to stay the game's while the player touches this one.
  *
- * For now a test panel in the style of the pause screen: tabs, and what each touch does. It draws only when something
- * changes, so it costs the game nothing while nobody touches it.
+ * In the style of the pause screen, with what the runtime finds in the running game (Live): the player's items, their
+ * position once a walk was recorded, and the buttons that record what the map and the quests need. It asks twice a
+ * second and draws only when something changed.
  */
 final class SecondScreen extends Presentation {
     private Panel panel;
@@ -56,16 +57,63 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
+        static final String[] BUTTONS = {"Record a walk", "Record this screen", "Look for my items"};
+        static final int[] COMMANDS = {Live.RECORD_WALK, Live.RECORD_SCREEN, Live.FIND_ITEMS};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int tab, taps, stolen, fingers;
-        private final float[] fx = new float[10], fy = new float[10];
+        private int tab, stolen;
+        private String state = "";
+        private final Live.State live = new Live.State();
+        private float scroll, downY, lastY;
+        private boolean dragging;
+        private final java.util.ArrayList<float[]> trail = new java.util.ArrayList<>();  // x, z
 
         Panel(Context c) {
             super(c);
             text.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             line.setStyle(Paint.Style.STROKE);
+        }
+
+        private final Runnable poll = new Runnable() {
+            @Override
+            public void run() {
+                show(Live.read());
+                postDelayed(this, 500);
+            }
+        };
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            post(poll);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            removeCallbacks(poll);
+            super.onDetachedFromWindow();
+        }
+
+        void show(String now) {
+            if (now.equals(state)) return;
+            state = now;
+            live.parse(now);
+            if (live.player != null) {
+                float[] last = trail.isEmpty() ? null : trail.get(trail.size() - 1);
+                float x = live.player[0], z = live.player[2];
+                float d = last == null ? 1e9f : (float) Math.hypot(x - last[0], z - last[1]);
+                if (last != null && d > 200) trail.clear();  // another area
+                if (d > 0.5f) trail.add(new float[] {x, z});
+                if (trail.size() > 4000) trail.subList(0, 1000).clear();
+            }
+            invalidate();
+        }
+
+        void pick(int k) {
+            tab = k;
+            scroll = 0;
+            invalidate();
         }
 
         void stolen() {
@@ -84,24 +132,50 @@ final class SecondScreen extends Presentation {
 
         private float tabBottom() { return 15 * u(); }
 
+        private float listTop() { return 40 * u(); }
+
+        private float listBottom() { return getHeight() - 20 * u(); }
+
+        private float buttonTop() { return getHeight() - 17 * u(); }
+
+        private float buttonBottom() { return getHeight() - 8 * u(); }
+
+        private static final float ROW = 9.5f;
+
+        private float maxScroll() {
+            return Math.max(0, live.items.size() * ROW * u() - (listBottom() - listTop()));
+        }
+
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-                float x = e.getX(e.getActionIndex()), y = e.getY(e.getActionIndex());
-                taps++;
-                if (y < tabBottom() + 3 * u())
-                    for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) tab = k;
+            float y = e.getY();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downY = lastY = y;
+                    dragging = false;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(y - downY) > 2 * u()) dragging = true;
+                    if (dragging && tab == 2) {
+                        scroll = Math.max(0, Math.min(maxScroll(), scroll + lastY - y));
+                        invalidate();
+                    }
+                    lastY = y;
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (!dragging) tap(e.getX(), y);
+                    break;
+                default:
             }
-            fingers = 0;
-            if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL)
-                for (int k = 0; k < e.getPointerCount() && fingers < fx.length; k++) {
-                    if (action == MotionEvent.ACTION_POINTER_UP && k == e.getActionIndex()) continue;
-                    fx[fingers] = e.getX(k);
-                    fy[fingers++] = e.getY(k);
-                }
-            invalidate();
             return true;
+        }
+
+        private void tap(float x, float y) {
+            if (y < tabBottom() + 3 * u()) {
+                for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
+            } else if (y >= buttonTop() && y < buttonBottom()) {
+                Live.send(COMMANDS[tab]);
+            }
         }
 
         private void ornament(Canvas c, float y, float down) {
@@ -150,25 +224,78 @@ final class SecondScreen extends Presentation {
 
             text.setTextSize(4 * u);
             text.setLetterSpacing(0.04f);
-            String[] rows = {"Second screen test", "Screen: " + (int) w + " x " + (int) h, "Touches: " + taps,
-                    "Fingers down: " + fingers,
-                    stolen == 0 ? "Controller: stays with the game" : "Controller input taken from the game: " + stolen};
-            float y = 40 * u;
-            for (String row : rows) {
-                fill.setColor(BAR);
-                c.drawRect(4 * u, y, w - 4 * u, y + 7.5f * u, fill);
-                fill.setColor(INK);
-                c.drawRect(5.5f * u, y + 2.5f * u, 8 * u, y + 5 * u, fill);
-                c.drawText(row, 10 * u, y + 5.2f * u, text);
-                y += 9.5f * u;
-            }
+            if (tab == 0) map(c);
+            else if (tab == 1) lines(c, "Your quests will be shown here.", "To help find them, open the pause menu's",
+                    "map or quests, then press the button below.");
+            else items(c);
 
+            fill.setColor(INK);
+            c.drawRect(4 * u, buttonTop(), 50 * u, buttonBottom(), fill);
+            text.setColor(PAPER);
+            c.drawText(BUTTONS[tab], 7 * u, buttonTop() + 6 * u, text);
+            text.setColor(INK);
+            text.setTextSize(3.2f * u);
+            String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
+            c.drawText(s, w - 4 * u - text.measureText(s), 33 * u, text);
+        }
+
+        private void lines(Canvas c, String... rows) {
+            float y = listTop() + 5 * u();
+            for (String row : rows) {
+                c.drawText(row, 4 * u(), y, text);
+                y += 6.5f * u();
+            }
+        }
+
+        private void map(Canvas c) {
+            float u = u();
+            if (live.player == null) {
+                lines(c, "The map will be shown here.", "To find your position: in an open place, press", "the button "
+                        + "below and do what it says.");
+                return;
+            }
+            // Where the player has been, seen from above: 1 unit of the game is 1 of the layout's.
+            float cx = getWidth() / 2f, cy = (listTop() + listBottom()) / 2;
+            c.save();
+            c.clipRect(4 * u, listTop() - 4 * u, getWidth() - 4 * u, listBottom());
             line.setColor(INK);
             line.setStrokeWidth(0.5f * u);
-            for (int k = 0; k < fingers; k++) {
-                c.drawCircle(fx[k], fy[k], 7 * u, line);
-                c.drawCircle(fx[k], fy[k], 1 * u, fill);
+            for (int k = 1; k < trail.size(); k++) {
+                float[] a = trail.get(k - 1), b = trail.get(k);
+                c.drawLine(cx + (a[0] - live.player[0]) * u, cy + (a[1] - live.player[2]) * u,
+                        cx + (b[0] - live.player[0]) * u, cy + (b[1] - live.player[2]) * u, line);
             }
+            fill.setColor(INK);
+            c.drawCircle(cx, cy, 1.6f * u, fill);
+            c.drawCircle(cx, cy, 3 * u, line);
+            c.restore();
+            c.drawText(String.format(java.util.Locale.US, "%.0f  %.0f  %.0f", live.player[0], live.player[1], live.player[2]),
+                    55 * u, buttonTop() + 6 * u, text);
+        }
+
+        private void items(Canvas c) {
+            float u = u(), w = getWidth();
+            if (live.money == null) {
+                lines(c, "Your items will be shown here once a save", "is loaded. This can take a minute.");
+                return;
+            }
+            c.save();
+            c.clipRect(0, listTop(), w, listBottom());
+            float y = listTop() - Math.min(scroll, maxScroll());
+            for (String[] item : live.items) {
+                if (y > listTop() - ROW * u && y < listBottom()) {
+                    fill.setColor(BAR);
+                    c.drawRect(4 * u, y, w - 4 * u, y + 7.5f * u, fill);
+                    fill.setColor(INK);
+                    c.drawRect(5.5f * u, y + 2.5f * u, 8 * u, y + 5 * u, fill);
+                    c.drawText(item[0], 10 * u, y + 5.2f * u, text);
+                    c.drawText(item[1], w - 6 * u - text.measureText(item[1]), y + 5.2f * u, text);
+                }
+                y += ROW * u;
+            }
+            c.restore();
+            String g = live.money + " G";
+            c.drawText(g, w - 4 * u - text.measureText(g), buttonTop() + 6 * u, text);
         }
     }
 }

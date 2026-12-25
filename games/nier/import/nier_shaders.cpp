@@ -448,4 +448,16 @@ long extract_shaders(const std::string& data000_cpk, const std::string& out_dir,
     return -1;
 }
 
+std::vector<std::string> list_cpk(const std::string& path, std::string& error) {
+    std::vector<std::string> out;
+    try {
+        for (CpkFile& f : cpk_files(File(path))) out.push_back(std::move(f.path));
+    } catch (const Fail& e) {
+        error = e.what();
+    } catch (const std::bad_alloc&) {
+        error = "out of memory";
+    }
+    return out;
+}
+
 }  // namespace nier

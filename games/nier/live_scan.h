@@ -1,0 +1,101 @@
+// Finds what the second screen shows in the running game's memory (live.cpp): the item table, the names of the items,
+// the objects of a class and the player's position. It looks for the shape of the data, not for fixed addresses, so it
+// works on every region's build. It only reads. No dependency on the runtime: tests/live_scan_test.cpp.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace nier::live {
+
+struct Range {
+    uint64_t from = 0, to = 0;
+    bool has(uint64_t a) const { return a >= from && a < to; }
+    uint64_t size() const { return to > from ? to - from : 0; }
+};
+
+// Copies this process's memory, zeros where nothing is mapped (never faults). False when none of it could be read.
+bool read_memory(uint64_t address, void* out, size_t size);
+
+// Calls fn(address, data, size) over the range in blocks of up to 1 MiB, each with `overlap` bytes of the next one
+// behind it. Blocks that hold only zeros are skipped. fn returns false to stop.
+void each_block(Range r, size_t overlap, const std::function<bool(uint64_t, const uint8_t*, size_t)>& fn);
+
+// ---- items ----
+
+constexpr uint32_t kSlotUsed = 0x00070000, kNone = 0xFFFFFFFFu;
+constexpr int kItemSlots = 256;
+
+struct Slot {
+    uint32_t id = kNone, status = kNone, count = 0;
+    bool operator==(const Slot& o) const { return id == o.id && status == o.status && count == o.count; }
+};
+bool slot_used(const Slot& s);
+bool slot_empty(const Slot& s);
+
+struct ItemTable {
+    uint64_t address = 0;
+    int run = 0;   // valid slots in a row from the address
+    int used = 0;  // of the first kItemSlots
+};
+std::vector<ItemTable> find_item_tables(const std::vector<Range>& ranges);
+std::vector<Slot> read_slots(uint64_t address, int count = kItemSlots);
+
+// Script names of the items ("item_rec_S") by id, from the game's own table, empty when it is not recognised.
+std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges, std::string& how);
+
+// ---- classes ----
+
+struct Module {
+    Range text, ro, data;  // data: with bss
+    Range all;             // every loaded module (type_info's own vtables are in another one)
+};
+struct Classes {
+    Range data;
+    std::vector<bool> is_vtable;                     // by (address - data.from) / 8
+    std::unordered_map<uint64_t, std::string> name;  // vtable address -> class ("" without type information)
+    bool has(uint64_t v) const { return data.has(v) && !(v & 7) && is_vtable[(v - data.from) / 8]; }
+};
+Classes find_classes(const Module& m);
+
+struct Instances {
+    uint64_t count = 0;
+    uint64_t first[4] = {};
+};
+std::map<uint64_t, Instances> count_instances(const Classes& c, const std::vector<Range>& ranges);
+
+// ---- strings ----
+
+// Distinct names (letters, digits, "_-./") of 5 to 63 characters that contain one of `words` (lowercase), ASCII and
+// UTF-16, with the address of the first of each.
+std::map<std::string, uint64_t> find_strings(const std::vector<Range>& ranges, const std::vector<std::string>& words,
+                                             size_t limit);
+
+// ---- the player ----
+
+// Positions (x, y, z, 1) kept while they behave as the player's: still while the player stands, moving with them.
+class Walk {
+public:
+    struct Point {
+        uint64_t address;
+        float x, y, z;
+    };
+    void begin(const std::vector<Range>& ranges);  // the player stands still
+    void still();                                  // nothing moved since the last call
+    void mark();                                   // where they are now: moved() measures from here
+    void moved(float least, float most);           // each moved by a distance in between since mark()
+    const std::vector<Point>& points() const { return points_; }
+
+private:
+    void refresh(const std::function<bool(Point&, const float*)>& keep);
+    std::vector<Point> points_;
+};
+// The positions most others agree with, best first.
+std::vector<std::vector<Walk::Point>> clusters(const std::vector<Walk::Point>& points, float radius);
+
+}  // namespace nier::live

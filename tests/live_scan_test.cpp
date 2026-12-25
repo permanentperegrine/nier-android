@@ -1,0 +1,109 @@
+// games/nier/live_scan.cpp on memory made up here.
+//   g++ -std=c++20 -O2 -Igames/nier tests/live_scan_test.cpp games/nier/live_scan.cpp -o /tmp/live_scan_test
+#include <sys/mman.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "live_scan.h"
+
+using namespace nier::live;
+
+static int g_failed = 0;
+static void check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    g_failed += !ok;
+}
+
+int main() {
+    constexpr size_t kSize = 64 << 20;
+    uint8_t* m = static_cast<uint8_t*>(mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
+    const uint64_t base = reinterpret_cast<uint64_t>(m);
+    const std::vector<Range> all = {{base, base + kSize}};
+    uint32_t seed = 1;
+    auto rnd = [&] { return seed = seed * 1664525 + 1013904223; };
+    for (size_t k = 8 << 20; k < 24 << 20; k += 4) { uint32_t v = rnd(); std::memcpy(m + k, &v, 4); }
+
+    // Items, across a 1 MiB block's edge, with the money before them and other bytes behind.
+    Slot* items = reinterpret_cast<Slot*>(m + (30 << 20) - 100);
+    for (int k = 0; k < 512; k++) items[k] = {kNone, kNone, 0};
+    reinterpret_cast<uint32_t*>(items)[-1] = 12345;
+    reinterpret_cast<uint32_t*>(items)[-2] = 77;
+    items[512] = {5, 5, 5};
+    check(find_item_tables(all).empty(), "an empty table is not taken for the player's");
+    items[3] = {0, kSlotUsed, 7};
+    auto t = find_item_tables(all);
+    check(t.size() == 1 && t[0].address == reinterpret_cast<uint64_t>(items) && t[0].used == 1, "one item is enough");
+    for (int k = 4; k < 60; k++) items[k] = {uint32_t(k * 9), kSlotUsed, uint32_t(k)};
+    t = find_item_tables(all);
+    check(t.size() == 1 && t[0].run == 512 && t[0].used == 57, "many items, one table");
+    check(read_slots(t.at(0).address)[3].count == 7, "their counts");
+
+    // Unmapped pages in the middle.
+    munmap(m + (40 << 20), 1 << 16);
+    check(find_item_tables(all).size() == 1, "a hole in the memory does not matter");
+    uint32_t v = 1;
+    check(!read_memory(base + (40 << 20), &v, 4) && v == 0, "unmapped memory reads as zeros");
+
+    // Names in the records, then names behind pointers.
+    struct Rec { uint32_t id, a; char name[40]; };
+    Rec* recs = reinterpret_cast<Rec*>(m + (32 << 20) - 1000);
+    for (int k = 0; k < 900; k++) {
+        recs[k].id = uint32_t(k), recs[k].a = 9;
+        std::snprintf(recs[k].name, 40, "item_x_%d", k);
+    }
+    for (int k = 0; k < 3; k++) std::snprintf(recs[580 + k].name, 40, "item_mt_machine_%c", "SML"[k]);
+    std::string how;
+    auto names = find_item_names(all, how);
+    check(names.size() == 900 && names[581] == "item_mt_machine_M" && names[0] == "item_x_0", "names in a table");
+    struct Ptr { uint64_t name; uint32_t id, b; };
+    Ptr* ptrs = reinterpret_cast<Ptr*>(m + (34 << 20));
+    char* pool = reinterpret_cast<char*>(m + (35 << 20));
+    for (int k = 0; k < 900; k++) {
+        std::strcpy(pool, recs[k].name);
+        ptrs[k] = {reinterpret_cast<uint64_t>(pool), uint32_t(k), 0};
+        pool += std::strlen(pool) + 1 + rnd() % 7;
+    }
+    std::memset(recs, 0, 900 * sizeof(Rec));
+    names = find_item_names(all, how);
+    check(names.size() == 900 && names[582] == "item_mt_machine_L", "names behind pointers");
+
+    // A module: type information, a vtable, objects on the heap.
+    Module mod;
+    mod.text = {base + (1 << 20), base + (2 << 20)}, mod.ro = {base + (2 << 20), base + (3 << 20)};
+    mod.data = {base + (3 << 20), base + (4 << 20)}, mod.all = {base + (1 << 20), base + (4 << 20)};
+    std::strcpy(reinterpret_cast<char*>(m + (2 << 20) + 64), "6Pl0000");
+    uint64_t* d = reinterpret_cast<uint64_t*>(m + (3 << 20));
+    d[10] = mod.data.from + 800, d[11] = mod.ro.from + 64;           // type_info
+    d[20] = 0, d[21] = mod.data.from + 80, d[22] = mod.text.from + 16;  // its vtable
+    d[30] = 0, d[31] = 0, d[32] = mod.text.from + 32;                   // one without type information
+    Classes c = find_classes(mod);
+    check(c.name.size() == 2 && c.name[mod.data.from + 22 * 8] == "6Pl0000", "a class by its type information");
+    uint64_t obj = mod.data.from + 22 * 8;
+    std::memcpy(m + (36 << 20), &obj, 8), std::memcpy(m + (37 << 20) + 8, &obj, 8);
+    auto inst = count_instances(c, all);
+    check(inst[obj].count == 2 && inst[obj].first[1] == base + (37 << 20) + 8, "its objects");
+
+    // Strings of both kinds.
+    std::strcpy(reinterpret_cast<char*>(m + (38 << 20)), "ui/ui_worldmap.dat");
+    for (int k = 0; const char* q = "Quest_010" + k; k++) { m[(38 << 20) + 256 + 2 * k] = uint8_t(*q); if (!*q) break; }
+    auto s = find_strings({{base + (38 << 20), base + (39 << 20)}}, {"map", "quest"}, 100);
+    check(s.size() == 2 && s.count("ui/ui_worldmap.dat") && s.count("Quest_010"), "strings, ASCII and UTF-16");
+
+    // A walk among positions that stay, that never stop and that move somewhere else entirely.
+    float* f = reinterpret_cast<float*>(m + (44 << 20));
+    auto put = [&](int k, float x, float y, float z) { f[4 * k] = x, f[4 * k + 1] = y, f[4 * k + 2] = z, f[4 * k + 3] = 1; };
+    for (int k = 0; k < 100000; k++) put(k, float(k % 700) + 2, 3, float(k / 700));
+    Walk w;
+    float x = 100;
+    auto player = [&] { put(500, x, 10, 50); put(90000, x, 10, 50); put(700, x, 11, 50); };
+    int tick = 0;
+    auto world = [&] { tick++; put(800, float(5 + tick), 0, 0); player(); };
+    world(), w.begin(all), world(), w.still();
+    w.mark(), x += 20, world(), put(900, 9000, 1, 1), w.moved(2, 400);
+    w.mark(), world(), w.still();
+    auto cl = clusters(w.points(), 3);
+    check(w.points().size() == 3 && cl.size() == 1 && cl[0].size() == 3, "the player's positions, and only those");
+    std::printf("%s\n", g_failed ? "FAILED" : "all passed");
+    return g_failed != 0;
+}

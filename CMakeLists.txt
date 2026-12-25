@@ -296,6 +296,7 @@ endif()
 # folder by the importer and the shaders extracted; the translation is libspirvharness.so built from this branch
 # (games/nier/tools/build_harness_android.sh: NieR's translator, host subgroups of 128).
 if(ANDROID AND NX_GAME STREQUAL "nier")
+    target_sources(nier PRIVATE games/nier/import/nier_shaders.cpp)  # list_cpk, for games/nier/live.cpp
     add_library(nierimport SHARED games/nier/import/nier_import_jni.cpp games/nier/import/nier_shaders.cpp
         "${NX_IMPORTER_DIR}/nximport.cpp" "${NX_IMPORTER_DIR}/nxcrypto.cpp")
     target_sources(nierimport PRIVATE third_party/zstd/zstddeclib.c)  # NSZ/XCZ dumps

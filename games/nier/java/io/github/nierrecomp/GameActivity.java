@@ -26,6 +26,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         super.onCreate(state);
         String on = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt")).get("NX_SECOND_SCREEN");
         if ("0".equals(on)) return;
+        Live.load();
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
     }
 
