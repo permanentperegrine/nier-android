@@ -27,6 +27,8 @@ final class Live {
 
     private static native void use(int id);
 
+    private static native boolean paused();
+
     private static native int minimap(int last, int[] pixels, int[] size);
 
     private static native int map(float[] quads, long[] ids);
@@ -38,6 +40,9 @@ final class Live {
     static String read() { return loaded ? state() : ""; }
 
     static void send(int command) { if (loaded) command(command); }
+
+    /** Whether the game is paused or has a menu open. */
+    static boolean isPaused() { return loaded && paused(); }
 
     /** Has the game use one of the player's items; what became of it is in the next states. */
     static void useItem(int id) { if (loaded) use(id); }

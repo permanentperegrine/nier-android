@@ -849,6 +849,11 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_use(JNIEnv*, jc
         if (nx::slot_used(i) && i.id == uint32_t(id) && i.count > 0 && nx::usable(i.id)) return nier::use::request(i.id);
 }
 
+// Whether the game is paused or has a menu open. From any thread, often.
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_paused(JNIEnv*, jclass) {
+    return nier::use::paused() ? JNI_TRUE : JNI_FALSE;
+}
+
 // The minimap, enlarged for the panel: 0 when it is what the panel has (`last`, an earlier answer), else its number.
 // size[0] is its side; the pixels are ARGB, row by row. A few ms: not for the activity's own thread.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv* env, jclass, jint last, jintArray pixels,

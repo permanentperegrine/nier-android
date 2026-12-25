@@ -23,6 +23,7 @@ import android.view.WindowManager;
  */
 final class SecondScreen extends Presentation {
     private Panel panel;
+    private Veil veil;
 
     SecondScreen(Context context, Display display) { super(context, display, THEME); }
 
@@ -38,8 +39,31 @@ final class SecondScreen extends Presentation {
         panel.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        setContentView(panel);
+        veil = new Veil(getContext());
+        veil.setAlpha(0);
+        panel.whenPaused = new Runnable() {
+            @Override
+            public void run() { pause(panel.paused); }
+        };
+        android.widget.FrameLayout both = new android.widget.FrameLayout(getContext());
+        both.addView(panel);
+        both.addView(veil);
+        setContentView(both);
     }
+
+    /** The look that the game's own picture has while it is paused, and no touches: an item could be used in two places. */
+    private void pause(boolean on) {
+        if (on) panel.letGo();
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            float r = 0.8f * panel.u();
+            panel.setRenderEffect(on && r > 0
+                    ? android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP) : null);
+        }
+        veil.animate().alpha(on ? 1 : 0).setDuration(150);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) { return panel.paused || super.dispatchTouchEvent(e); }
 
     // Controller input here would be input the game lost: counted and shown, so a test on a device tells.
     @Override
@@ -54,6 +78,75 @@ final class SecondScreen extends Presentation {
         return super.dispatchGenericMotionEvent(e);
     }
 
+    /** Over the panel while the game is paused: dimmed, a fine grid, dark edges and the word, as on the game's screen. */
+    static final class Veil extends View {
+        private static final int DIM = 0xA8343C3A, WORD = 0xFFD8D3BD;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), grid = new Paint(), edges = new Paint();
+
+        private final android.graphics.Path word = word();
+
+        Veil(Context c) { super(c); }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            if (w == 0 || h == 0) return;
+            float u = Math.min(w, h) / 100f;
+            int cell = Math.max(3, Math.round(0.66f * u)), gap = Math.max(1, Math.round(cell * 0.35f));
+            android.graphics.Bitmap tile = android.graphics.Bitmap.createBitmap(cell, cell, android.graphics.Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < cell; y++)
+                for (int x = 0; x < cell; x++) tile.setPixel(x, y, x < gap || y < gap ? 0x16000000 : 0);
+            grid.setShader(new android.graphics.BitmapShader(tile, android.graphics.Shader.TileMode.REPEAT,
+                    android.graphics.Shader.TileMode.REPEAT));
+            android.graphics.RadialGradient round = new android.graphics.RadialGradient(0, 0, 1, new int[] {0, 0, 0x8C14181C},
+                    new float[] {0, 0.5f, 1}, android.graphics.Shader.TileMode.CLAMP);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.setScale(w * 0.72f, h * 0.72f);
+            m.postTranslate(w / 2f, h / 2f);
+            round.setLocalMatrix(m);
+            edges.setShader(round);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), u = Math.min(w, h) / 100;
+            c.drawColor(DIM);
+            c.drawRect(0, 0, w, h, grid);
+            c.drawRect(0, 0, w, h, edges);
+            paint.setColor(WORD);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(5.8f);
+            c.translate(w / 2, h / 2);
+            c.scale(u / 10.8f, u / 10.8f);  // the units of word(): a 1080 high screen's, from its middle
+            c.clipRect(-200, -28.3f, 200, 16);
+            c.drawPath(word, paint);
+        }
+
+        /** PAUSED as strokes along the middle of the game's letters, which no font of Android's has. */
+        private static android.graphics.Path word() {
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(17.1f, 12.6f); p.lineTo(17.1f, 55);
+            p.moveTo(17.1f, 15.3f); p.lineTo(33, 15.3f); p.cubicTo(41, 15.3f, 44.7f, 20, 44.7f, 26.3f);
+            p.cubicTo(44.7f, 32.7f, 41, 37.4f, 33, 37.4f); p.lineTo(17.1f, 37.4f);
+            p.moveTo(82.7f, 60); p.lineTo(102, 12.6f); p.lineTo(121.3f, 60);
+            p.moveTo(91, 40.4f); p.lineTo(113, 40.4f);
+            p.moveTo(160, 12.6f); p.lineTo(160, 39); p.cubicTo(160, 48.5f, 165.5f, 53.4f, 174.4f, 53.4f);
+            p.cubicTo(183.4f, 53.4f, 188.9f, 48.5f, 188.9f, 39); p.lineTo(188.9f, 12.6f);
+            p.moveTo(254, 24.3f); p.cubicTo(253.3f, 18, 248.8f, 14.6f, 241.5f, 14.6f);
+            p.cubicTo(234, 14.6f, 228.9f, 17.8f, 228.9f, 23.2f); p.cubicTo(228.9f, 29.5f, 234.5f, 31.3f, 241.7f, 33);
+            p.cubicTo(250.5f, 35, 255.4f, 37.2f, 255.4f, 43.3f); p.cubicTo(255.4f, 49.8f, 250, 53.5f, 242, 53.5f);
+            p.cubicTo(233.3f, 53.5f, 228.2f, 49.5f, 227.4f, 42.3f);
+            p.moveTo(295.3f, 12.6f); p.lineTo(295.3f, 55);
+            p.moveTo(295.3f, 15.3f); p.lineTo(321.7f, 15.3f);
+            p.moveTo(295.3f, 33); p.lineTo(319.3f, 33);
+            p.moveTo(295.3f, 52.4f); p.lineTo(322.3f, 52.4f);
+            p.moveTo(359.5f, 12.6f); p.lineTo(359.5f, 55);
+            p.moveTo(359.5f, 15.3f); p.lineTo(371, 15.3f); p.cubicTo(383.5f, 15.3f, 390, 22.5f, 390, 33.9f);
+            p.cubicTo(390, 45.3f, 383.5f, 52.5f, 371, 52.5f); p.lineTo(359.5f, 52.5f);
+            p.offset(-204, -40);
+            return p;
+        }
+    }
+
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
@@ -66,6 +159,8 @@ final class SecondScreen extends Presentation {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private volatile int tab;
+        volatile boolean paused;  // the game is
+        Runnable whenPaused;     // called on the activity's thread when that changes
         private int stolen;
         private android.os.HandlerThread mapThread;
         private android.os.Handler mapHandler;
@@ -105,8 +200,13 @@ final class SecondScreen extends Presentation {
         private final Runnable follow = new Runnable() {
             @Override
             public void run() {
-                if (tab == 0 && (own.update() || !own.seen && minimap.update())) postInvalidate();
-                mapHandler.postDelayed(this, tab == 0 ? 16 : 200);
+                boolean now = Live.isPaused();
+                if (now != paused) {
+                    paused = now;
+                    if (whenPaused != null) post(whenPaused);
+                }
+                if (tab == 0 && !now && (own.update() || !own.seen && minimap.update())) postInvalidate();
+                mapHandler.postDelayed(this, tab == 0 && !now ? 16 : 100);
             }
         };
 
@@ -140,6 +240,14 @@ final class SecondScreen extends Presentation {
             tab = k;
             chosen = null;
             scroll = 0;
+            invalidate();
+        }
+
+        /** Ends what the fingers were at: they no longer reach the panel. */
+        void letGo() {
+            chosen = null;
+            span = 0;
+            pinched = dragging = true;
             invalidate();
         }
 
