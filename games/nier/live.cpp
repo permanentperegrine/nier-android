@@ -400,6 +400,40 @@ void report_code(Report& r, uint64_t a, uint64_t b) {
     }
 }
 
+// The game's functions that handle the quests: those that name their texts, and those that use the block of the player's
+// data where a number appeared when a quest was accepted (+0x3840c to +0x38528; the game counts from +0xc).
+void report_quest_code(Report& r) {
+    const Module m = module_ranges();
+    const uint64_t base = main_module()->base;
+    std::vector<uint64_t> names;
+    for (const PhraseHit& h : find_phrases({m.ro}, {"PAUSE_QUEST_", "CORE_QUEST_TXT_0", "CORE_SUB_QUEST_MARKER_Q", "INVALID_QUESTID"}, 16))
+        if (!h.wide) names.push_back(h.address);
+    const auto at = find_code_refs(m.text, names, {0x38400, 0x38520});
+    r.line("-- quests' code: %zu names, %zu places", names.size(), at.size());
+    std::vector<uint64_t> data;
+    uint64_t past = 0;
+    int blocks = 0;
+    for (uint64_t c : at) {
+        const uint64_t a = std::max({past, m.text.from, c - 0x200}), b = std::min(m.text.to, c + 0x200);
+        if (a >= b || blocks++ >= 80) continue;
+        report_code(r, a, b);
+        std::vector<uint32_t> w((b - a) / 4);
+        read_memory(a, w.data(), w.size() * 4);
+        for (const CodeRef& ref : code_refs(a, w.data(), w.size())) {
+            uint64_t to = ref.to;
+            if (ref.loaded && !read_memory(ref.to, &to, 8)) continue;
+            if (m.data.has(to) || m.ro.has(to)) data.push_back(to);
+        }
+        past = b;
+    }
+    std::sort(data.begin(), data.end());
+    data.erase(std::unique(data.begin(), data.end()), data.end());
+    for (size_t k = 0; k < std::min<size_t>(data.size(), 200); k++) {
+        r.line("data main+%llx", (unsigned long long)(data[k] - base));
+        report_words(r, data[k] & ~3ull, 32);
+    }
+}
+
 // Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
 // a quest shows as a few of those.
 void record_progress(const std::vector<TextTable>& texts) {
@@ -409,6 +443,7 @@ void record_progress(const std::vector<TextTable>& texts) {
     report_save_data(r);
     report_quests(r, texts);
     report_item_records(r);
+    report_quest_code(r);
 }
 
 void watch_progress() {

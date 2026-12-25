@@ -140,6 +140,15 @@ struct PhraseHit {
 };
 std::vector<PhraseHit> find_phrases(const std::vector<Range>& ranges, const std::vector<std::string>& phrases, size_t each);
 
+// The instructions in ARM64 code that make one of the addresses (ADRP + ADD) or a number in `numbers` (MOVZ + MOVK), and
+// what the pairs of ADRP with ADD (`loaded` false) or LDR (true) in a piece of code point at.
+std::vector<uint64_t> find_code_refs(Range text, const std::vector<uint64_t>& addresses, Range numbers);
+struct CodeRef {
+    uint64_t at, to;
+    bool loaded;
+};
+std::vector<CodeRef> code_refs(uint64_t address, const uint32_t* code, size_t count);
+
 // ---- the player ----
 
 // Positions (x, y, z, 1) kept while they behave as the player's: still while the player stands, moving with them.
