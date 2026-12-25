@@ -346,6 +346,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
 
         uint64_t part = key;
         for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) part = mix(part, v, 8192);
+        q.part = part;
         uint64_t look = part;
         for (float v : colour) look = mix(look, v, 64);
         for (int k : {16, 17, 18, 20, 21, 22, 24, 25, 26}) look = mix(look, block[k], 64);

@@ -77,12 +77,14 @@ final class Live {
      * (228 wide) around its middle. Updated on a thread of its own, drawn on the activity's from an immutable Frame.
      */
     static final class OwnMap {
-        static final int QUADS = 256, FLOATS = 11;
+        static final int QUADS = 256, FLOATS = 12;
 
         static final class Quad {
             android.graphics.Bitmap picture;
             final android.graphics.Matrix place = new android.graphics.Matrix();  // of the picture's texels
             int alpha;
+            boolean far;  // to be at the edge when its place is out of view: x, y, and half its size
+            float x, y, halfWidth, halfHeight;
         }
 
         private static final class Picture {
@@ -138,6 +140,11 @@ final class Live {
             Quad out = new Quad();
             out.picture = picture;
             out.alpha = Math.round(255 * Math.max(0, Math.min(1, q[f + 10])));
+            out.far = q[f + 11] != 0;
+            out.x = q[f + 2];
+            out.y = q[f + 5];
+            out.halfWidth = q[f + 8] / 2;
+            out.halfHeight = q[f + 9] / 2;
             out.place.setValues(new float[] {q[f], q[f + 1], q[f + 2], q[f + 3], q[f + 4], q[f + 5], 0, 0, 1});
             out.place.preTranslate(q[f + 6], q[f + 7]);
             out.place.preScale(q[f + 8] / picture.getWidth(), q[f + 9] / picture.getHeight());

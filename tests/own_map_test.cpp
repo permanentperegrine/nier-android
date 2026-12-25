@@ -1,5 +1,5 @@
 // games/nier/own_map.cpp on numbers recorded from the game:
-//   g++ -std=c++20 -O2 -Igames/nier tests/own_map_test.cpp games/nier/own_map.cpp -o /tmp/own_map_test && /tmp/own_map_test
+//   g++ -std=c++20 -O2 -Igames/nier tests/own_map_test.cpp games/nier/own_map.cpp games/nier/map_icons.cpp -o /tmp/own_map_test && /tmp/own_map_test
 #include <cmath>
 #include <cstdio>
 
@@ -149,6 +149,76 @@ int main() {
         other.take(fixed, v, t += 110 * ms);
     }
     check(!other.turns(), "a map that does not follow the camera");
+
+    // The objective out of the game's window. Three recorded frames, 34325 to 34365: its icon is held at the window's upper
+    // edge, and the lines from the player to it meet.
+    auto held = [](float x, float y, float half) {
+        MapQuad q;
+        q.icon = true, q.picture = 70;
+        const float m[6] = {1, 0, 800, 0, 1, 450};
+        std::copy(m, m + 6, q.m);
+        q.left = x - 800 - half, q.right = x - 800 + half, q.top = y - 450 - half, q.bottom = y - 450 + half;
+        return q;
+    };
+    OwnMap real;
+    real.take({quad(30, 0.317f, -0.948f, 1729.215f, 152.375f, 0, 0, 1024), held(1392.078f, 668, 8)}, nullptr, t += 33 * ms);
+    real.take({quad(30, 0.112f, -0.994f, 1834.257f, 249.455f, 0, 0, 1024), held(1412.776f, 668, 8)}, nullptr, t += 33 * ms);
+    real.take({quad(30, -0.342f, -0.94f, 2004.595f, 500.582f, 0, 0, 1024), held(1455.199f, 668, 8)}, nullptr, t += 33 * ms);
+    now = real.now();
+    std::printf("the recorded objective: %.0f %.0f from the player\n", double(now[1].m[2]), double(now[1].m[5]));
+    check(real.icons().found() == 1 && now[1].far && std::hypot(now[1].m[2] - 191, now[1].m[5] + 1156) < 25, "found from its directions");
+
+    // A walk through three pieces of a map, turning, with an objective that the game shows as it does.
+    struct Walk {
+        OwnMap map;
+        uint64_t t = 0;
+        double off = 0;  // from the objective's place, on the screen
+        void step(double px, double py, double turn, double ox, double oy, float scale) {
+            const double c = std::cos(turn) * scale, s = std::sin(turn) * scale;
+            std::vector<MapQuad> q;
+            for (int k = 0; k < 3; k++) {  // each around its own middle; one is left behind on the way
+                const double x = 1024 * k - px, y = 300 * k - py;
+                if (std::hypot(x, y) < 1300)
+                    q.push_back(quad(uint64_t(40 + k), float(c), float(s), float(1440 + c * x + s * y), float(760 - s * x + c * y), 512, 512, 1024));
+            }
+            const double x = c * (ox - px) + s * (oy - py), y = -s * (ox - px) + c * (oy - py), half = 8 + 2 * std::sin(double(t));
+            const double in = std::min(1.0, (100 - half) / std::max(std::fabs(x), std::fabs(y)));
+            MapQuad icon;
+            icon.icon = true, icon.picture = 71;
+            const float m[6] = {1, 0, 800, 0, 1, 450};
+            std::copy(m, m + 6, icon.m);
+            icon.left = float(640 + x * in - half), icon.right = float(640 + x * in + half);
+            icon.top = float(310 + y * in - half), icon.bottom = float(310 + y * in + half);
+            q.push_back(icon);
+            map.take(q, nullptr, t += 16'000'000);
+            const auto shown = map.now();
+            off = std::hypot(shown.back().m[2] - x, shown.back().m[5] - y);
+        }
+    } walk;
+    for (int k = 0; k < 10; k++) walk.step(0, 0, 0.3, 1900, 900, 0.39f);
+    check(walk.map.icons().held() == 1 && walk.map.icons().found() == 0 && walk.map.now().back().m[2] > 10000, "far away in its direction before the first step");
+    double worst = 0;
+    int unknown = 0, last = 0;
+    for (int k = 1; k <= 1000; k++) {
+        walk.step(1.8 * k, 0.5 * k, 0.3 + 0.01 * k, 1900, 900, 0.39f);
+        if (k > 1 && walk.map.icons().found() < walk.map.icons().held()) last = k;
+        if (k > 60) worst = std::max(worst, walk.off), unknown += walk.map.icons().found() < walk.map.icons().held();
+    }
+    std::printf("off by %.2f at most on the way, unknown until step %d\n", worst, last);
+    check(worst < 6 && !unknown, "in its real place from the first steps until it is in the window");
+    for (int k = 0; k < 3; k++) walk.step(1800, 500, 1, -400, 200, 0.39f);
+    check(walk.map.icons().found() == 0, "another objective: unknown again");
+    for (int k = 0; k < 10; k++) walk.step(1800, 500, 1, -400, 200, 0.39f);
+    for (int k = 0; k < 80; k++) walk.step(1800, 500 - 1.8 * k, 1, -400, 200, 0.39f);
+    check(walk.map.icons().found() == 1 && walk.off < 10, "and found");
+    // One that walks as well, across: it stays in its direction, at about its distance.
+    worst = 0;
+    for (int k = 0; k < 300; k++) {
+        walk.step(1800, 356, 1, -400 + 1.5 * k, 200 + 1.5 * k, 0.39f);
+        worst = std::max(worst, walk.off);
+    }
+    std::printf("one that walks: off by %.0f at most\n", worst);
+    check(walk.map.icons().found() == 1 && walk.map.now().back().m[2] < 10000 && worst < 300, "one that moves is not lost");
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }

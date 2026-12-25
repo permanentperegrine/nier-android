@@ -496,7 +496,13 @@ final class SecondScreen extends Presentation {
                 c.scale(scale, scale);
                 for (Live.OwnMap.Quad q : quads) {
                     smooth.setAlpha(q.alpha);
+                    float in = q.far ? inside(q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
+                    if (in < 1) {
+                        c.save();
+                        c.translate(q.x * (in - 1), q.y * (in - 1));
+                    }
                     c.drawBitmap(q.picture, q.place, smooth);
+                    if (in < 1) c.restore();
                 }
                 smooth.setAlpha(255);
                 c.restore();
@@ -513,6 +519,13 @@ final class SecondScreen extends Presentation {
                 float x = k % 2 == 0 ? left - m : right + m, y = k < 2 ? top - m : bottom + m;
                 c.drawRect(x - s, y - s, x + s, y + s, fill);
             }
+        }
+
+        /** How much of the way from the player to an icon is in view, all of the icon: 1 when its own place is. */
+        private float inside(Live.OwnMap.Quad q, float halfWidth, float halfHeight) {
+            float x = Math.abs(q.x) / Math.max(1, halfWidth - q.halfWidth * 1.3f);
+            float y = Math.abs(q.y) / Math.max(1, halfHeight - q.halfHeight * 1.3f);
+            return 1 / Math.max(1, Math.max(x, y));
         }
 
         /** What the game has for a save without a picture: crossed out, one of the lines broken where they meet. */

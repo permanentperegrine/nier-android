@@ -646,7 +646,7 @@ void take_quads(const nvn::UiFrame& frame) {
     std::vector<MapQuad> quads;
     for (const nvn::UiQuad& q : frame.quads) {
         MapQuad m;
-        m.picture = q.picture;
+        m.picture = q.picture, m.part = q.part;
         std::copy(q.m, q.m + 6, m.m);
         m.left = q.left, m.top = q.top, m.right = q.right, m.bottom = q.bottom;
         m.alpha = q.alpha, m.fade = q.fade;
@@ -666,11 +666,13 @@ void take_quads(const nvn::UiFrame& frame) {
         size_t maps = 0;
         const auto shown = g_own.now();
         for (const MapQuad& q : shown) maps += OwnMap::is_map(q);
+        for (const MapQuad& q : shown)
+            if (q.far) log("live: own map: an icon beyond the game's window, at %.0f %.0f", double(q.m[2]), double(q.m[5]));
         log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
-            "out %u %u %u %u, without a picture %u, pictures %zu and %zu%s",
+            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d%s",
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
             shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
-            c.no_picture, c.pictures, g_own_pictures.size(), c.failed ? ", FAILED" : "");
+            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), c.failed ? ", FAILED" : "");
         frames = live = 0, reported = now;
     }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
@@ -862,8 +864,8 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
     return m.seq;
 }
 
-// The panel's own map (own_map.h). `quads`: 11 floats each, the six of the matrix, left, top, width, height, alpha, in
-// the order to draw them, around 0, 0 in the minimap's units; `ids`: their pictures. How many there are, 0 while there
+// The panel's own map (own_map.h). `quads`: 12 floats each, the six of the matrix, left, top, width, height, alpha,
+// and 1 for an icon to show at the edge when its place is out of view, in the order to draw them, around 0, 0 in the minimap's units; `ids`: their pictures. How many there are, 0 while there
 // is no map, or -1 when no frame was drawn since the last call.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env, jclass, jfloatArray quads, jlongArray ids) {
     static uint64_t last = 0;
@@ -875,13 +877,13 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env
         last = nx::g_own_frames;
         now = nx::g_own.now();
     }
-    const size_t n = std::min({now.size(), size_t(env->GetArrayLength(ids)), size_t(env->GetArrayLength(quads)) / 11});
+    const size_t n = std::min({now.size(), size_t(env->GetArrayLength(ids)), size_t(env->GetArrayLength(quads)) / 12});
     std::vector<jfloat> f;
     std::vector<jlong> i;
     for (size_t k = 0; k < n; k++) {
         const nier::live::MapQuad& q = now[k];
         f.insert(f.end(), q.m, q.m + 6);
-        f.insert(f.end(), {q.left, q.top, q.right - q.left, q.bottom - q.top, q.alpha});
+        f.insert(f.end(), {q.left, q.top, q.right - q.left, q.bottom - q.top, q.alpha, q.far ? 1.0f : 0.0f});
         i.push_back(jlong(q.picture));
     }
     env->SetFloatArrayRegion(quads, 0, jsize(f.size()), f.data());
