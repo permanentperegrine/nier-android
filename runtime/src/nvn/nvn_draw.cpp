@@ -719,6 +719,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     if (gathered & kSampledPending) clears_flush_reason(11), clears_flush(cb);  // cleared (and stored) before it is sampled
     static const bool bytes = std::getenv("NX_TARGETS_MEMCMP") != nullptr;  // bisecting
     bool targets_changed = !g_rendering || (bytes ? std::memcmp(&g_pass, &tt, sizeof tt) != 0 : !targets_same(g_pass, tt));
+    if (g_rendering && !need_break && !targets_changed && gpu_trail_split(vs, fs, t.color_count)) pass_end_only(cb, 0);
     if (g_rendering && (need_break || targets_changed)) {
         (targets_changed ? g_stats.breaks_targets : g_stats.breaks_textures)++;
         // NX_CLEARS_V2: pending clears wait for the pass that takes them, or for one on their images (begin_rendering).
@@ -955,7 +956,9 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         occlusion_query_end(cb, oq);
         if (q) zero_draws_end(cb);
     }
-    gpu_trail_draw(vs, fs, uint32_t(indexed ? c.i[0] : c.i[1]), uint32_t(std::max(1, c.i[3])));
+    gpu_trail_draw({vs, fs, uint32_t(indexed ? c.i[0] : c.i[1]), uint32_t(std::max(1, c.i[3])), uint8_t(mode),
+                    uint8_t(!indexed ? 0 : in.index_type == VK_INDEX_TYPE_UINT32 ? 4 : in.index_type == VK_INDEX_TYPE_UINT16 ? 2 : 1),
+                    uint8_t(key.restart), uint8_t(key.color.blend_enable[0] ? 1 : 0)});
     g_stats.done++;
     if (g_pass_draws++ == 0 && (exp_render_pass() & 4)) pass_end_only(cb, 9);  // NX_EXP_RP split: one more store and load
     if (gpu_profile_on())

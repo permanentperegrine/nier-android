@@ -14,6 +14,7 @@
 #include <string>
 
 #include "nvn_pipeline.h"
+#include "nvn_spirv_loops.h"
 
 namespace nx::nvn {
 
@@ -623,6 +624,19 @@ std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, u
             ok ? " read (0, 0, 0, 1)" : ", left as they are");
     }
     if (clamp_uniform_indices(code, next, nullptr)) code.swap(next);
+    static const uint32_t loop_limit = [] {
+        const char* e = std::getenv("NX_LOOP_LIMIT");
+#if defined(__ANDROID__)
+        return uint32_t(e ? std::atoi(e) : 4096);
+#else
+        return uint32_t(e ? std::atoi(e) : 0);
+#endif
+    }();
+    if (loop_limit && s->stage != ShaderStage::Compute)
+        if (const uint32_t loops = limit_loops(code, loop_limit, next)) {
+            code.swap(next);
+            gpu_trail_loops(s, loops);
+        }
     if (s->stage == ShaderStage::Fragment)
         if (float t = opaque_threshold_for(s->hash); t > 0 && opaque_threshold(code, t, next)) {
             code.swap(next);

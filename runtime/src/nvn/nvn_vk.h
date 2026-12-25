@@ -345,7 +345,15 @@ void gpu_trail_device(VkDevice device, PFN_vkGetDeviceFaultInfoEXT fault_info); 
 void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb);
 bool gpu_trail_active();
 void gpu_trail_mark(VkCommandBuffer cb, const std::string& what);  // outside render passes
-void gpu_trail_draw(const struct ShaderInfo* vs, const struct ShaderInfo* fs, uint32_t count, uint32_t instances);
+struct TrailDraw {
+    const struct ShaderInfo *vs, *fs;
+    uint32_t count, instances;
+    uint8_t topology, index_bytes, restart, blend;  // index_bytes 0: not indexed
+};
+void gpu_trail_draw(const TrailDraw& d);
+// True when the open pass should end here, so the marks tell the draws around this one apart.
+bool gpu_trail_split(const struct ShaderInfo* vs, const struct ShaderInfo* fs, uint32_t color_count);
+void gpu_trail_loops(const struct ShaderInfo* s, uint32_t loops);  // from any thread
 void gpu_trail_report();
 void gpu_busy_part_begin(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_part_end(uint32_t slot, uint32_t part, VkCommandBuffer cb);

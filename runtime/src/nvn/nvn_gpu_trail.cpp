@@ -23,10 +23,7 @@ namespace {
 
 constexpr uint32_t kSlots = 8, kMarks = 1024;
 
-struct Draw {
-    const ShaderInfo *vs, *fs;
-    uint32_t count, instances;
-};
+using Draw = TrailDraw;
 struct Mark {
     std::string what;
     size_t first_draw;
@@ -37,6 +34,8 @@ struct Trail {
     std::vector<Mark> marks;
     std::vector<Draw> draws;
 };
+std::mutex g_loops_lock;
+std::unordered_map<const ShaderInfo*, uint32_t> g_loops;  // shader -> its loops
 Trail g_trails[kSlots];
 Trail* g_now = nullptr;
 uint64_t g_order = 0;
@@ -63,9 +62,15 @@ bool trail_on() {
     return on;
 }
 
-std::string name(const Draw& d) { return (d.vs ? d.vs->hash : "-") + " " + (d.fs ? d.fs->hash : std::string("-")); }
+std::string name(const ShaderInfo* s) {
+    if (!s) return "-";
+    std::lock_guard lk(g_loops_lock);
+    auto l = g_loops.find(s);
+    return s->hash + (l == g_loops.end() ? "" : "(" + std::to_string(l->second) + " loops)");
+}
+std::string name(const Draw& d) { return name(d.vs) + " " + name(d.fs); }
 
-void log_mark(const Trail& t, size_t k) {
+void log_mark(const Trail& t, size_t k, bool each) {
     const size_t from = t.marks[k].first_draw, to = k + 1 < t.marks.size() ? t.marks[k + 1].first_draw : t.draws.size();
     log("gpu trail:   mark %zu: %s, %zu draws", k, t.marks[k].what.c_str(), to - from);
     std::vector<std::pair<std::string, uint32_t>> seen;  // the pass's shaders, with how many draws
@@ -79,6 +84,13 @@ void log_mark(const Trail& t, size_t k) {
     }
     if (to > from) log("gpu trail:     most indices %u, most instances %u", most, most_instances);
     for (size_t i = 0; i < seen.size() && i < 60; i++) log("gpu trail:     vs fs %s x%u", seen[i].first.c_str(), seen[i].second);
+    if (!each) return;
+    for (size_t i = from; i < to && i < from + 130; i++) {
+        const Draw& d = t.draws[i];
+        log("gpu trail:     draw %zu: %s, topology %u, %u %s x%u%s%s", i, name(d).c_str(), d.topology, d.count,
+            d.index_bytes == 0 ? "vertices" : d.index_bytes == 4 ? "indices of 32 bits" : d.index_bytes == 2 ? "indices of 16 bits" : "indices of 8 bits",
+            d.instances, d.restart ? ", restart" : "", d.blend ? ", blended" : "");
+    }
 }
 
 void log_fault() {
@@ -132,10 +144,25 @@ void gpu_trail_mark(VkCommandBuffer cb, const std::string& what) {
 
 bool gpu_trail_active() { return g_now != nullptr; }
 
-void gpu_trail_draw(const ShaderInfo* vs, const ShaderInfo* fs, uint32_t count, uint32_t instances) {
+void gpu_trail_draw(const TrailDraw& d) {
     if (!g_now) return;
-    g_now->draws.push_back({vs, fs, count, instances});
-    g_first_seen.try_emplace({vs, fs}, g_frame.load());
+    g_now->draws.push_back(d);
+    g_first_seen.try_emplace({d.vs, d.fs}, g_frame.load());
+}
+
+// NieR's G-buffer pass (four colour targets) holds ~100 draws of ten materials, and it is where the Adreno 740 hangs:
+// it is ended when the shaders change, at least four draws apart. NX_GPU_TRAIL_SPLIT=0: never (each part stores and
+// loads the targets again).
+bool gpu_trail_split(const ShaderInfo* vs, const ShaderInfo* fs, uint32_t color_count) {
+    static const bool on = !(std::getenv("NX_GPU_TRAIL_SPLIT") && std::getenv("NX_GPU_TRAIL_SPLIT")[0] == '0');
+    if (!on || !g_now || color_count < 4 || g_now->draws.empty() || g_now->marks.size() + 64 > kMarks) return false;
+    const Draw& last = g_now->draws.back();
+    return (last.vs != vs || last.fs != fs) && g_now->draws.size() - g_now->marks.back().first_draw >= 4;
+}
+
+void gpu_trail_loops(const ShaderInfo* s, uint32_t loops) {
+    std::lock_guard lk(g_loops_lock);
+    g_loops[s] = loops;
 }
 
 void gpu_trail_report() {
@@ -145,7 +172,7 @@ void gpu_trail_report() {
         const uint64_t frame = g_frame.load();
         for (const auto& [p, seen] : g_first_seen)
             if (seen + 300 > frame) log("gpu trail: new since frame %llu (now %llu): vs fs %s", (unsigned long long)seen,
-                                        (unsigned long long)frame, name({p.vs, p.fs, 0, 0}).c_str());
+                                        (unsigned long long)frame, name({p.vs, p.fs, 0, 0, 0, 0, 0, 0}).c_str());
         std::vector<const Trail*> order;
         for (const Trail& t : g_trails)
             if (t.order) order.push_back(&t);
@@ -166,7 +193,7 @@ void gpu_trail_report() {
             found = true;  // the pass that began at the last mark reached did not end
             for (size_t k = done > 2 ? done - 2 : 0; k < std::min(done + 2, t->marks.size()); k++) {
                 if (k + 1 == done) log("gpu trail:   THE GPU STOPPED HERE:");
-                log_mark(*t, k);
+                log_mark(*t, k, k + 1 == done);
             }
         }
         log_fault();
