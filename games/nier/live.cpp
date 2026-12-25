@@ -33,6 +33,7 @@
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
 #include "platform.h"
+#include "store_trap.h"
 
 namespace nx {
 
@@ -40,7 +41,7 @@ namespace {
 
 using namespace nier::live;
 
-enum Command { kFindItems = 1, kRecordScreen = 2, kRecordDraws = 3 };
+enum Command { kFindItems = 1, kRecordScreen = 2, kRecordDraws = 3, kLearnUse = 5 };
 
 std::mutex g_lock;  // everything below
 std::condition_variable g_wake;
@@ -344,6 +345,36 @@ void report_quests(Report& r, const std::vector<TextTable>& tables) {
     }
 }
 
+// The records of the game's items, all of it that is not zero: the field with an item's kind, and whether it can be used.
+void report_item_records(Report& r) {
+    const Range data = module_ranges().data;
+    const auto hits = find_phrases({data}, {"item_mt_machine_S", "item_mt_machine_M", "item_mt_machine_L"}, 8);
+    for (const PhraseHit& s : hits)
+        for (const PhraseHit& m : hits)
+            for (const PhraseHit& l : hits) {
+                if (s.phrase != 0 || m.phrase != 1 || l.phrase != 2 || s.wide || m.wide || l.wide) continue;
+                const uint64_t stride = m.address - s.address;
+                if (m.address <= s.address || l.address - m.address != stride || stride < 32 || stride > 4096 || stride % 4) continue;
+                r.line("-- item records: %s of %llu bytes", where(s.address).c_str(), (unsigned long long)stride);
+                std::vector<uint32_t> w(stride / 4);
+                for (int k = -200; k < 300; k++) {
+                    const uint64_t a = s.address + uint64_t(int64_t(k) * int64_t(stride));
+                    if (!data.has(a) || !read_memory(a, w.data(), stride)) continue;
+                    char name[48] = {};
+                    std::memcpy(name, w.data(), std::min<size_t>(sizeof name - 1, stride));
+                    if (std::strncmp(name, "item_", 5) != 0) continue;
+                    std::string line = name;
+                    for (size_t j = (std::strlen(name) + 4) / 4; j < w.size(); j++) {
+                        char b[32];
+                        if (w[j]) std::snprintf(b, sizeof b, " %zx:%x", j * 4, w[j]), line += b;
+                    }
+                    r.line("%s", line.c_str());
+                }
+                return;
+            }
+    r.line("-- item records: not found");
+}
+
 // Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
 // a quest shows as a few of those.
 void record_progress(const std::vector<TextTable>& texts) {
@@ -352,6 +383,7 @@ void record_progress(const std::vector<TextTable>& texts) {
     report_header(r, "progress");
     report_save_data(r);
     report_quests(r, texts);
+    report_item_records(r);
 }
 
 void watch_progress() {
@@ -367,6 +399,87 @@ void watch_progress() {
     Report r;
     r.line("progress at frame %llu:", (unsigned long long)g_frame.load());
     for (const WordWatch::Change& c : changes) r.line("%05x %x -> %x", c.index * 4, c.before, c.after), lines++;
+}
+
+// What the game itself does when the player uses an item: who stores the new count, called by whom, with what. It is
+// needed to have the game use one that is tapped on the panel; writing the count would be no use of the item.
+void learn_use() {
+    if (!g_players) return status("Load a save first");
+    Report r;
+    if (!r.ok()) return status("Could not write to the Download folder");
+    const uint64_t from = g_players, to = std::min<uint64_t>(from + kItemSlots * sizeof(Slot), (from & ~4095ull) + 4096);
+    auto counts = [&] {
+        std::map<uint32_t, uint32_t> n;
+        for (const Slot& s : read_slots(from))
+            if (slot_used(s)) n[s.id] += s.count;
+        return n;
+    };
+    const auto before = counts();
+    uint32_t used = kNone;
+    if (!plat::store_trap_begin(from, to)) return status("This does not work on this device");
+    const uint64_t start = plat::monotonic_ns();
+    for (int k = 0; k < 40000 && used == kNone; k++) {
+        plat::store_trap_rearm();
+        plat::sleep_ns(1'000'000);
+        const uint64_t passed = (plat::monotonic_ns() - start) / 1'000'000'000ull;
+        if (passed >= 40) break;
+        if (k % 100) continue;
+        status("Now use one item in the game  %d", int(40 - passed));
+        const auto now = counts();
+        for (const auto& [id, n] : before) {
+            auto it = now.find(id);
+            if ((it == now.end() ? 0 : it->second) < n) used = id;
+        }
+    }
+    const auto hits = plat::store_trap_end();
+    report_header(r, "item use");
+    r.line("used: %d, stores: %zu", int(used), hits.size());
+    log("live: item use: item %d, %zu stores", int(used), hits.size());
+    const Module m = module_ranges();
+    std::vector<uint64_t> code;
+    for (const plat::StoreHit& h : hits) {
+        r.line("store to %s at %s, sp %llx", where(h.address).c_str(), describe(h.pc).c_str(), (unsigned long long)h.sp);
+        for (int k = 0; k < 31; k += 4) {
+            std::string s;
+            for (int j = k; j < std::min(k + 4, 31); j++) s += " " + where(h.x[j]);
+            r.line("  x%-2d%s", k, s.c_str());
+        }
+        code.push_back(h.pc);
+        for (uint64_t c : h.callers) {
+            if (!c) break;
+            r.line("  from %s", describe(c).c_str());
+            code.push_back(c);
+        }
+        for (int k : {0, 1, 2, 19, 20, 21, 22}) {
+            if (!m.data.has(h.x[k]) && vm_query(h.x[k]).state != kMemHeap) continue;
+            r.line("  x%d ->", k);
+            report_words(r, h.x[k] & ~7ull, 32);
+        }
+    }
+    // The instructions around each: where those functions begin and what they are given.
+    std::sort(code.begin(), code.end());
+    uint64_t past = 0;
+    int blocks = 0;
+    for (uint64_t c : code) {
+        if (!m.text.has(c) || blocks >= 24) continue;
+        const uint64_t a = std::max({past, m.text.from, uint64_t((c & ~3ull) - 0x300)}), b = std::min<uint64_t>(m.text.to, (c & ~3ull) + 0x100);
+        if (a >= b) continue;
+        std::vector<uint32_t> w((b - a) / 4);
+        read_memory(a, w.data(), w.size() * 4);
+        r.line("code main+%llx", (unsigned long long)(a - main_module()->base));
+        for (size_t k = 0; k < w.size(); k += 8) {
+            std::string s;
+            for (size_t j = k; j < std::min(k + 8, w.size()); j++) {
+                char t[12];
+                std::snprintf(t, sizeof t, "%08x ", w[j]);
+                s += t;
+            }
+            r.line("%s", s.c_str());
+        }
+        past = b, blocks++;
+    }
+    if (used == kNone) status("No item was used. You can try again");
+    else status(hits.empty() ? "Missed it. Please try again" : "Recorded. You can go on playing");
 }
 
 void record_screen() {
@@ -596,6 +709,7 @@ void run() {
         }
         if (command == kRecordScreen) record_screen();
         if (command == kRecordDraws) record_draws("request", "3 20");
+        if (command == kLearnUse) learn_use();
         if (command == kFindItems) {
             status("Looking for your items");
             find_items(true);
@@ -642,10 +756,16 @@ std::string text_state() {
     std::string s = "status\t" + g_status + "\n";
     if (!g_found) return s;
     s += "money\t" + std::to_string(g_money) + "\n";
-    for (const Slot& i : g_items) {
-        if (!slot_used(i)) continue;
+    std::vector<Slot> sorted;
+    for (const Slot& i : g_items)
+        if (slot_used(i)) sorted.push_back(i);
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Slot& a, const Slot& b) {
+        return std::pair(item_kind(a.id), a.id) < std::pair(item_kind(b.id), b.id);
+    });
+    for (const Slot& i : sorted) {
         auto n = g_names.find(i.id);
-        s += "item\t" + std::to_string(i.id) + "\t" + std::to_string(i.count) + "\t" + (n == g_names.end() ? "" : n->second) + "\n";
+        s += "item\t" + std::to_string(i.id) + "\t" + std::to_string(i.count) + "\t" + (n == g_names.end() ? "" : n->second) + "\t" +
+             std::to_string(int(item_kind(i.id))) + "\n";
     }
     return s;
 }
@@ -654,7 +774,7 @@ std::string text_state() {
 
 }  // namespace nx
 
-// Live.java. The state as lines of tab-separated fields: status, money, item (id count name).
+// Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {
     static std::once_flag once;
     std::call_once(once, [] { std::thread(nx::run).detach(); });

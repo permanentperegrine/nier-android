@@ -116,6 +116,16 @@ std::vector<ItemTable> find_item_tables(const std::vector<Range>& ranges) {
     return found;
 }
 
+ItemKind item_kind(uint32_t id) {
+    if (id >= 81 && id <= 86) return kKeyItem;  // outfits, added later in a gap
+    if (id < 100) return kRestore;
+    if (id < 160 || (id >= 170 && id < 300)) return kEnhance;
+    if (id < 500) return kSupport;  // speed salves, bait, luck, E-Drug
+    if (id < 700) return kMaterial;
+    if (id < 1000) return kKeyItem;
+    return id >= 8000 && id < 9000 ? kFish : kOtherItem;
+}
+
 int players_table(const std::vector<TableState>& tables) {
     int best = -1;
     if (std::count_if(tables.begin(), tables.end(), [](const TableState& t) { return t.global; }) >= 2)

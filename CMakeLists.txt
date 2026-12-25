@@ -140,6 +140,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/perf_hint.cpp
     runtime/src/frame_stats.cpp
     runtime/src/write_watch.cpp
+    runtime/src/store_trap.cpp
     runtime/src/nvn/nvn_caps.cpp
     runtime/src/nvn/nvn_renderpass.cpp
     runtime/src/nvn/nvn_gpu_busy.cpp

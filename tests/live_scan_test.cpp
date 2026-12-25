@@ -120,6 +120,8 @@ int main() {
     check(players_table(states) == 1, "still after saving");
     states[0].global = false, states[1].global = false;
     check(players_table(states) == 0 && players_table({}) == -1, "without globals the one that changes, or none");
+    check(item_kind(1) == kRestore && item_kind(82) == kKeyItem && item_kind(170) == kEnhance && item_kind(162) == kSupport &&
+              item_kind(300) == kSupport && item_kind(580) == kMaterial && item_kind(845) == kKeyItem, "kinds of items");
     WordWatch watch;
     std::vector<uint32_t> words(1000);
     check(watch.look(words).empty(), "a first look");

@@ -57,6 +57,11 @@ struct TableState {
 };
 int players_table(const std::vector<TableState>& tables);
 
+// The kind of an item, in the order of the game's menu. From the ranges of the numbers and public lists of the items, not
+// from a field of the game's.
+enum ItemKind { kRestore, kEnhance, kSupport, kMaterial, kKeyItem, kFish, kOtherItem };
+ItemKind item_kind(uint32_t id);
+
 // Script names of the items ("item_rec_S") by id, from the game's own table, empty when it is not recognised.
 std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges, std::string& how);
 

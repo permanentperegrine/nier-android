@@ -57,8 +57,10 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {null, "Record this screen", "Look for my items"};
-        static final int[] COMMANDS = {0, Live.RECORD_SCREEN, Live.FIND_ITEMS};
+        static final String[] BUTTONS = {null, "Record this screen", "Learn item use"};
+        static final int[] COMMANDS = {0, Live.RECORD_SCREEN, Live.LEARN_USE};
+        // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
+        static final String[] KINDS = {"RESTORE", "ENHANCE", "SUPPORT", "MATERIAL", "KEY ITEMS", "FISH", "OTHER"};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -129,6 +131,7 @@ final class SecondScreen extends Presentation {
             if (now.equals(state)) return;
             state = now;
             live.parse(now);
+            fillRows();
             invalidate();
         }
 
@@ -156,7 +159,7 @@ final class SecondScreen extends Presentation {
 
         private float listTop() { return 40 * u(); }
 
-        private float listBottom() { return getHeight() - 20 * u(); }
+        private float listBottom() { return getHeight() - 18.5f * u(); }
 
         private float buttonTop() { return getHeight() - 17 * u(); }
 
@@ -164,10 +167,36 @@ final class SecondScreen extends Presentation {
 
         private float buttonRight() { return (tab == 0 ? 36 : 50) * u(); }
 
-        private static final float ROW = 9.5f;
+        private static final float ROW = 8;
+
+        private int kind = -1;  // the one shown, -1: all, each under its name
+        private final java.util.ArrayList<String[]> rows = new java.util.ArrayList<>();  // {name, count} or {a kind's name}
+
+        private void fillRows() {
+            rows.clear();
+            int last = -1;
+            for (String[] item : live.items) {
+                int k = Integer.parseInt(item[2]);
+                if (kind >= 0 && k != kind) continue;
+                if (kind < 0 && k != last) rows.add(new String[] {KINDS[k]});
+                last = k;
+                rows.add(item);
+            }
+            scroll = Math.max(0, Math.min(maxScroll(), scroll));
+        }
+
+        /** The kinds with a button: OTHER is for what the game's lists do not explain. */
+        private int kinds() {
+            for (String[] item : live.items) if (item[2].equals("6")) return KINDS.length;
+            return KINDS.length - 1;
+        }
+
+        private float kindLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / (kinds() + 1); }
+
+        private float itemsTop() { return 44 * u(); }
 
         private float maxScroll() {
-            return Math.max(0, live.items.size() * ROW * u() - (listBottom() - listTop()));
+            return Math.max(0, rows.size() * ROW * u() - (listBottom() - itemsTop()));
         }
 
         @Override
@@ -220,6 +249,14 @@ final class SecondScreen extends Presentation {
                 for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
             } else if (BUTTONS[tab] != null && y >= buttonTop() && y < buttonBottom() && x < buttonRight()) {
                 Live.send(COMMANDS[tab]);
+            } else if (tab == 2 && live.money != null && y >= 35 * u() && y < 43.5f * u()) {
+                for (int k = 0; k <= kinds(); k++)
+                    if (x >= kindLeft(k) && x < kindLeft(k + 1)) {
+                        kind = k - 1;
+                        scroll = 0;
+                        fillRows();
+                        invalidate();
+                    }
             } else if (tab == 0 && square.contains(x, y)) {
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - tapped < 350) {
@@ -363,17 +400,39 @@ final class SecondScreen extends Presentation {
                 lines(c, "Your items will be shown here once a save", "is loaded. This can take a minute.");
                 return;
             }
+            // The kinds, as many as the game's menu has, in one row.
+            for (int k = 0; k <= kinds(); k++) {
+                boolean on = k - 1 == kind;
+                float left = kindLeft(k), right = kindLeft(k + 1) - u;
+                fill.setColor(on ? INK : BAR);
+                c.drawRect(left, 36 * u, right, 42 * u, fill);
+                text.setColor(on ? PAPER : INK);
+                String name = k == 0 ? "ALL" : KINDS[k - 1];
+                text.setTextSize(2.9f * u);
+                text.setTextSize(2.9f * u * Math.min(1, (right - left - 1.2f * u) / text.measureText(name)));
+                c.drawText(name, (left + right - text.measureText(name)) / 2, 40 * u, text);
+            }
+            text.setColor(INK);
+            text.setTextSize(4 * u);
+            if (rows.isEmpty()) c.drawText("Nothing here.", 4 * u, itemsTop() + 5 * u, text);
             c.save();
-            c.clipRect(0, listTop(), w, listBottom());
-            float y = listTop() - Math.min(scroll, maxScroll());
-            for (String[] item : live.items) {
-                if (y > listTop() - ROW * u && y < listBottom()) {
-                    fill.setColor(BAR);
-                    c.drawRect(4 * u, y, w - 4 * u, y + 7.5f * u, fill);
-                    fill.setColor(INK);
-                    c.drawRect(5.5f * u, y + 2.5f * u, 8 * u, y + 5 * u, fill);
-                    c.drawText(item[0], 10 * u, y + 5.2f * u, text);
-                    c.drawText(item[1], w - 6 * u - text.measureText(item[1]), y + 5.2f * u, text);
+            c.clipRect(0, itemsTop(), w, listBottom());
+            float y = itemsTop() - scroll;
+            for (String[] row : rows) {
+                if (y > itemsTop() - ROW * u && y < listBottom()) {
+                    if (row.length == 1) {
+                        c.drawText(row[0], 4 * u, y + 5 * u, text);
+                        line.setColor(INK);
+                        line.setStrokeWidth(0.3f * u);
+                        c.drawLine(4 * u, y + 6.5f * u, w - 4 * u, y + 6.5f * u, line);
+                    } else {
+                        fill.setColor(BAR);
+                        c.drawRect(4 * u, y, w - 4 * u, y + 6.8f * u, fill);
+                        fill.setColor(INK);
+                        c.drawRect(5.5f * u, y + 2.2f * u, 8 * u, y + 4.7f * u, fill);
+                        c.drawText(row[0], 10 * u, y + 4.8f * u, text);
+                        c.drawText(row[1], w - 6 * u - text.measureText(row[1]), y + 4.8f * u, text);
+                    }
                 }
                 y += ROW * u;
             }
