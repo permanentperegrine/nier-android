@@ -1,12 +1,13 @@
 // The import on the phone (libnierimport.so, loaded by ImportActivity in its own process ":import"): the player's base
-// game (XCI or NSP) and update 1.0.3 (NSP) with their keys -> the data folder the NCE build reads, then the shaders:
+// game (XCI or NSP, or the compressed XCZ or NSZ) and update 1.0.3 (NSP or NSZ) with their keys -> the data folder the NCE build reads, then the shaders:
 //   1. nxi::run_import: <data>/extract/romfs (the RomFS with the update applied) and <data>/exefs/{main,sdk}, checked
 //      to be update 1.0.3 (main's build ID)
 //   2. the shaders out of extract/romfs/data000.cpk (nier_shaders.cpp)
 //   3. translated to SPIR-V (libspirvharness.so: NieR's shader translator built with NativeAOT) into <data>/spirv
 //   Importer.run(baseFd, baseName, updateFd, updateName, keysPath, titleKeysPath, dataDir, workDir, jobs) -> 0, or an
 //   error (Importer.error())
-//   Importer.progress() -> {phase, done, total}: 1 importing (MiB), 2 extracting, 3 translating, 4 finishing, 5 done
+//   Importer.progress() -> {phase, done, total}: 1 importing (MiB), 2 extracting, 3 translating, 4 finishing, 5 done,
+//   6 unpacking a compressed dump (MiB; before 1, only for a solid NSZ/XCZ)
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -105,6 +106,7 @@ int run(int base_fd, const std::string& base_name, int update_fd, const std::str
     opt.keep_exefs = true;
     opt.cancel = &g_cancel;
     opt.on_progress = [](const nxi::Progress& p) {
+        g_phase = p.phase == "unpack" ? 6 : 1;
         g_done = int(p.done >> 20);
         g_total = int(p.total >> 20);
     };

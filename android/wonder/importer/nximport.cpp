@@ -18,6 +18,10 @@
 //           tree {offset, encryption, generation} gives the generation of each piece of the counter.
 //   IVFC    RomFS hash tree: levels 0..n-2 hash the next level (SHA-256 per 2^order block, the last block padded with
 //           zeros); level 0 is hashed by the master hash in the fs header. The last level is the RomFS image.
+//   NCZ     an NCA in an NSZ/XCZ (the nsz tool): the NCA's first 0x4000 bytes as they are, "NCZSECTN" with the sections
+//           {offset, size, crypto type, padding, key, counter}, then everything after 0x4000 decrypted and compressed
+//           with zstd: in one stream (solid, the tool's default), or in blocks after a "NCZBLOCK" header. Encrypted again
+//           with the listed keys it is the original NCA, which the rest of the import reads as any other.
 //   NSO     "NSO0", three LZ4 segments (text, ro, data) with SHA-256 of each decompressed segment.
 #include "nximport.h"
 
@@ -42,6 +46,9 @@
 
 #include "nxcrypto.h"
 #include "nxgame.h"
+#ifdef NXI_HAVE_ZSTD
+#include "zstd.h"  // third_party/zstd: the decoder only
+#endif
 
 #ifdef __APPLE__
 #define fdatasync fsync  // macOS (host test build) has no fdatasync
@@ -198,6 +205,197 @@ struct CtrStorage : Storage {
         ctr_read(nca, abs + off, abs + off, *key, upper, dst, n, buf);
     }
 };
+
+// ---- NCZ: a compressed NCA, read as the original one ----
+
+#ifdef NXI_HAVE_ZSTD
+struct NczStorage : Storage {
+    static constexpr uint64_t kRaw = 0x4000;  // stored as it is
+    struct Sec {
+        uint64_t off, end;
+        bool ctr;
+        uint8_t upper[8];
+        Aes128 key;
+    };
+    SubStorage file;
+    std::string name;
+    std::vector<Sec> secs;
+    uint64_t data = 0;  // where the compressed bytes start
+    // blocks
+    bool blocks = false;
+    uint64_t block_size = 0, plain_size = 0;
+    std::vector<uint64_t> block_off;  // count + 1 offsets in the file
+    uint64_t cached = ~0ull;
+    std::vector<uint8_t> cache, packed;
+    // solid: unpack() writes the NCA to a temporary file, since the stream can only be read from its start
+    std::string tmp;
+    int fd = -1;
+    ZSTD_DCtx* ctx = ZSTD_createDCtx();
+
+    NczStorage(Storage* cont, uint64_t off, uint64_t n, std::string nm) : file(cont, off, n), name(std::move(nm)) {
+        if (!ctx) fail("out of memory");
+        uint8_t h[16];
+        if (n < kRaw + 16) fail("%s: truncated NCZ", name.c_str());
+        file.read(kRaw, h, 16);
+        const uint64_t count = rd64(h + 8);
+        if (std::memcmp(h, "NCZSECTN", 8) != 0 || !count || count > (1u << 20)) fail("%s: not an NCZ (no section list)", name.c_str());
+        std::vector<uint8_t> t(size_t(count) * 0x40);
+        file.read(kRaw + 16, t.data(), t.size());
+        uint64_t at = kRaw;
+        for (uint64_t i = 0; i < count; i++) {
+            const uint8_t* e = t.data() + i * 0x40;
+            Sec s;
+            s.off = rd64(e);
+            const uint64_t len = rd64(e + 8), type = rd64(e + 16);
+            // Packed one after another from 0x4000 (the first may start before it, in the part stored as it is).
+            if (len > (1ull << 40) || s.off > (1ull << 40) || (i ? s.off != at : false)) fail("%s: bad NCZ section %llu", name.c_str(), (unsigned long long)i);
+            if (!i && s.off > kRaw) {  // what lies before the first section is not encrypted
+                Sec gap{};
+                gap.off = kRaw, gap.end = s.off;
+                secs.push_back(gap);
+            }
+            s.end = at = s.off + len;
+            s.ctr = type == 3 || type == 4;
+            std::memcpy(s.upper, e + 48, 8);
+            s.key.set_key(e + 32);
+            secs.push_back(s);
+        }
+        secure_zero(t.data(), t.size());
+        size = at;
+        if (size <= kRaw) fail("%s: bad NCZ section list", name.c_str());
+        data = kRaw + 16 + count * 0x40;
+        uint8_t b[24] = {};
+        if (data + sizeof b <= file.size) file.read(data, b, sizeof b);
+        if (std::memcmp(b, "NCZBLOCK", 8) != 0) return;
+        blocks = true;
+        const uint32_t exp = b[11], nblocks = rd32(b + 12);
+        plain_size = rd64(b + 16);
+        if (exp < 14 || exp > 27) fail("%s: unsupported NCZ block size (2^%u)", name.c_str(), exp);
+        block_size = 1ull << exp;
+        if (plain_size < size - kRaw || nblocks != (plain_size + block_size - 1) / block_size) fail("%s: bad NCZ block header", name.c_str());
+        std::vector<uint8_t> sizes(size_t(nblocks) * 4);
+        file.read(data + 24, sizes.data(), sizes.size());
+        uint64_t o = data + 24 + sizes.size();
+        for (uint32_t i = 0; i < nblocks; i++) block_off.push_back(o), o += rd32(sizes.data() + 4 * size_t(i));
+        block_off.push_back(o);
+        if (o > file.size) fail("%s: truncated NCZ", name.c_str());
+    }
+    ~NczStorage() override {
+        ZSTD_freeDCtx(ctx);
+        if (fd >= 0) ::close(fd);
+        if (!tmp.empty()) unlink(tmp.c_str());
+    }
+
+    // The bytes of [off, off + n) as the NCA has them: AES-CTR with each section's key.
+    void encrypt(uint64_t off, uint8_t* p, size_t n) {
+        size_t i = size_t(std::upper_bound(secs.begin(), secs.end(), off, [](uint64_t o, const Sec& s) { return o < s.end; }) - secs.begin());
+        while (n) {
+            if (i >= secs.size()) fail("%s: data outside the NCZ's sections", name.c_str());
+            const Sec& s = secs[i++];
+            size_t m = size_t(std::min<uint64_t>(n, s.end - off));
+            if (s.ctr && m) {
+                uint8_t iv[16];
+                std::memcpy(iv, s.upper, 8);
+                wr_be64(iv + 8, off >> 4);
+                size_t head = 0;
+                if (const size_t skip = size_t(off & 15)) {  // starts inside a cipher block
+                    uint8_t one[16] = {};
+                    head = std::min<size_t>(m, 16 - skip);
+                    std::memcpy(one + skip, p, head);
+                    aes_ctr(s.key, iv, one, 16);
+                    std::memcpy(p, one + skip, head);
+                    wr_be64(iv + 8, (off >> 4) + 1);
+                }
+                if (m > head) aes_ctr(s.key, iv, p + head, m - head);
+            }
+            p += m, off += m, n -= m;
+        }
+    }
+
+    void load_block(uint64_t k) {
+        if (k == cached) return;
+        cached = ~0ull;
+        const size_t want = size_t(std::min<uint64_t>(block_size, plain_size - k * block_size));
+        const size_t have = size_t(block_off[k + 1] - block_off[k]);
+        cache.resize(want);
+        if (have < want) {
+            packed.resize(have);
+            file.read(block_off[k], packed.data(), have);
+            const size_t r = ZSTD_decompressDCtx(ctx, cache.data(), want, packed.data(), have);
+            if (ZSTD_isError(r) || r != want) fail("%s: NCZ block %llu does not decompress (damaged NSZ)", name.c_str(), (unsigned long long)k);
+        } else {  // did not get smaller: stored
+            file.read(block_off[k], cache.data(), want);
+        }
+        cached = k;
+    }
+
+    void read(uint64_t off, void* dst, size_t n) override {
+        if (off > size || n > size - off) fail("read past the end of %s", name.c_str());
+        uint8_t* p = static_cast<uint8_t*>(dst);
+        if (n && off < kRaw) {
+            const size_t m = size_t(std::min<uint64_t>(n, kRaw - off));
+            file.read(off, p, m);
+            p += m, off += m, n -= m;
+        }
+        if (!n) return;
+        if (!blocks) {
+            if (fd < 0) fail("%s: not unpacked yet", name.c_str());
+            while (n) {
+                const ssize_t r = pread(fd, p, n, off_t(off));
+                if (r < 0 && errno == EINTR) continue;
+                if (r <= 0) fail("%s: read error on the unpacked copy", name.c_str());
+                p += r, off += uint64_t(r), n -= size_t(r);
+            }
+            return;
+        }
+        while (n) {
+            const uint64_t at = off - kRaw, k = at / block_size;
+            load_block(k);
+            const size_t in = size_t(at - k * block_size), m = std::min(n, cache.size() - in);
+            std::memcpy(p, cache.data() + in, m);
+            encrypt(off, p, m);
+            p += m, off += m, n -= m;
+        }
+    }
+
+    // Solid only: the whole stream into `path` (deleted with this object). step(bytes done) may throw to stop.
+    void unpack(const std::string& path, const std::function<void(uint64_t)>& step) {
+        fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        if (fd < 0) fail("cannot write %s (%s)", path.c_str(), strerror(errno));
+        tmp = path;
+        ZSTD_DCtx_reset(ctx, ZSTD_reset_session_and_parameters);
+        ZSTD_DCtx_setParameter(ctx, ZSTD_d_windowLogMax, 30);  // nsz --long
+        std::vector<uint8_t> in(1u << 20), out(kChunk);
+        ZSTD_inBuffer ib{in.data(), 0, 0};
+        uint64_t src = data, pos = kRaw;
+        while (pos < size) {
+            const size_t cap = size_t(std::min<uint64_t>(out.size(), size - pos));
+            ZSTD_outBuffer ob{out.data(), cap, 0};
+            while (ob.pos < cap) {
+                if (ib.pos == ib.size && src < file.size) {
+                    ib.size = size_t(std::min<uint64_t>(in.size(), file.size - src));
+                    ib.pos = 0;
+                    file.read(src, in.data(), ib.size);
+                    src += ib.size;
+                }
+                const size_t in0 = ib.pos, out0 = ob.pos;
+                const size_t r = ZSTD_decompressStream(ctx, &ob, &ib);
+                if (ZSTD_isError(r)) fail("%s: does not decompress (damaged NSZ): %s", name.c_str(), ZSTD_getErrorName(r));
+                if (ib.pos == in0 && ob.pos == out0 && src >= file.size) fail("%s: truncated NCZ", name.c_str());
+            }
+            encrypt(pos, out.data(), cap);
+            for (size_t done = 0; done < cap;) {
+                const ssize_t w = pwrite(fd, out.data() + done, cap - done, off_t(pos + done));
+                if (w < 0 && errno == EINTR) continue;
+                if (w <= 0) fail("write error on %s (%s)", path.c_str(), w < 0 ? strerror(errno) : "disk full?");
+                done += size_t(w);
+            }
+            pos += cap;
+            step(pos);
+        }
+    }
+};
+#endif  // NXI_HAVE_ZSTD
 
 // ---- bucket trees (Atmosphere fssystem_bucket_tree): 0x4000-byte nodes; node 0 (+ L2 nodes) index the entry sets,
 // each entry set is {index, count, end offset} + entries. We read every entry set in order.
@@ -465,6 +663,7 @@ struct Section {
 struct Nca {
     std::string name;
     std::string src;  // the NSP/XCI it came from
+    std::unique_ptr<Storage> unpacked;  // an NCZ's NCA, which `file` reads
     std::unique_ptr<SubStorage> file;
     uint8_t hdr[0xC00];
     uint8_t content_type = 0;
@@ -1112,9 +1311,9 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
         } else if (n == "title.keys") {
             FdStorage s(in.fd, in.name);
             keys.load_title(read_small(s, 4 << 20));
-        } else if (ends_with(n, ".nsp") || ends_with(n, ".xci")) {
+        } else if (ends_with(n, ".nsp") || ends_with(n, ".xci") || ends_with(n, ".nsz") || ends_with(n, ".xcz")) {
             owned_files.push_back(std::make_unique<FdStorage>(in.fd, in.name));
-            conts.push_back({in.name, owned_files.back().get(), ends_with(n, ".xci")});
+            conts.push_back({in.name, owned_files.back().get(), ends_with(n, ".xci") || ends_with(n, ".xcz")});
         } else {
             // split XCI part: x.xc0 x.xc1 ... or x.xci.00 x.xci.01 ...
             size_t d = n.size();
@@ -1186,8 +1385,21 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
     for (auto& e : entries) {
         std::string n = lower(e.name);
         if (!ends_with(n, ".nca") && !ends_with(n, ".ncz")) continue;
-        if (ends_with(n, ".ncz")) fail("%s: compressed NCZ content is not supported; use an uncompressed NSP/XCI", e.name.c_str());
-        auto nca = open_nca(e.nsp, e.off, e.size, e.name, keys, hk, tickets);
+        std::unique_ptr<Nca> nca;
+        if (ends_with(n, ".ncz")) {
+#ifdef NXI_HAVE_ZSTD
+            auto z = std::make_unique<NczStorage>(e.nsp, e.off, e.size, e.name);
+            nca = open_nca(z.get(), 0, z->size, e.name, keys, hk, tickets);
+            if (nca) {
+                run.log("%s: compressed (%s), %.1f MiB unpacked", e.name.c_str(), z->blocks ? "blocks" : "solid", double(z->size) / 1048576.0);
+                nca->unpacked = std::move(z);
+            }
+#else
+            fail("%s: compressed NCZ content is not supported; use an uncompressed NSP/XCI", e.name.c_str());
+#endif
+        } else {
+            nca = open_nca(e.nsp, e.off, e.size, e.name, keys, hk, tickets);
+        }
         if (nca && nca->content_type == 0) {
             nca->src = e.cont;
             run.log("found program %s in %s: title %s%s%s", e.name.c_str(), e.cont.c_str(), tid_str(nca->title_id).c_str(),
@@ -1273,6 +1485,33 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
     if (!patch && base_romfs >= 0 && base->sec[base_romfs].is_sparse())
         fail("the base game holds only part of the game (the rest comes with its update): add the update NSP or XCI "
              "to the folder");
+
+#ifdef NXI_HAVE_ZSTD
+    // ---- solid NCZs: unpacked next to the output while the import runs ----
+    {
+        std::vector<NczStorage*> solid;
+        uint64_t total = 0;
+        const std::string tmp = root + "/.import/unpacked";
+        for (int i = 0; i < 2; i++) unlink((tmp + std::to_string(i)).c_str());  // left by an import that was killed
+        for (Nca* n : {base, patch})
+            if (n)
+                if (auto* z = static_cast<NczStorage*>(n->unpacked.get()); z && !z->blocks) solid.push_back(z), total += z->size;
+        if (!solid.empty()) {
+            // A first import also needs room for the game itself, about the size of its NCA: said now, not after unpacking.
+            check_space(root, total + (reset ? base->file->size : 0));
+            run.pr = {"unpack", 0, total, ""};
+            uint64_t before = 0;
+            for (size_t i = 0; i < solid.size(); i++) {
+                run.pr.item = solid[i]->name;
+                solid[i]->unpack(tmp + std::to_string(i), [&](uint64_t done) {
+                    run.pr.done = before + done;
+                    run.report();
+                });
+                before += solid[i]->size;
+            }
+        }
+    }
+#endif
 
     // ---- ExeFS: from the update if there is one ----
     Nca* exe_nca = patch ? patch : base;

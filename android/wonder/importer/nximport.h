@@ -17,12 +17,12 @@
 namespace nxi {
 
 struct InputFile {
-    std::string name;  // file name (no folder): *.nsp, *.xci (or split parts .xc0 .xc1 / .xci.00 .xci.01), prod.keys, title.keys
+    std::string name;  // file name (no folder): *.nsp, *.xci, *.nsz, *.xcz (or split parts .xc0 .xc1 / .xci.00 .xci.01), prod.keys, title.keys
     int fd = -1;       // readable with pread (a regular file or a SAF document descriptor); the importer does not close it
 };
 
 struct Progress {
-    std::string phase;  // "scan", "exefs", "romfs", "verify", "done"
+    std::string phase;  // "scan", "unpack" (a solid NSZ), "exefs", "romfs", "verify", "done"
     uint64_t done = 0, total = 0;
     std::string item;   // file being written
 };

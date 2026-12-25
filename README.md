@@ -26,15 +26,15 @@ PlatinumGames, Virtuos or Nintendo.
 
 ## Install
 
-1. Copy to the phone (the Download folder is fine): your **base game** (`.xci` or `.nsp`, US `010056B015FE8000`),
-   **update 1.0.3** (`.nsp`, `010056B015FE8800`, v131072, about 24 MB) and your `prod.keys` (and `title.keys` if your
+1. Copy to the phone (the Download folder is fine): your **base game** (`.xci`, `.nsp` or a compressed `.nsz` / `.xcz`, US `010056B015FE8000`),
+   **update 1.0.3** (`.nsp` or `.nsz`, `010056B015FE8800`, v131072, about 24 MB) and your `prod.keys` (and `title.keys` if your
    dump needs it).
 2. Install **NieR** from the [Releases](../../releases) page and open it; allow "All files access".
 3. **Base game → Choose**, **Update 1.0.3 → Choose**, **Keys → Choose** (or just press the big button: it asks for what
    is missing, in that order).
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
-   file, about 2.4 GB, while it writes) and translates its shaders for your GPU. Once.
+   file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
 5. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
 ## Preparing the data on a PC (optional)

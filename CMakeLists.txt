@@ -298,7 +298,9 @@ endif()
 if(ANDROID AND NX_GAME STREQUAL "nier")
     add_library(nierimport SHARED games/nier/import/nier_import_jni.cpp games/nier/import/nier_shaders.cpp
         "${NX_IMPORTER_DIR}/nximport.cpp" "${NX_IMPORTER_DIR}/nxcrypto.cpp")
-    target_include_directories(nierimport PRIVATE "${NX_IMPORTER_DIR}" games/nier/import)
+    target_sources(nierimport PRIVATE third_party/zstd/zstddeclib.c)  # NSZ/XCZ dumps
+    target_include_directories(nierimport PRIVATE "${NX_IMPORTER_DIR}" games/nier/import third_party/zstd)
+    target_compile_definitions(nierimport PRIVATE NXI_HAVE_ZSTD)
     target_compile_options(nierimport PRIVATE -O2 -fvisibility=hidden -march=armv8-a+crypto)
     target_link_libraries(nierimport PRIVATE log dl)
     target_link_options(nierimport PRIVATE -Wl,-z,max-page-size=16384)

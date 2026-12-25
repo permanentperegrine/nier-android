@@ -70,7 +70,7 @@ import java.util.Map;
  * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), installs
  * or turns on and off the mods (mods/<Name>/romfs, Mods.java) and exports the logs (logcat tag "nier" and nx.log) to
  * Download/nier-log.txt.
- * The game data: the player picks their base game (.xci / .nsp), update 1.0.3 (.nsp) and keys here, and
+ * The game data: the player picks their base game (.xci / .nsp, or compressed .xcz / .nsz), update 1.0.3 (.nsp / .nsz) and keys here, and
  * ImportActivity writes the game with its update to Internal storage/NieR Automata (exefs/, extract/romfs/) and
  * translates its shaders (spirv/), once. A data folder prepared on the PC (the same layout as private/nier) works too.
  * The icon: a home screen shortcut with a picture of the player's own (Android lets an app pin shortcuts, not change
@@ -157,7 +157,7 @@ public class Launcher extends Activity {
         }
     }
 
-    // The base game (.xci / .nsp) or the update (.nsp); the update is small (about 24 MB), the base game is not.
+    // The base game (.xci / .nsp / .xcz / .nsz) or the update (.nsp / .nsz); the update is small (about 24 MB), the base game is not.
     void onGamePicked(Uri uri, boolean update) {
         String name = displayName(uri);
         String lower = name.toLowerCase(Locale.ROOT);
@@ -166,14 +166,15 @@ public class Launcher extends Activity {
             if (f != null) size = f.getStatSize();
         } catch (Exception ignored) {
         }
-        boolean game = lower.endsWith(".nsp") || lower.endsWith(".xci");
-        boolean looksUpdate = lower.endsWith(".nsp") && size >= 0 && size < (1L << 30);
-        if (!game || (update && !lower.endsWith(".nsp")) || (update != looksUpdate && size >= 0)) {
+        boolean nsp = lower.endsWith(".nsp") || lower.endsWith(".nsz");
+        boolean game = nsp || lower.endsWith(".xci") || lower.endsWith(".xcz");
+        boolean looksUpdate = nsp && size >= 0 && size < (1L << 30);
+        if (!game || (update && !nsp) || (update != looksUpdate && size >= 0)) {
             tell(t("Archivo no válido", "Not the right file"), update
-                    ? t("Elige el .nsp de la actualización 1.0.3 (v131072, unos 24 MB).",
-                            "Choose update 1.0.3's .nsp (v131072, about 24 MB).")
-                    : t("Elige el .xci o .nsp del juego base (el grande, no la actualización).",
-                            "Choose the base game's .xci or .nsp (the big one, not the update)."));
+                    ? t("Elige el .nsp o .nsz de la actualización 1.0.3 (v131072, unos 24 MB).",
+                            "Choose update 1.0.3's .nsp or .nsz (v131072, about 24 MB).")
+                    : t("Elige el .xci, .nsp o .nsz del juego base (el grande, no la actualización).",
+                            "Choose the base game's .xci, .nsp or .nsz (the big one, not the update)."));
             return;
         }
         try {
@@ -405,13 +406,13 @@ public class Launcher extends Activity {
         status.setPadding(0, dp(6), 0, dp(14));
         root.addView(status);
 
-        addRow(root, t("Juego base (.xci / .nsp)", "Base game (.xci / .nsp)"), t("Elegir", "Choose"), new View.OnClickListener() {
+        addRow(root, t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 pick(PICK_BASE, "*/*", false);
             }
         });
-        addRow(root, t("Actualización 1.0.3 (.nsp)", "Update 1.0.3 (.nsp)"), t("Elegir", "Choose"), new View.OnClickListener() {
+        addRow(root, t("Actualización 1.0.3 (.nsp / .nsz)", "Update 1.0.3 (.nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 pick(PICK_UPDATE, "*/*", false);
@@ -616,15 +617,15 @@ public class Launcher extends Activity {
                     "All-files access is needed to read the game data."));
             play.setText(t("Dar permiso", "Grant access"));
         } else if (!dataReady() && !readable(gameUri(false))) {
-            status.setText(t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci o .nsp, juego base de "
+            status.setText(t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci, .nsp o .nsz, juego base de "
                             + "EE. UU.), luego la actualización 1.0.3 y tus claves. La app prepara el juego una sola vez "
                             + "(unos 12 GB en el almacenamiento).",
-                    "Choose your NieR:Automata The End of YoRHa Edition base game (.xci or .nsp, the US base game), then "
+                    "Choose your NieR:Automata The End of YoRHa Edition base game (.xci, .nsp or .nsz, the US base game), then "
                             + "update 1.0.3 and your keys. The app prepares the game once (about 12 GB of storage)."));
             play.setText(t("Elegir el juego base", "Choose the base game"));
         } else if (!dataReady() && !readable(gameUri(true))) {
-            status.setText(Lang.f("Juego base: %s. Falta la actualización 1.0.3 (.nsp, v131072).",
-                    "Base game: %s. Update 1.0.3 (.nsp, v131072) is missing.", gameName(false)));
+            status.setText(Lang.f("Juego base: %s. Falta la actualización 1.0.3 (.nsp / .nsz, v131072).",
+                    "Base game: %s. Update 1.0.3 (.nsp / .nsz, v131072) is missing.", gameName(false)));
             play.setText(t("Elegir la actualización 1.0.3", "Choose update 1.0.3"));
         } else if (!dataReady() && !hasKeys()) {
             status.setText(t("Falta tu prod.keys (y title.keys si tu volcado lo necesita).",

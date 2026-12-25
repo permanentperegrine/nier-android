@@ -33,6 +33,7 @@ public class ImportActivity extends Activity {
     Button back;
     final Handler ui = new Handler(Looper.getMainLooper());
     volatile boolean running;
+    boolean unpacked;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -140,12 +141,18 @@ public class ImportActivity extends Activity {
                 int phase = p[0], done = p[1], total = Math.max(1, p[2]);
                 // the bar: writing the game 0-60 %, extracting 60-62 %, translating 62-99 %, finishing to 100 %
                 double share = (double) Math.min(done, total) / total;
-                int value = phase <= 1 ? (int) (600 * share) : phase == 2 ? 600 + (int) (20 * share)
+                // a compressed dump is unpacked first: that takes half of the writing's share
+                if (phase == 6) unpacked = true;
+                int value = phase == 6 ? (int) (300 * share)
+                        : phase <= 1 ? unpacked ? 300 + (int) (300 * share) : (int) (600 * share) : phase == 2 ? 600 + (int) (20 * share)
                         : phase == 3 ? 620 + (int) (370 * share) : 990;
                 bar.setProgress(value);
                 if (phase == 1 && p[2] > 0)
                     status.setText(Lang.f("Copiando el juego con su actualización (%d de %d MB)…",
                             "Writing the game with its update (%d of %d MB)…", done, total));
+                else if (phase == 6)
+                    status.setText(Lang.f("Descomprimiendo tu copia (%d de %d MB)…", "Unpacking your compressed dump (%d of %d MB)…",
+                            done, total));
                 else if (phase == 2)
                     status.setText(Lang.f("Extrayendo los shaders del juego (%d de %d)…", "Extracting the game's shaders (%d of %d)…",
                             done, total));

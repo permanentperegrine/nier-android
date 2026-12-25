@@ -1,10 +1,13 @@
 # Host build of the importer: the PC test harness (nximport) and the container-parsing test (nximport_test).
 #   cmake -S . -B build && cmake --build build && ./build/nximport_test
 cmake_minimum_required(VERSION 3.16)
-project(nximport CXX)
+project(nximport C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-add_library(nxi STATIC nximport.cpp nxcrypto.cpp)
+set(ZSTD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../third_party/zstd")
+add_library(nxi STATIC nximport.cpp nxcrypto.cpp "${ZSTD_DIR}/zstddeclib.c")
+target_include_directories(nxi PRIVATE "${ZSTD_DIR}")
+target_compile_definitions(nxi PRIVATE NXI_HAVE_ZSTD)
 target_compile_options(nxi PRIVATE -O2 -Wall -Wextra)
 add_executable(nximport nximport_cli.cpp)
 target_link_libraries(nximport nxi)
