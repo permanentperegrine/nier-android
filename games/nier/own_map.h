@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "map_icons.h"
+
 namespace nier::live {
 
 constexpr float kMapX = 1440, kMapY = 760, kMapSide = 228;
@@ -17,11 +19,13 @@ constexpr float kAway = 40;  // of the game's units (metres); the camera circles
 
 struct MapQuad {
     uint64_t picture = 0;
+    uint64_t part = 0;  // of which texture, whatever its colours
     float m[6] = {};  // x = m0 u + m1 v + m2, y = m3 u + m4 v + m5
     float left = 0, top = 0, right = 0, bottom = 0;
     float alpha = 1, fade = 1;
     int texture_width = 0, texture_height = 0;
     bool icon = false;  // the objective, a save point, ...: always upright
+    bool far = false;   // an icon that the game holds inside its window, at its real place (map_icons.h)
 };
 
 class OwnMap {
@@ -36,6 +40,7 @@ public:
     std::vector<MapQuad> now() const;
 
     bool live() const { return live_; }        // the last frame's own, not kept ones
+    const MapIcons& icons() const { return icons_; }
     bool turns() const { return follows_; }    // the map is known to turn with the camera
     // Else a mark, around its own middle. The open world's map is of many pieces that are around theirs too, so the size
     // tells: marks are up to some 190 wide.
@@ -47,6 +52,7 @@ private:
     void leave();
 
     std::vector<MapQuad> maps_, marks_;
+    MapIcons icons_;
     bool live_ = false, follows_ = false, has_camera_ = false;
     float camera_ = 0, taken_camera_ = 0;  // now, and with the last own map
     bool tracked_ = false;  // travel(): where the camera was with the last map, or after its last jump, and just now

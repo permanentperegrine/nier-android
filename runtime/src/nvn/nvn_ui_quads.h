@@ -18,6 +18,7 @@ namespace nx::nvn {
 
 struct UiQuad {
     uint64_t picture = 0;         // UiPicture::id
+    uint64_t part = 0;            // the part of the texture, in whatever colours
     float m[6] = {};              // x = m0 u + m1 v + m2, y = m3 u + m4 v + m5, in the screen's units
     float left = 0, top = 0, right = 0, bottom = 0;  // its corners before that
     float alpha = 1, fade = 1;    // alpha without the fade, and the fade

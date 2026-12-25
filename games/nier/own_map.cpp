@@ -67,7 +67,7 @@ void OwnMap::travel(const float* view) {
 }
 
 void OwnMap::leave() {
-    maps_.clear(), marks_.clear();
+    maps_.clear(), marks_.clear(), icons_.clear();
     decided_ = anchored_ = false;
 }
 
@@ -96,6 +96,7 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
             return !q.picture || std::any_of(maps_.begin(), maps_.end(), [&](const MapQuad& o) { return o.picture == q.picture; });
         });
         maps_ = std::move(maps), marks_ = std::move(marks);
+        icons_.place(maps_, marks_);
         if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;
         taken_camera_ = camera_, bare_since_ = 0;
         if (camera) learn(map_angle(maps_.front()), camera_, elsewhere);
