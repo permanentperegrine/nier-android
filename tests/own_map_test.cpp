@@ -332,9 +332,15 @@ int main() {
     check(all_right(go(200, 0, 0), 4), "that one is gone when the player has been there, and a new one is kept");
     for (int k = 0; k < 40; k++) things[3].x += 1, go(200, 0, 0);  // walks, while seen
     for (int k = 0; k < 50; k++) go(200 - 5 * k, 0, 0);
-    check(go(-50, 0, 0).size() == 4, "one that moves stays for a while");
+    check(go(-50, 0, 0).size() == 4, "one that moves stays where it was seen last");
+    things[3].there = false;
     for (int k = 0; k < 400; k++) go(-50, 0, 0);
-    check(all_right(go(-50, 0, 0), 3), "and not for ever");
+    check(go(-50, 0, 0).size() == 4, "for as long as nobody looks there");
+    const double there_x = things[3].x, there_y = things[3].y;
+    go(there_x, there_y, 0);
+    check(go(there_x, there_y, 0).size() == 4, "a frame or two without it say nothing");
+    for (int k = 0; k < 60; k++) go(there_x, there_y, 0);
+    check(all_right(go(there_x, there_y, 0), 3), "and is gone once the player has");
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }

@@ -173,6 +173,43 @@ struct CodeRef {
 };
 std::vector<CodeRef> code_refs(uint64_t address, const uint32_t* code, size_t count);
 
+// ---- places ----
+
+// The map's plane from the world's x and z: x_plane = scale x + left, y_plane = scale z + top. Learned while the player
+// walks, from the camera, which looks at them from about the same distance in front of it (a few metres).
+class WorldFit {
+public:
+    // Where the camera is and looks (x, z), and where the player is on the plane. Those near the last one are left out.
+    void add(double eye_x, double eye_z, double look_x, double look_z, double plane_x, double plane_y);
+    // False until they have walked some way.
+    bool solve();
+    void clear() { *this = WorldFit(); }
+
+    double scale = 0, distance = 0, left = 0, top = 0;
+    int count = 0;
+
+private:
+    double a_[4][4] = {}, b_[4] = {};
+    double last_x_ = 1e9, last_y_ = 1e9, low_[2] = {1e9, 1e9}, high_[2] = {-1e9, -1e9};
+};
+
+// Three floats in a row, x, y and z, of which x and z are within `reach` of one of `places` (its number in the list).
+struct Place2 {
+    double x, z;
+};
+struct PlaceHit {
+    uint64_t address;
+    size_t place;
+    float x, y, z;
+};
+std::vector<PlaceHit> find_places(const std::vector<Range>& ranges, const std::vector<Place2>& places, float reach, size_t each);
+// The places are known to within a few metres, all off by the same: the offset that most different ones have. Leaves the
+// hits that have it, to within `slack`.
+Place2 agree(std::vector<PlaceHit>& hits, const std::vector<Place2>& places, float slack);
+
+// Where one of the addresses is kept as a pointer, and what it is.
+std::vector<std::pair<uint64_t, uint64_t>> find_pointers(const std::vector<Range>& ranges, Range to, size_t limit);
+
 // ---- the player ----
 
 // Positions (x, y, z, 1) kept while they behave as the player's: still while the player stands, moving with them.

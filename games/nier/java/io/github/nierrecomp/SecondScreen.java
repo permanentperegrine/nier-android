@@ -47,6 +47,10 @@ final class SecondScreen extends Presentation {
             @Override
             public void run() { pause(panel.paused); }
         };
+        panel.whenSaid = new Runnable() {
+            @Override
+            public void run() { veil.say(panel.live.status); }
+        };
         android.widget.FrameLayout both = new android.widget.FrameLayout(getContext());
         both.addView(panel);
         logo = new Logo(getContext());
@@ -84,7 +88,12 @@ final class SecondScreen extends Presentation {
     }
 
     @Override
-    public boolean dispatchTouchEvent(MotionEvent e) { return panel.paused || super.dispatchTouchEvent(e); }
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (!panel.paused) return super.dispatchTouchEvent(e);
+        // A finger held while the game is paused: a recording for finding all of the map's markers.
+        if (e.getActionMasked() == MotionEvent.ACTION_UP && e.getEventTime() - e.getDownTime() > 1500) Live.send(Live.RECORD_MARKERS);
+        return true;
+    }
 
     // Controller input here would be input the game lost: counted and shown, so a test on a device tells.
     @Override
@@ -175,7 +184,16 @@ final class SecondScreen extends Presentation {
 
         private final android.graphics.Path word = word();
 
+        private String said = "";
+
         Veil(Context c) { super(c); }
+
+        /** What a recording is at, below the word. */
+        void say(String s) {
+            if (s.equals(said)) return;
+            said = s;
+            invalidate();
+        }
 
         @Override
         protected void onSizeChanged(int w, int h, int oldW, int oldH) {
@@ -203,6 +221,9 @@ final class SecondScreen extends Presentation {
             c.drawRect(0, 0, w, h, grid);
             c.drawRect(0, 0, w, h, edges);
             paint.setColor(WORD);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextSize(3.2f * u);
+            c.drawText(said, (w - paint.measureText(said)) / 2, h / 2 + 12 * u, paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(5.8f);
             c.translate(w / 2, h / 2);
@@ -253,6 +274,7 @@ final class SecondScreen extends Presentation {
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private volatile int tab;
         volatile boolean paused;  // the game is
+        Runnable whenSaid;       // called with each new state
         Runnable whenPaused;     // called on the activity's thread when that changes
         volatile boolean idle = true;  // nothing to show yet: the logo instead
         volatile android.graphics.Bitmap logo;
@@ -335,6 +357,7 @@ final class SecondScreen extends Presentation {
             if (now.equals(state)) return;
             state = now;
             live.parse(now);
+            if (whenSaid != null) whenSaid.run();
             fillRows();
             fillQuests();
             invalidate();
