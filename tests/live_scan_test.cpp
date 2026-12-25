@@ -151,6 +151,40 @@ int main() {
     check(lists.size() == 2 && lists[0].stride == 24 && lists[0].count == 11 && !lists[0].hex && lists[1].stride == 8 &&
               lists[1].hex && lists[1].address == base + (60 << 20) + 8192, "lists of quests, decimal and hexadecimal");
 
+    {  // The game's list of quests, and what a state shows.
+        uint8_t* ro = m + (62 << 20);
+        std::memset(ro, 0, 1 << 20);
+        for (uint32_t k = 0; k < 68; k++) {
+            const uint32_t number = k == 16 ? 120 : k == 61 ? 770 : k == 0 ? 20 : 500 + k;
+            uint8_t* q = ro + 4096 + k * 0x34;
+            std::memcpy(q, &number, 4);
+            std::snprintf(reinterpret_cast<char*>(q + 4), 8, "q%03u", number);
+            std::strcpy(reinterpret_cast<char*>(q + 9), "sarutoru");
+            q[0x30] = k == 5;
+        }
+        const Range list{base + (62 << 20), base + (63 << 20)};
+        const auto quests = find_quests(list);
+        check(quests.size() == 67 && quests[0].number == 20 && quests[5].place == 6 && quests[15].number == 120, "the game's list of quests");
+        ro[4096 + 16 * 0x34] = 121;
+        check(find_quests(list).empty(), "no list in another order");
+        check(quest_state_offset(16) == 0x3844c && quest_state_offset(61) == 0x38500 && quest_state_offset(66) == 0x38680, "where the states are");
+        const auto texts = quest_texts({{1, {{"PAUSE_QUEST_NAME_q120", "Trader"}, {"PAUSE_QUEST_NAME_q020_US", "b"}, {"PAUSE_QUEST_NAME_q020", "a"},
+            {"PAUSE_QUEST_HELP_Q120/RUN_1", "Go"}, {"PAUSE_QUEST_HELP_Q120/DONE", "Done"}, {"PAUSE_QUEST_HELP_Q120/FAIL_2", "Oh"}}}});
+        check(quest_name(texts, 120) == "Trader" && quest_name(texts, 20) == "b" && quest_name(texts, 31).empty(), "quests' names");
+        check(quest_help(texts, 120, quest_state(101)) == "Go" && quest_help(texts, 120, quest_state(103)) == "Go" &&
+                  quest_help(texts, 120, quest_state(202)) == "Oh" && quest_help(texts, 120, quest_state(2)) == "Done" &&
+                  quest_help(texts, 120, quest_state(4)) == "Done", "quests' texts by state");
+        check(quest_state(kNone).kind == QuestState::kNotShown && quest_state(0).kind == QuestState::kNotShown, "quests not accepted");
+        const char16_t* rows[] = {u"Q1/RUN_1", u"One", u"Q1/DONE", u"Two", u"Q2/RUN_1", u"Three", u"Q2/DONE", u"Four"};
+        uint8_t* w = ro + 65536;
+        for (const char16_t* s : rows) {
+            const uint32_t n = uint32_t(std::char_traits<char16_t>::length(s)) + 1;
+            std::memcpy(w, &n, 4), std::memcpy(w + 4, s, 2 * n), w += 4 + 2 * n;
+        }
+        const auto slashed = find_text_tables({list}, 100);
+        check(slashed.size() == 1 && slashed[0].rows.size() == 4 && slashed[0].rows[3].first == "Q2/DONE", "keys with a slash");
+    }
+
     // Code that makes an address and a number, across the edge of a block and among code that makes others.
     {
         uint32_t* code = reinterpret_cast<uint32_t*>(m + (56 << 20));

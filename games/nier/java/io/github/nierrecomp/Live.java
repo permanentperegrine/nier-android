@@ -199,17 +199,21 @@ final class Live {
     static final class State {
         String status = "", money;
         final List<String[]> items = new ArrayList<>();  // name, count, kind (SecondScreen.KINDS), id, "1" if usable; by kind
+        final List<String[]> quests = new ArrayList<>();  // name, text, state (SecondScreen.QUESTS), number
 
         void parse(String text) {
             status = "";
             money = null;
             items.clear();
+            quests.clear();
             for (String row : text.split("\n")) {
                 String[] f = row.split("\t", -1);
                 if (f[0].equals("status") && f.length > 1) status = f[1];
                 else if (f[0].equals("money") && f.length > 1) money = f[1];
                 else if (f[0].equals("item") && f.length > 5)
                     items.add(new String[] {name(f[1], f[3]), f[2], f[4], f[1], f[5]});
+                else if (f[0].equals("quest") && f.length > 4)
+                    quests.add(new String[] {f[3].isEmpty() ? "Quest " + f[1] : f[3], f[4], f[2], f[1]});
             }
         }
 

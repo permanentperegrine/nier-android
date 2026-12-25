@@ -1,6 +1,6 @@
 // The second screen's view of the running game (SecondScreen.java, GameActivity.java): a map of its own (own_map.h; until
-// that has one, the minimap cut out of the presented picture, live_map.h), the player's items, and recordings for finding
-// the rest (the quests) in a text file, Download/nier-probe.txt. One thread, started by the panel; it only reads the
+// that has one, the minimap cut out of the presented picture, live_map.h), the player's items and quests, and recordings for finding
+// the rest in a text file, Download/nier-probe.txt. One thread, started by the panel; it only reads the
 // game's memory (live_scan.h).
 #if defined(__ANDROID__)
 
@@ -53,6 +53,8 @@ std::vector<Slot> g_items;          // the player's table
 uint32_t g_money = 0;
 bool g_found = false;
 std::map<uint32_t, std::string> g_names;
+std::vector<std::pair<uint32_t, QuestState>> g_quests;  // by number, those the game's menu shows
+std::map<std::string, std::string> g_quest_texts;
 
 void status(const char* fmt, ...) {
     char buf[256];
@@ -180,6 +182,28 @@ void poll_items() {
         g_found = false, g_items.clear();
     }
     std::erase_if(g_tables, [](const Candidate& c) { return c.misses > 5; });
+}
+
+// ---- the player's quests ----
+
+void poll_quests() {
+    static const std::vector<Quest> all = [] {
+        auto quests = find_quests(module_ranges().ro);
+        log("live: %zu quests in the game's list", quests.size());
+        return quests;
+    }();
+    static std::vector<uint32_t> last;
+    std::vector<uint32_t> now(all.size());
+    std::vector<std::pair<uint32_t, QuestState>> shown;
+    for (size_t k = 0; k < all.size() && g_players; k++) {
+        if (!read_memory(g_players - 0x30570 + quest_state_offset(all[k].place), &now[k], 4)) return;
+        if (last.size() == now.size() ? now[k] != last[k] : now[k] != kNone)
+            log("live: quest %03u: state %d", all[k].number, int(now[k]));
+        if (const QuestState s = quest_state(now[k]); s.kind != QuestState::kNotShown) shown.push_back({all[k].number, s});
+    }
+    if (g_players) last = std::move(now);
+    std::lock_guard lk(g_lock);
+    g_quests = std::move(shown);
 }
 
 // ---- recordings ----
@@ -400,40 +424,6 @@ void report_code(Report& r, uint64_t a, uint64_t b) {
     }
 }
 
-// The game's functions that handle the quests: those that name their texts, and those that use the block of the player's
-// data where a number appeared when a quest was accepted (+0x3840c to +0x38528; the game counts from +0xc).
-void report_quest_code(Report& r) {
-    const Module m = module_ranges();
-    const uint64_t base = main_module()->base;
-    std::vector<uint64_t> names;
-    for (const PhraseHit& h : find_phrases({m.ro}, {"PAUSE_QUEST_", "CORE_QUEST_TXT_0", "CORE_SUB_QUEST_MARKER_Q", "INVALID_QUESTID"}, 16))
-        if (!h.wide) names.push_back(h.address);
-    const auto at = find_code_refs(m.text, names, {0x38400, 0x38520});
-    r.line("-- quests' code: %zu names, %zu places", names.size(), at.size());
-    std::vector<uint64_t> data;
-    uint64_t past = 0;
-    int blocks = 0;
-    for (uint64_t c : at) {
-        const uint64_t a = std::max({past, m.text.from, c - 0x200}), b = std::min(m.text.to, c + 0x200);
-        if (a >= b || blocks++ >= 80) continue;
-        report_code(r, a, b);
-        std::vector<uint32_t> w((b - a) / 4);
-        read_memory(a, w.data(), w.size() * 4);
-        for (const CodeRef& ref : code_refs(a, w.data(), w.size())) {
-            uint64_t to = ref.to;
-            if (ref.loaded && !read_memory(ref.to, &to, 8)) continue;
-            if (m.data.has(to) || m.ro.has(to)) data.push_back(to);
-        }
-        past = b;
-    }
-    std::sort(data.begin(), data.end());
-    data.erase(std::unique(data.begin(), data.end()), data.end());
-    for (size_t k = 0; k < std::min<size_t>(data.size(), 200); k++) {
-        r.line("data main+%llx", (unsigned long long)(data[k] - base));
-        report_words(r, data[k] & ~3ull, 32);
-    }
-}
-
 // Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
 // a quest shows as a few of those.
 void record_progress(const std::vector<TextTable>& texts) {
@@ -443,7 +433,6 @@ void record_progress(const std::vector<TextTable>& texts) {
     report_save_data(r);
     report_quests(r, texts);
     report_item_records(r);
-    report_quest_code(r);
 }
 
 void watch_progress() {
@@ -784,6 +773,7 @@ void run() {
         if (g_map_seen && !g_own_seen && !map_recorded) map_recorded = true, record_draws("minimap");
         if (turn++ % 3) continue;
         poll_items();
+        poll_quests();
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.
         const auto globals = std::count_if(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return module_ranges().data.has(c.table.address); });
@@ -801,13 +791,15 @@ void run() {
         if (!g_tables.empty() && !named) {
             named = true;
             std::string how = "the game's texts";
-            auto texts = find_text_tables(everything(), 60000);
+            auto texts = find_text_tables(everything(), 200000);
             auto names = item_titles(texts);
+            auto quests = quest_texts(texts);
             if (!progress_recorded) texts_seen = std::move(texts);
             if (names.size() < 50) names = find_item_names(everything(), how);
-            log("live: %zu item names: %s", names.size(), how.c_str());
+            log("live: %zu item names: %s; %zu texts of quests", names.size(), how.c_str(), quests.size());
             std::lock_guard lk(g_lock);
             g_names = std::move(names);
+            g_quest_texts = std::move(quests);
         }
     }
 }
@@ -846,6 +838,9 @@ std::string text_state() {
         s += "item\t" + std::to_string(i.id) + "\t" + std::to_string(i.count) + "\t" + (n == g_names.end() ? "" : n->second) + "\t" +
              std::to_string(int(item_kind(i.id))) + "\t" + (nier::use::ready() && usable(i.id) ? "1" : "0") + "\n";
     }
+    for (const auto& [number, state] : g_quests)
+        s += "quest\t" + std::to_string(number) + "\t" + std::to_string(int(state.kind)) + "\t" + quest_name(g_quest_texts, number) +
+             "\t" + quest_help(g_quest_texts, number, state) + "\n";
     return s;
 }
 
@@ -853,7 +848,8 @@ std::string text_state() {
 
 }  // namespace nx
 
-// Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind usable).
+// Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind usable),
+// quest (number, QuestState::Kind, name, text).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {
     static std::once_flag once;
     std::call_once(once, [] { std::thread(nx::run).detach(); });

@@ -110,7 +110,7 @@ std::map<std::string, uint64_t> find_strings(const std::vector<Range>& ranges, c
                                              size_t limit);
 
 // Tables of the game's texts, by shape: records in a row of a length (32 bits, in UTF-16 characters), a key (letters,
-// digits, "_"), a length and the text. A guess at the format: a table is only taken with 4 records or more in a row.
+// digits, "_", "/"), a length and the text. A guess at the format: a table is only taken with 4 records or more in a row.
 struct TextTable {
     uint64_t address = 0;
     std::vector<std::pair<std::string, std::string>> rows;  // key, text (UTF-8)
@@ -121,6 +121,30 @@ std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t
 std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables);
 // The numbers in the keys PAUSE_QUEST_NAME_q<number>.
 std::vector<uint32_t> quest_numbers(const std::vector<TextTable>& tables);
+
+
+// ---- quests ----
+
+// The game's own list of its quests, in the module: 68 records of 52 bytes with the number, the name ("q020") and, at
+// +0x30, a mark on those that are not used. A quest's place in it is its place in the save. Empty when it is not found.
+struct Quest {
+    uint32_t number = 0, place = 0;
+};
+std::vector<Quest> find_quests(Range read_only);
+// Where a quest's state is in the save-shaped block: the last places are another list's.
+constexpr uint32_t quest_state_offset(uint32_t place) { return (place < 66 ? 0x3840c : 0x38578) + 4 * place; }
+
+// What the game's quest menu makes of a state: 101.. the step it is at, 201.. how it failed, 2 to 4 done.
+struct QuestState {
+    enum Kind { kNotShown, kRunning, kFailed, kDone } kind = kNotShown;
+    uint32_t step = 0;
+};
+QuestState quest_state(uint32_t value);
+
+// The rows PAUSE_QUEST_.. of the texts; the American wording (.._US) under the plain key when both exist.
+std::map<std::string, std::string> quest_texts(const std::vector<TextTable>& tables);
+std::string quest_name(const std::map<std::string, std::string>& texts, uint32_t number);  // "" when it has none
+std::string quest_help(const std::map<std::string, std::string>& texts, uint32_t number, QuestState state);
 
 // Records a fixed distance apart (up to 256 bytes) that start with different numbers of `ids`, 8 or more in a row, as
 // decimal numbers or read as hexadecimal ones (q031: 31 or 0x31).
