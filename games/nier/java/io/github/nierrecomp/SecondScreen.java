@@ -151,10 +151,13 @@ final class SecondScreen extends Presentation {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {null, "Record this screen", null};
-        static final int[] COMMANDS = {0, Live.RECORD_SCREEN, 0};
+        static final String[] BUTTONS = {null, null, null};
+        static final int[] COMMANDS = {0, 0, 0};
         // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
         static final String[] KINDS = {"RESTORE", "ENHANCE", "SUPPORT", "MATERIAL", "KEY ITEMS", "FISH", "OTHER"};
+
+        // The quests' states, after live_scan.h's QuestState; the first is never sent.
+        static final String[] QUESTS = {"", "IN PROGRESS", "FAILED", "COMPLETE"};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -233,8 +236,12 @@ final class SecondScreen extends Presentation {
             state = now;
             live.parse(now);
             fillRows();
+            fillQuests();
             invalidate();
         }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) { fillQuests(); }
 
         void pick(int k) {
             tab = k;
@@ -296,6 +303,61 @@ final class SecondScreen extends Presentation {
             scroll = Math.max(0, Math.min(maxScroll(), scroll));
         }
 
+        /** A quest or the heading of a state on the QUESTS tab. */
+        private static final class QuestRow {
+            String name, number;  // number null: a heading
+            String[] text = {};
+            float top, height;
+        }
+
+        private final java.util.ArrayList<QuestRow> quests = new java.util.ArrayList<>();
+        private final java.util.HashSet<String> turned = new java.util.HashSet<>();  // quests tapped: open or shut unlike the rest
+
+        // The finished ones only have their names, until they are tapped.
+        private void fillQuests() {
+            quests.clear();
+            float u = u(), y = 0;
+            text.setTextSize(3.6f * u);
+            text.setLetterSpacing(0.04f);
+            for (int state = 1; state < QUESTS.length; state++) {
+                boolean first = true;
+                for (String[] q : live.quests) {
+                    if (!q[2].equals(String.valueOf(state))) continue;
+                    if (first) {
+                        QuestRow head = new QuestRow();
+                        head.name = QUESTS[state];
+                        head.top = y;
+                        y += head.height = ROW * u;
+                        quests.add(head);
+                    }
+                    first = false;
+                    QuestRow row = new QuestRow();
+                    row.name = q[0];
+                    row.number = q[3];
+                    row.top = y;
+                    if (!q[1].isEmpty() && (state != 3) != turned.contains(q[3] + "/" + state)) row.text = wrap(q[1], getWidth() - 14 * u);
+                    y += row.height = ROW * u + (row.text.length == 0 ? 0 : (row.text.length * 5 + 2) * u);
+                    quests.add(row);
+                }
+            }
+            if (tab == 1) scroll = Math.max(0, Math.min(maxScroll(), scroll));
+        }
+
+        private String[] wrap(String s, float width) {
+            java.util.ArrayList<String> out = new java.util.ArrayList<>();
+            String line = "";
+            for (String word : s.trim().split("\\s+")) {
+                String longer = line.isEmpty() ? word : line + " " + word;
+                if (!line.isEmpty() && text.measureText(longer) > width) {
+                    out.add(line);
+                    longer = word;
+                }
+                line = longer;
+            }
+            out.add(line);
+            return out.toArray(new String[0]);
+        }
+
         /** The kinds with a button: OTHER is for what the game's lists do not explain. */
         private int kinds() {
             for (String[] item : live.items) if (item[2].equals("6")) return KINDS.length;
@@ -307,6 +369,10 @@ final class SecondScreen extends Presentation {
         private float itemsTop() { return 44 * u(); }
 
         private float maxScroll() {
+            if (tab == 1) {
+                QuestRow end = quests.isEmpty() ? null : quests.get(quests.size() - 1);
+                return end == null ? 0 : Math.max(0, end.top + end.height - (listBottom() - listTop()));
+            }
             return Math.max(0, rows.size() * ROW * u() - (listBottom() - itemsTop()));
         }
 
@@ -322,7 +388,7 @@ final class SecondScreen extends Presentation {
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (Math.abs(y - downY) > 2 * u()) dragging = true;
-                    if (dragging && tab == 2) {
+                    if (dragging && tab != 0) {
                         scroll = Math.max(0, Math.min(maxScroll(), scroll + lastY - y));
                         invalidate();
                     }
@@ -369,6 +435,16 @@ final class SecondScreen extends Presentation {
                         fillRows();
                         invalidate();
                     }
+            } else if (tab == 1 && y >= listTop() && y < listBottom()) {
+                float at = y - listTop() + scroll;
+                for (QuestRow row : quests) {
+                    if (row.number == null || at < row.top || at >= row.top + row.height) continue;
+                    for (String[] q : live.quests)
+                        if (q[3].equals(row.number) && !turned.remove(q[3] + "/" + q[2])) turned.add(q[3] + "/" + q[2]);
+                    break;
+                }
+                fillQuests();
+                invalidate();
             } else if (tab == 2 && y >= itemsTop() && y < listBottom()) {
                 int k = (int) ((y - itemsTop() + scroll) / (ROW * u()));
                 String[] row = k >= 0 && k < rows.size() ? rows.get(k) : null;
@@ -440,8 +516,7 @@ final class SecondScreen extends Presentation {
             text.setTextSize(4 * u);
             text.setLetterSpacing(0.04f);
             if (tab == 0) map(c);
-            else if (tab == 1) lines(c, "Your quests will be shown here.", "To help find them, open the pause menu's",
-                    "quest list, then press the button below.");
+            else if (tab == 1) quests(c);
             else items(c);
 
             if (BUTTONS[tab] != null) {
@@ -540,6 +615,39 @@ final class SecondScreen extends Presentation {
             float x = (r - l) * 0.46f, y = (b - t) * 0.46f;
             c.drawLine(l, t, l + x, t + y, line);
             c.drawLine(r - x, b - y, r, b, line);
+        }
+
+        private void quests(Canvas c) {
+            float u = u(), w = getWidth();
+            if (quests.isEmpty()) {
+                if (live.money == null) lines(c, "Your quests will be shown here once a save", "is loaded. This can take a minute.");
+                else lines(c, "No quests yet.");
+                return;
+            }
+            c.save();
+            c.clipRect(0, listTop(), w, listBottom());
+            for (QuestRow row : quests) {
+                float y = listTop() - scroll + row.top;
+                if (y + row.height < listTop() || y > listBottom()) continue;
+                text.setTextSize(4 * u);
+                if (row.number == null) {
+                    c.drawText(row.name, 4 * u, y + 5 * u, text);
+                    line.setColor(INK);
+                    line.setStrokeWidth(0.3f * u);
+                    c.drawLine(4 * u, y + 6.5f * u, w - 4 * u, y + 6.5f * u, line);
+                    continue;
+                }
+                fill.setColor(BAR);
+                c.drawRect(4 * u, y, w - 4 * u, y + 6.8f * u, fill);
+                fill.setColor(INK);
+                c.drawRect(5.5f * u, y + 2.2f * u, 8 * u, y + 4.7f * u, fill);
+                text.setTextSize(4 * u * Math.min(1, (w - 16 * u) / text.measureText(row.name)));
+                c.drawText(row.name, 10 * u, y + 4.8f * u, text);
+                text.setTextSize(3.6f * u);
+                for (int k = 0; k < row.text.length; k++) c.drawText(row.text[k], 6 * u, y + (11 + 5 * k) * u, text);
+            }
+            c.restore();
+            text.setTextSize(4 * u);
         }
 
         private void items(Canvas c) {

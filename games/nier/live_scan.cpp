@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <tuple>
 
@@ -346,7 +347,7 @@ std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t
         uint32_t letters = 0;
         for (; letters < n; letters++) {
             const uint16_t ch = at<uint16_t>(p + 4 + 2 * letters);
-            if (ch >= 128 || (!std::isalnum(ch) && ch != '_')) break;
+            if (ch >= 128 || (!std::isalnum(ch) && ch != '_' && ch != '/')) break;
         }
         if (letters < 2) return 0;
         for (uint32_t k = letters; k < n; k++)  // only zeros may follow the key
@@ -445,6 +446,77 @@ std::vector<uint32_t> quest_numbers(const std::vector<TextTable>& tables) {
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;
+}
+
+std::vector<Quest> find_quests(Range read_only) {
+    constexpr size_t kRecord = 0x34, kCount = 68;
+    static const uint8_t first[10] = {20, 0, 0, 0, 'q', '0', '2', '0', 0, 's'};
+    std::vector<Quest> out;
+    each_block(read_only, kRecord * kCount, [&](uint64_t, const uint8_t* p, size_t n) {
+        for (size_t k = 0; k + kRecord * kCount <= n && out.empty(); k += 4) {
+            if (std::memcmp(p + k, first, sizeof first)) continue;
+            for (uint32_t i = 0; i < kCount; i++) {
+                const uint8_t* q = p + k + i * kRecord;
+                const uint32_t number = at<uint32_t>(q);
+                char name[8];
+                std::snprintf(name, sizeof name, "q%03u", number % 1000);
+                if (at<uint32_t>(q + 0x30) == 0 && std::memcmp(q + 4, name, 5) == 0) out.push_back({number, i});
+            }
+            // Two whose places are known from what appeared in a save when they were accepted.
+            auto has = [&](uint32_t number, uint32_t place) {
+                return std::any_of(out.begin(), out.end(), [&](const Quest& q) { return q.number == number && q.place == place; });
+            };
+            if (!has(120, 16) || !has(770, 61)) out.clear();
+        }
+        return out.empty();
+    });
+    return out;
+}
+
+QuestState quest_state(uint32_t value) {
+    if (value > 100 && value < 200) return {QuestState::kRunning, value - 100};
+    if (value > 200 && value < 300) return {QuestState::kFailed, value - 200};
+    if (value >= 2 && value <= 4) return {QuestState::kDone, value};
+    return {};
+}
+
+std::map<std::string, std::string> quest_texts(const std::vector<TextTable>& tables) {
+    static const std::string kKey = "PAUSE_QUEST_";
+    std::map<std::string, std::string> out;
+    for (const bool american : {false, true})
+        for (const TextTable& t : tables)
+            for (const auto& [key, text] : t.rows) {
+                if (key.compare(0, kKey.size(), kKey) != 0 || text.empty()) continue;
+                const bool us = key.size() > 3 && key.compare(key.size() - 3, 3, "_US") == 0;
+                if (us == american) out[us ? key.substr(0, key.size() - 3) : key] = text;
+            }
+    return out;
+}
+
+namespace {
+std::string quest_text(const std::map<std::string, std::string>& texts, const char* format, uint32_t number, uint32_t step = 0) {
+    char key[64];
+    std::snprintf(key, sizeof key, format, number, step);
+    const auto i = texts.find(key);
+    return i == texts.end() ? "" : i->second;
+}
+}  // namespace
+
+std::string quest_name(const std::map<std::string, std::string>& texts, uint32_t number) {
+    const std::string s = quest_text(texts, "PAUSE_QUEST_NAME_q%03u", number);
+    return s.empty() ? quest_text(texts, "PAUSE_QUEST_NAME_Q%03u", number) : s;
+}
+
+std::string quest_help(const std::map<std::string, std::string>& texts, uint32_t number, QuestState state) {
+    std::string s;
+    if (state.kind == QuestState::kRunning)  // some steps have no text of their own: the last one that has
+        for (uint32_t k = state.step; k > 0 && s.empty(); k--) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/RUN_%u", number, k);
+    if (state.kind == QuestState::kFailed) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/FAIL_%u", number, state.step);
+    if (state.kind == QuestState::kDone) {
+        if (state.step != 4) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/CLR", number);
+        if (s.empty()) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/DONE", number);
+    }
+    return s;
 }
 
 std::vector<IdList> find_id_lists(const std::vector<Range>& ranges, const std::vector<uint32_t>& ids, size_t limit) {
