@@ -693,10 +693,10 @@ void take_quads(const nvn::UiFrame& frame) {
         for (const MapQuad& q : shown)
             if (q.show) log("live: own map: %s at %.0f %.0f", q.show == MapQuad::kArea ? "an area" : "an icon beyond the game's window", double(q.m[2]), double(q.m[5]));
         log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
-            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d, %d near%s",
+            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d, %d near, kept %d%s",
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
             shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
-            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), c.failed ? ", FAILED" : "");
+            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), g_own.icons().kept(), c.failed ? ", FAILED" : "");
         frames = live = 0, reported = now;
     }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
