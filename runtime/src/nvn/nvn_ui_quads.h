@@ -27,6 +27,7 @@ struct UiQuad {
 };
 struct UiFrame {
     std::vector<UiQuad> quads;  // in the order they are drawn
+    std::vector<UiQuad> spot;   // UiQuadWatch::spot_wanted: those with a picture only, `fade` and `alpha` not set
     bool has_border = false;  // UiQuadWatch::border was drawn
     bool has_view = false;
     float view[12] = {};  // the 3D camera's: rows right, up, back, each with its translation
@@ -46,6 +47,11 @@ struct UiQuadWatch {
     std::string border_fs[2];
     float border[4] = {};  // left, top, right, bottom
     std::function<bool()> hidden;
+    // Any fragment shader's quads, while wanted, whose box on the screen (left, top, right, bottom) `spot` says yes to: for
+    // finding one picture of which only the place is known. Their pictures are taken whatever their fade is.
+    std::function<bool()> spot_wanted;
+    std::function<bool(const float box[4])> spot;
+    std::function<void(UiPicture&&)> spot_picture;
     // On the thread that replays the game's commands.
     std::function<void(const UiFrame&)> frame;
     std::function<void(UiPicture&&)> picture;

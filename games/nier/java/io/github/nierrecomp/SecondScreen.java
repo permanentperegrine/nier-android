@@ -24,6 +24,7 @@ import android.view.WindowManager;
 final class SecondScreen extends Presentation {
     private Panel panel;
     private Veil veil;
+    private Logo logo;
     private Grid grid;
 
     SecondScreen(Context context, Display display) { super(context, display, THEME); }
@@ -48,10 +49,26 @@ final class SecondScreen extends Presentation {
         };
         android.widget.FrameLayout both = new android.widget.FrameLayout(getContext());
         both.addView(panel);
+        logo = new Logo(getContext());
+        both.addView(logo);
+        panel.whenIdle = new Runnable() {
+            @Override
+            public void run() { idle(panel.idle, panel.logo); }
+        };
         grid = new Grid(getContext());
         both.addView(grid);  // over everything but the veil, which has a stronger one
         both.addView(veil);
         setContentView(both);
+    }
+
+    /** The logo over the panel, also before there is one to show: then only the menu's paper. A tap puts it away. */
+    private void idle(boolean on, android.graphics.Bitmap picture) {
+        logo.show(picture);
+        if (on == logo.on) return;
+        logo.on = on;
+        if (on) panel.letGo();
+        logo.setClickable(on);
+        logo.animate().alpha(on ? 1 : 0).setDuration(250);
     }
 
     /** The look that the game's own picture has while it is paused, and no touches: an item could be used in two places. */
@@ -111,6 +128,44 @@ final class SecondScreen extends Presentation {
 
         @Override
         protected void onDraw(Canvas c) { c.drawRect(0, 0, getWidth(), getHeight(), paint); }
+    }
+
+    /** In the main menu and while the game loads: the logo of its loading screen (Live.logo) in the menu's colours. */
+    static final class Logo extends View {
+        static final int GROUND = Panel.PAPER, INK = Panel.CROSS;
+        private static final float WIDE = 0.74f;  // of the screen
+        boolean on = true;
+        private android.graphics.Bitmap picture;
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        Logo(Context c) {
+            super(c);
+            paint.setColorFilter(new android.graphics.PorterDuffColorFilter(INK, android.graphics.PorterDuff.Mode.SRC_IN));
+            setClickable(true);
+            setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setClickable(false);
+                    animate().alpha(0).setDuration(250);  // `on` stays: it is back when the game loads after some play
+                }
+            });
+        }
+
+        void show(android.graphics.Bitmap b) {
+            if (b == picture) return;
+            picture = b;
+            if (b != null) b.setHasMipMap(true);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            c.drawColor(GROUND);
+            if (picture == null) return;
+            float w = getWidth() * WIDE, h = w * picture.getHeight() / picture.getWidth();
+            float x = (getWidth() - w) / 2, y = (getHeight() - h) / 2;
+            c.drawBitmap(picture, null, new android.graphics.RectF(x, y, x + w, y + h), paint);
+        }
     }
 
     /** Over the panel while the game is paused: dimmed, a fine grid, dark edges and the word, as on the game's screen. */
@@ -199,6 +254,9 @@ final class SecondScreen extends Presentation {
         private volatile int tab;
         volatile boolean paused;  // the game is
         Runnable whenPaused;     // called on the activity's thread when that changes
+        volatile boolean idle = true;  // nothing to show yet: the logo instead
+        volatile android.graphics.Bitmap logo;
+        Runnable whenIdle;  // called on the activity's thread when one of the two changes
         private int stolen;
         private android.os.HandlerThread mapThread;
         private android.os.Handler mapHandler;
@@ -242,6 +300,13 @@ final class SecondScreen extends Presentation {
                 if (now != paused) {
                     paused = now;
                     if (whenPaused != null) post(whenPaused);
+                }
+                boolean none = Live.isIdle();
+                android.graphics.Bitmap art = logo != null || !none ? logo : Live.logo(getContext());
+                if (none != idle || art != logo) {
+                    idle = none;
+                    logo = art;
+                    if (whenIdle != null) post(whenIdle);
                 }
                 if (tab == 0 && !now && (own.update() || !own.seen && minimap.update())) postInvalidate();
                 mapHandler.postDelayed(this, tab == 0 && !now ? 16 : 100);

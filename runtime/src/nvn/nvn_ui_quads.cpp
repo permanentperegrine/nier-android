@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <utility>
 
 #include "nvn_draw_state.h"
@@ -25,6 +26,7 @@ constexpr uint32_t kSide = 1024;    // of the image the pictures are drawn into,
 constexpr float kWide = 1600, kHigh = 900;  // the 2D layer's units
 constexpr size_t kLooks = 6;        // pictures of one part of a texture in different colours; more: the last one again
 constexpr size_t kMostPictures = 400;
+constexpr size_t kMostSpots = 300;  // pictures made for UiQuadWatch::spot in all
 
 std::mutex g_lock;  // g_forget
 std::vector<uint64_t> g_forget;
@@ -38,8 +40,10 @@ struct Part {
 struct Pending {
     Readback copy;
     uint64_t id = 0;
+    bool spot = false;
 };
 UiFrame g_quads;
+std::set<uint64_t> g_spots;  // the pictures made for UiQuadWatch::spot
 float g_element_fade = -1;  // of the frame's first quad: that of the whole element
 std::map<uint64_t, Part> g_parts;  // by texture contents and place in it
 size_t g_pictures = 0;
@@ -234,6 +238,75 @@ bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
     return true;
 }
 
+// The picture and the mask of the draw, which the GPU draws.
+void textures_of(uint64_t& texture, uint64_t& mask) {
+    for (const ResolvedTexture& r : g_textures.resolved) {
+        const Texture* x = r.texture ? get<Texture>(r.texture) : nullptr;
+        if (!x || !x->image) continue;
+        (x->image->rendered ? mask : texture) = r.texture;
+    }
+}
+
+Pending* free_pending() {
+    for (Pending& p : g_pending)
+        if (!p.copy.busy) return &p;
+    return nullptr;
+}
+
+// UiQuadWatch::spot.
+void spot_drawn(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c, const std::vector<const ShaderInfo*>& shaders,
+                const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayout& layout) {
+    const int count = indexed ? c.i[0] : c.i[1];
+    float space[40], block[24];
+    if (count < 6 || count % 6 != 0 || g_failed || !block_floats(0, space, 40) || !block_floats(1, block, 24)) return;
+    // The flat space of 1600x900 units, or the one with a camera 1000 in front of the same plane, which at depth 0 puts
+    // everything in the same place (to 0.2%).
+    const bool flat = std::fabs(space[32] * kWide - 2) < 0.01f;
+    const bool deep = space[0] == 1 && space[3] == -kWide / 2 && std::fabs(space[32] * 0.8f - 1) < 0.01f;
+    if (!flat && !deep) return;
+    uint64_t texture = 0, mask = 0;
+    textures_of(texture, mask);
+    if (!texture) return;
+    const Texture& x = *get<Texture>(texture);
+    uint64_t key = 0;
+    for (int quad = 0; quad * 6 < count && g_quads.spot.size() < 64; quad++) {
+        float uv0[2], uv1[2], lo[2], hi[2];
+        if (!corners(0, 2, indexed, c, quad, lo, hi) || hi[0] - lo[0] < 0.01f || hi[1] - lo[1] < 0.01f) continue;
+        float box[4] = {1e9f, 1e9f, -1e9f, -1e9f};
+        for (int k = 0; k < 4; k++) {
+            const float u = k & 1 ? hi[0] : lo[0], v = k & 2 ? hi[1] : lo[1];
+            const float px = block[0] * u + block[1] * v + block[3], py = block[4] * u + block[5] * v + block[7];
+            box[0] = std::min(box[0], px), box[1] = std::min(box[1], py), box[2] = std::max(box[2], px), box[3] = std::max(box[3], py);
+        }
+        if (!g_watch.spot(box) || !corners(1, 2, indexed, c, quad, uv0, uv1)) continue;
+        UiQuad q;
+        q.m[0] = block[0], q.m[1] = block[1], q.m[2] = block[3], q.m[3] = block[4], q.m[4] = block[5], q.m[5] = block[7];
+        q.left = lo[0], q.top = lo[1], q.right = hi[0], q.bottom = hi[1];
+        q.texture_width = int(x.width), q.texture_height = int(x.height);
+        float colour[4], most[4];
+        if (!corners(3, 4, indexed, c, quad, colour, most) || most[3] < 0.02f) continue;
+        const float gain = 1 / std::min(1.0f, most[3]);  // made as if the vertices were not faint
+        if (!key) key = mix(texture_key(texture, x), 77);
+        q.part = key;
+        for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) q.part = mix(q.part, v, 8192);
+        q.picture = q.part;
+        if (!g_spots.count(q.picture)) {
+            Pending* free = free_pending();
+            if (!free || g_spots.size() >= kMostSpots) continue;
+            const float wide = std::fabs(uv1[0] - uv0[0]) * float(x.width), high = std::fabs(uv1[1] - uv0[1]) * float(x.height);
+            const int width = std::clamp(int(std::lround(wide)), 1, int(kSide)), height = std::clamp(int(std::lround(high)), 1, int(kSide));
+            if (!draw_picture(cb, mode, indexed, c, shaders, vs, fs, layout, q, quad, gain, mask, width, height, free->copy)) continue;
+            free->id = q.picture, free->spot = true;
+            g_spots.insert(q.picture);
+            log("nvn: ui quads: spot %zu at %.0f %.0f %.0f %.0f, %dx%d of texture %llx (%ux%u f%x), fs %s, alpha %.2f %.2f%s",
+                g_spots.size(), double(box[0]), double(box[1]), double(box[2]), double(box[3]), width, height,
+                (unsigned long long)texture, x.width, x.height, x.format, fs->hash.c_str(), double(block[19]), double(most[3]),
+                flat ? "" : ", deep");
+        }
+        g_quads.spot.push_back(q);
+    }
+}
+
 }  // namespace
 
 void set_ui_quad_watch(UiQuadWatch watch) {
@@ -300,6 +373,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         std::memcpy(g_quads.view, v, sizeof g_quads.view), g_quads.has_view = true;
         return;
     }
+    if (vs->hash == w.vs && mode == 4 && w.spot_wanted && w.spot_wanted()) spot_drawn(cb, mode, indexed, c, shaders, vs, fs, layout);
     const bool icons = fs->hash == w.icons_fs;
     if ((!icons && fs->hash != w.fs) || vs->hash != w.vs || mode != 4 || !w.wanted()) return;
     const int count = indexed ? c.i[0] : c.i[1];
@@ -314,14 +388,10 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         if (!said) said = true, log("nvn: ui quads: another space than expected, left out");
         return;
     }
-    // The picture and the mask, which the GPU draws. Without the first it is no part of the element: the pause menu has the
-    // game's last frame behind it with the same shader.
+    // Without a picture it is no part of the element: the pause menu has the game's last frame behind it with the same
+    // shader.
     uint64_t texture = 0, mask = 0;
-    for (const ResolvedTexture& r : g_textures.resolved) {
-        const Texture* x = r.texture ? get<Texture>(r.texture) : nullptr;
-        if (!x || !x->image) continue;
-        (x->image->rendered ? mask : texture) = r.texture;
-    }
+    textures_of(texture, mask);
     if (!texture) return void(g_counts.no_texture++);
     const Texture& x = *get<Texture>(texture);
 
@@ -368,16 +438,14 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         const bool small = std::fabs(uv1[0] - uv0[0]) * float(x.width) < 400 && q.right - q.left < 400 && block[19] > 0.02f;
         const bool shown = small ? g_element_fade > 0.99f : q.fade > 0.99f && q.alpha > 0.99f;
         if (!made && !g_failed && shown && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
-            Pending* free = nullptr;
-            for (Pending& p : g_pending)
-                if (!p.copy.busy) free = &p;
+            Pending* free = free_pending();
             // The part's own size in texels; small ones enlarged by the game's sampler.
             const float wide = std::fabs(uv1[0] - uv0[0]) * float(x.width), high = std::fabs(uv1[1] - uv0[1]) * float(x.height);
             const float by = std::max(wide, high) >= 256 ? 1.0f : 4.0f;
             const int width = std::clamp(int(std::lround(wide * by)), 1, int(kSide)), height = std::clamp(int(std::lround(high * by)), 1, int(kSide));
             if (g_pictures >= kMostPictures) g_parts.clear(), g_pictures = 0;  // made again as they are drawn
             if (free && draw_picture(cb, mode, indexed, c, shaders, vs, fs, layout, q, quad, gain, mask, width, height, free->copy)) {
-                free->id = look;
+                free->id = look, free->spot = false;
                 g_parts[part].looks.push_back(look), g_pictures++;
                 q.picture = look;
                 log("nvn: ui quads: picture %zu, %dx%d of texture %llx (%ux%u)", g_pictures, width, height,
@@ -397,7 +465,8 @@ void ui_quads_present() {
             out.id = p.id, out.width = p.copy.width, out.height = p.copy.height;
             out.texels.assign(p.copy.texels, p.copy.texels + size_t(out.width) * out.height);
             p.copy.busy = false;
-            g_watch.picture(std::move(out));
+            if (p.spot) g_watch.spot_picture(std::move(out));
+            else g_watch.picture(std::move(out));
         }
     {
         std::lock_guard lk(g_lock);
@@ -411,7 +480,7 @@ void ui_quads_present() {
         g_forget.clear();
     }
     g_watch.frame(g_quads);
-    g_quads.quads.clear(), g_quads.has_view = g_quads.has_border = false;
+    g_quads.quads.clear(), g_quads.spot.clear(), g_quads.has_view = g_quads.has_border = false;
     g_element_fade = -1;
 }
 

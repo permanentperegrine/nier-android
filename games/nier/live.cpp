@@ -31,6 +31,7 @@
 #include "kernel.h"
 #include "live_map.h"
 #include "live_scan.h"
+#include "logo.h"
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
@@ -659,6 +660,7 @@ std::map<uint64_t, MapPicture> g_own_pictures;
 uint64_t g_own_frames = 0;
 std::atomic<uint64_t> g_own_until{0};  // the quads are wanted until then
 std::atomic<bool> g_own_seen{false};
+std::atomic<uint64_t> g_own_live{0};   // when the game last drew its map
 constexpr uint64_t kPictureAge = 120'000 * kMs;
 
 // On the thread that replays the game's drawing, with every frame.
@@ -682,7 +684,7 @@ void take_quads(const nvn::UiFrame& frame) {
     g_own_frames++;
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
-    if (g_own.live()) g_own_seen = true;
+    if (g_own.live()) g_own_seen = true, g_own_live = now;
     static uint64_t frames = 0, live = 0, reported = now;  // a line every 20 s, for the exported logs
     frames++, live += g_own.live();
     if (now - reported > 20'000 * kMs) {
@@ -706,6 +708,59 @@ void take_quads(const nvn::UiFrame& frame) {
             g_own.turns() ? "turns with it" : "does not turn");
     }
     was_live = g_own.live(), did_turn = g_own.turns();
+}
+
+// ---- the logo of the loading screen (logo.h), and when to show it ----
+
+std::mutex g_logo_lock;
+LogoPicture g_logo;                     // once it was found
+std::atomic<uint64_t> g_logo_until{0};  // it is looked for until then
+
+// Both on the thread that replays the game's drawing.
+std::map<uint64_t, std::shared_ptr<const LogoPicture>> g_logo_parts;
+
+void take_logo_part(nvn::UiPicture&& p) {
+    g_logo_parts[p.id] = std::make_shared<LogoPicture>(logo_picture(p.texels.data(), p.width, p.height));
+}
+
+void look_for_logo(const nvn::UiFrame& frame) {
+    static std::vector<float> last;  // what the last look was at
+    if (frame.spot.empty() || plat::monotonic_ns() > g_logo_until) return;
+    std::vector<LogoPiece> pieces;
+    std::vector<float> now;
+    for (const nvn::UiQuad& q : frame.spot) {
+        const auto it = g_logo_parts.find(q.picture);
+        if (it == g_logo_parts.end()) continue;  // on its way
+        LogoPiece p;
+        p.picture = it->second;
+        std::copy(q.m, q.m + 6, p.m);
+        p.left = q.left, p.top = q.top, p.right = q.right, p.bottom = q.bottom;
+        now.insert(now.end(), q.m, q.m + 6);
+        now.insert(now.end(), {q.left, q.top, q.right, q.bottom, float(q.picture & 0xffffff)});
+        pieces.push_back(std::move(p));
+    }
+    if (pieces.empty() || now == last) return;
+    last = std::move(now);
+    LogoPicture logo = find_logo(pieces);
+    if (logo.ink.empty()) return;
+    log("live: logo: found at frame %llu, %dx%d from %zu pictures", (unsigned long long)g_frame.load(), logo.width, logo.height, pieces.size());
+    g_logo_parts.clear();
+    g_logo_until = 0;
+    std::lock_guard lk(g_logo_lock);
+    g_logo = std::move(logo);
+}
+
+// Before a save is loaded and while the game loads: until the game draws its map, which it does within a few frames of play.
+bool idle() {
+    static std::atomic<uint64_t> loaded{1};  // the last time the game was loading; 0: played since
+    static std::atomic<int> logged{0};
+    const uint64_t now = plat::monotonic_ns();
+    const bool loading = nier::use::loading(), was = loaded != 0;
+    if (loading) loaded = now;
+    else if (was && g_own_live > loaded) loaded = 0;
+    const bool is = loaded != 0;
+    if (is != was && logged++ < 40) log("live: %s at frame %llu", is ? "loading" : "in play", (unsigned long long)g_frame.load());
+    return is;
 }
 
 void take_picture(nvn::UiPicture&& picture) {
@@ -738,7 +793,10 @@ void watch_quads() {
         w.hidden = w.wanted;
         log("live: the game's minimap is hidden while the second screen shows one");
     }
-    w.frame = take_quads;
+    w.spot_wanted = [] { return plat::monotonic_ns() < g_logo_until.load(); };
+    w.spot = logo_spot;
+    w.spot_picture = take_logo_part;
+    w.frame = [](const nvn::UiFrame& frame) { take_quads(frame), look_for_logo(frame); };
     w.picture = take_picture;
     nvn::set_ui_quad_watch(std::move(w));
 }
@@ -877,6 +935,27 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_use(JNIEnv*, jc
 // Whether the game is paused or has a menu open. From any thread, often.
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_paused(JNIEnv*, jclass) {
     return nier::use::paused() ? JNI_TRUE : JNI_FALSE;
+}
+
+// Whether to show the logo: in the main menu and while the game loads. From one thread, often.
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_idle(JNIEnv*, jclass) { return nx::idle() ? JNI_TRUE : JNI_FALSE; }
+
+// The logo's ink as ARGB white with alpha, its width and height in `size`; null until it was found, for which the game's
+// drawing is watched while this is asked.
+extern "C" JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Live_logo(JNIEnv* env, jclass, jintArray size) {
+    std::lock_guard lk(nx::g_logo_lock);
+    const nier::live::LogoPicture& p = nx::g_logo;
+    if (p.ink.empty()) {
+        nx::g_logo_until = nx::plat::monotonic_ns() + 1000 * nx::kMs;
+        return nullptr;
+    }
+    std::vector<jint> texels(p.ink.size());
+    for (size_t k = 0; k < texels.size(); k++) texels[k] = jint(uint32_t(p.ink[k]) << 24 | 0xffffffu);
+    const jint wh[2] = {p.width, p.height};
+    env->SetIntArrayRegion(size, 0, 2, wh);
+    jintArray out = env->NewIntArray(jsize(texels.size()));
+    if (out) env->SetIntArrayRegion(out, 0, jsize(texels.size()), texels.data());
+    return out;
 }
 
 // The minimap, enlarged for the panel: 0 when it is what the panel has (`last`, an earlier answer), else its number.
