@@ -24,6 +24,7 @@ import android.view.WindowManager;
 final class SecondScreen extends Presentation {
     private Panel panel;
     private Veil veil;
+    private Grid grid;
 
     SecondScreen(Context context, Display display) { super(context, display, THEME); }
 
@@ -47,6 +48,8 @@ final class SecondScreen extends Presentation {
         };
         android.widget.FrameLayout both = new android.widget.FrameLayout(getContext());
         both.addView(panel);
+        grid = new Grid(getContext());
+        both.addView(grid);  // over everything but the veil, which has a stronger one
         both.addView(veil);
         setContentView(both);
     }
@@ -60,6 +63,7 @@ final class SecondScreen extends Presentation {
                     ? android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP) : null);
         }
         veil.animate().alpha(on ? 1 : 0).setDuration(150);
+        grid.animate().alpha(on ? 0 : 1).setDuration(150);
     }
 
     @Override
@@ -76,6 +80,37 @@ final class SecondScreen extends Presentation {
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (panel != null) panel.stolen();
         return super.dispatchGenericMotionEvent(e);
+    }
+
+    /**
+     * The fine squares that the game has over all of its menus. Measured on a picture of one, 1080 high: they are 7.2
+     * pixels wide, with soft lines some 3 levels of 255 darker, and twice that where two cross. Here in whole pixels.
+     */
+    static final class Grid extends View {
+        private static final float LINE = 6;  // the lines' alpha, of 255
+        private final Paint paint = new Paint();
+
+        Grid(Context c) { super(c); }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            if (w == 0 || h == 0) return;
+            int cell = Math.max(3, Math.round(Math.min(w, h) / 150f));
+            android.graphics.Bitmap tile = android.graphics.Bitmap.createBitmap(cell, cell, android.graphics.Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < cell; y++)
+                for (int x = 0; x < cell; x++) tile.setPixel(x, y, Math.round(LINE * (line(x, cell) + line(y, cell))) << 24);
+            paint.setShader(new android.graphics.BitmapShader(tile, android.graphics.Shader.TileMode.REPEAT,
+                    android.graphics.Shader.TileMode.REPEAT));
+        }
+
+        // How much of a line is at this pixel of a cell: all in two of seven, less in the one on each side.
+        private static float line(int at, int cell) {
+            float d = Math.abs((at + 0.5f) * 7 / cell - 2);
+            return Math.max(0, Math.min(1, 2 - d));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) { c.drawRect(0, 0, getWidth(), getHeight(), paint); }
     }
 
     /** Over the panel while the game is paused: dimmed, a fine grid, dark edges and the word, as on the game's screen. */
