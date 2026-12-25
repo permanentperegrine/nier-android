@@ -659,7 +659,6 @@ std::map<uint64_t, MapPicture> g_own_pictures;
 uint64_t g_own_frames = 0;
 std::atomic<uint64_t> g_own_until{0};  // the quads are wanted until then
 std::atomic<bool> g_own_seen{false};
-std::atomic<bool> g_area_near{false};  // the player is near an objective's area
 constexpr uint64_t kPictureAge = 120'000 * kMs;
 
 // On the thread that replays the game's drawing, with every frame.
@@ -684,7 +683,6 @@ void take_quads(const nvn::UiFrame& frame) {
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
     if (g_own.live()) g_own_seen = true;
-    g_area_near = g_own.live() && g_own.icons().near() > 0;
     static uint64_t frames = 0, live = 0, reported = now;  // a line every 20 s, for the exported logs
     frames++, live += g_own.live();
     if (now - reported > 20'000 * kMs) {
@@ -695,10 +693,10 @@ void take_quads(const nvn::UiFrame& frame) {
         for (const MapQuad& q : shown)
             if (q.show) log("live: own map: %s at %.0f %.0f", q.show == MapQuad::kArea ? "an area" : "an icon beyond the game's window", double(q.m[2]), double(q.m[5]));
         log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
-            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d%s",
+            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d, %d near%s",
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
             shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
-            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), c.failed ? ", FAILED" : "");
+            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), c.failed ? ", FAILED" : "");
         frames = live = 0, reported = now;
     }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
@@ -755,8 +753,6 @@ void run() {
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
     int turn = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
     bool named = false, map_recorded = false, progress_recorded = false;
-    int areas_recorded = 0;
-    uint64_t next_area = 0;
     std::vector<TextTable> texts_seen;
     for (;;) {
         int command = 0;
@@ -775,13 +771,6 @@ void run() {
             status(g_tables.empty() ? "No items found. Load a save first" : "");
         }
         if (g_map_seen && !g_own_seen && !map_recorded) map_recorded = true, record_draws("minimap");
-        // How the game draws an objective's area in its minimap, which map_icons.h has to do without.
-        // Twice, a minute apart: the first can be of one that is only near the edge.
-        if (g_area_near && areas_recorded < 2 && plat::monotonic_ns() > next_area) {
-            areas_recorded++;
-            record_draws("area", "2 20");
-            next_area = plat::monotonic_ns() + 60'000 * kMs;
-        }
         if (turn++ % 3) continue;
         poll_items();
         poll_quests();

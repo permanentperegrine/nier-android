@@ -3,8 +3,9 @@
 // window. So such an icon tells the direction, to a small part of a degree, and the directions from two places cross
 // where the objective is: known after the player's first steps, and exactly once the window reaches it.
 //
-// Some objectives are areas. The game shows their icon only while it is held at the square, and none when the area's
-// middle is inside: then the place is where the icon was last, and it is kept until it is outside again.
+// Some objectives are areas. When one is near, the game draws its circle, three quads at its real place, and no icon once
+// its middle is inside the square. Farther away there is only the icon, as for the others. A circle that has been there
+// is kept, and shown with its icon.
 #pragma once
 
 #include <cstdint>
@@ -17,16 +18,16 @@ struct MapQuad;
 
 class MapIcons {
 public:
-    // Moves the held icons among `marks` to their real places, as kFar (kFarArea: known to be an area), and puts the areas
-    // near the player before the marks, as kArea. `maps`: the pieces of the same frame. An icon whose distance is not
+    // Moves the held icons among `marks` to their real places, as kFar (kFarArea: known to be an area), and adds the
+    // circles that the game does not draw now. `maps`: the pieces of the same frame. An icon whose distance is not
     // known yet is put very far away in its direction.
     void place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks);
-    void clear() { pieces_.clear(), icons_.clear(), frames_ = 0; }
+    void clear();
 
     int held() const { return held_; }    // in the last frame
     int found() const { return found_; }  // those of them with a known place
-    int areas() const { return areas_; }  // shown as such
-    int near() const { return near_; }    // those of them without an icon of the game's: it draws them in another way
+    int areas() const { return areas_; }  // known
+    int near() const { return near_; }    // those of them that the game draws now
 
 private:
     struct Place { double x = 0, y = 0; };
@@ -39,6 +40,8 @@ private:
         double half = 0;     // its size
         std::vector<Sight> sights;
         int missing = 0, seen = 0;  // frames
+        std::vector<MapQuad> circle;  // an area's quads for a map of the size of its pictures that is not turned
+        bool drawn = false;           // by the game, in this frame
     };
     bool cross(Icon& icon) const;
 

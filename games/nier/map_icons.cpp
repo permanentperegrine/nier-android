@@ -16,15 +16,20 @@ constexpr double kStep = 2;          // between the places of two sights, on the
 constexpr double kSpread = 0.006;    // the directions have to differ by this much, in radians
 constexpr double kMoved = 0.05;      // an icon this far off its known direction has another place now
 constexpr double kSame = 30;         // an icon is that of the last frame when it is this near to where that would be
-// The areas' size: measured on a picture of the pause menu's map with two of them, both alike. The minimap's own circles
-// are drawn with something that is not known yet.
-constexpr float kAreaRadius = 36.5f;
-constexpr int kSettled = 30, kGone = 30;  // frames
+constexpr float kCircle = 71;        // an area's quads reach this far from their middle
+constexpr float kRing = 0.89f;       // of that: its outline
+constexpr double kAt = 10;           // an area is that of the last frame when it is this near to it
+constexpr int kSettled = 30, kGone = 30, kDone = 5;  // frames
 constexpr int kForget = 90;          // frames
 
 uint64_t key(const MapQuad& q) { return q.part ? q.part : q.picture; }
+bool is_circle(const MapQuad& q) {
+    return !q.icon && std::fabs(q.left + kCircle) < 1 && std::fabs(q.top + kCircle) < 1 && std::fabs(q.right - kCircle) < 1;
+}
 
 }  // namespace
+
+void MapIcons::clear() { pieces_.clear(), icons_.clear(), frames_ = 0; }
 
 // The point nearest to all lines of sight. False when they are too much alike, or do not meet in one point ahead.
 bool MapIcons::cross(Icon& icon) const {
@@ -90,13 +95,42 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
 
     // The icons of the frames before, where the game would have them now.
     const auto from_player = [&](const Place& at) { return on_screen(at.x - player.x, at.y - player.y); };
-    std::vector<Place> expected;
-    for (const Icon& i : icons_) {
+    const auto expect = [&](const Icon& i) {
         Place p = i.known ? from_player(i.at) : on_screen(i.way.x, i.way.y);
         const double far = std::max(std::fabs(p.x), std::fabs(p.y)), in = kReach - i.half;
         if (far > in || !i.known) p.x *= in / far, p.y *= in / far;
-        expected.push_back(p);
+        return p;
+    };
+
+    // The circles that the game draws, several quads at one place: areas.
+    for (Icon& i : icons_) i.drawn = false;
+    for (const MapQuad& q : marks) {
+        if (!is_circle(q)) continue;
+        const Place p{double(q.m[2]) - kMapX, double(q.m[5]) - kMapY}, way = on_plane(p.x, p.y);
+        const Place at{player.x + way.x, player.y + way.y};
+        const double in = std::min(1.0, kReach / std::max({std::fabs(p.x), std::fabs(p.y), 1.0}));
+        Icon* same = nullptr;
+        double nearest = 1e9;
+        for (Icon& i : icons_) {
+            const Place s = from_player(i.at), e = expect(i);
+            const double apart = i.known ? std::hypot(s.x - p.x, s.y - p.y) : std::hypot(e.x - p.x * in, e.y - p.y * in);
+            // One that was only known as an icon, from its directions, may be some way off.
+            if (apart < (i.area ? kAt : 2 * kAt) && apart < nearest) same = &i, nearest = apart;
+        }
+        if (!same) same = &icons_.emplace_back();
+        if (!same->drawn) same->circle.clear();
+        same->drawn = same->area = same->known = true;
+        same->at = at, same->way = way, same->missing = 0;
+        same->sights.clear();
+        MapQuad flat = q;
+        const Place u = on_plane(q.m[0], q.m[3]), v = on_plane(q.m[1], q.m[4]);
+        const float m[6] = {float(u.x), float(v.x), 0, float(u.y), float(v.y), 0};
+        std::copy(m, m + 6, flat.m);
+        same->circle.push_back(flat);
     }
+
+    std::vector<Place> expected;
+    for (const Icon& i : icons_) expected.push_back(expect(i));
     std::vector<bool> taken(icons_.size());
     std::vector<size_t> same;  // for each of `marks`
     for (const MapQuad& q : marks) {
@@ -104,7 +138,8 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         double nearest = kSame;
         for (size_t k = 0; k < taken.size() && q.icon; k++) {
             const double apart = std::hypot(expected[k].x + kMapX - q.m[2], expected[k].y + kMapY - q.m[5]);
-            if (!taken[k] && icons_[k].part == key(q) && apart < nearest) best = k, nearest = apart;
+            const bool kind = icons_[k].part == key(q) || !icons_[k].part;  // none: no icon until now
+            if (!taken[k] && kind && apart < nearest) best = k, nearest = apart;
         }
         if (best < taken.size()) taken[best] = true;
         same.push_back(best);
@@ -121,10 +156,11 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         for (size_t k = 0; k < taken.size(); k++) replaces |= !taken[k] && !icons_[k].area && icons_[k].part == key(q);
         if (fresh) icons_.emplace_back().part = key(q);
         Icon& icon = fresh ? icons_.back() : icons_[same[n]];
+        icon.part = key(q);
         const Place way = on_plane(x, y);
         icon.missing = 0, icon.way = way, icon.half = half, icon.held = held, icon.seen++;
         if (!held) {
-            icon.at = {player.x + way.x, player.y + way.y}, icon.known = true, icon.area = false;
+            icon.at = {player.x + way.x, player.y + way.y}, icon.known = true;
             icon.sights.clear();
             continue;
         }
@@ -146,7 +182,7 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
             const Place s = on_screen(player.x - from.x, player.y - from.y);
             return std::hypot(s.x, s.y);
         };
-        if (icon.sights.empty() || step(icon.sights.back().from) > kStep) {
+        if (!icon.area && (icon.sights.empty() || step(icon.sights.back().from) > kStep)) {
             icon.sights.push_back(sight);
             if (icon.sights.size() > kSights) icon.sights.erase(icon.sights.begin());
             if (cross(icon)) icon.known = true;
@@ -167,33 +203,44 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
 
     for (size_t k = 0; k < taken.size(); k++) {
         Icon& i = icons_[k];
-        if (taken[k]) continue;
-        // Gone from the square, and near it if its distance was known: the area's middle is inside.
-        if (i.missing++ == 0 && i.held && i.known && !i.area) {
-            const Place s = from_player(i.at);
-            i.area = std::max(std::fabs(s.x), std::fabs(s.y)) < kReach * 1.3;
-            if (i.area) i.at = {player.x + i.way.x, player.y + i.way.y}, i.sights.clear();
-        }
+        if (taken[k] || i.drawn) continue;
+        i.missing++;
         if (!i.area) continue;
-        // Outside again it has an icon, or there is no such objective any more.
+        // The objective is done when an area has no circle although it is near, or no icon far away.
         const Place s = from_player(i.at);
-        if (std::max(std::fabs(s.x), std::fabs(s.y)) < kReach + 5) i.missing = 1, near_++;
+        const double far = std::max(std::fabs(s.x), std::fabs(s.y));
+        if (far < kReach - 5) i.missing += kGone / kDone - 1;
+        else if (far < kReach + 5) i.missing = 0;
     }
     std::erase_if(icons_, [](const Icon& i) { return i.missing > (i.area ? kGone : kForget); });
 
-    std::vector<MapQuad> areas;
+    std::vector<MapQuad> more;
     for (const Icon& i : icons_) {
         if (!i.area) continue;
+        areas_++, near_ += i.drawn;
         const Place s = from_player(i.at);
-        MapQuad q;
+        const float x = float(kMapX + s.x), y = float(kMapY + s.y);
+        bool pictures = false;
+        for (const MapQuad& flat : i.circle) {
+            pictures |= flat.picture != 0;
+            if (i.drawn) continue;
+            MapQuad q = flat;
+            const Place u = on_screen(flat.m[0], flat.m[3]), v = on_screen(flat.m[1], flat.m[4]);
+            const float m[6] = {float(u.x), float(v.x), x, float(u.y), float(v.y), y};
+            std::copy(m, m + 6, q.m);
+            more.push_back(q);
+        }
+        if (pictures || i.circle.empty()) continue;
+        MapQuad q;  // one of our own until the game's pictures are there
         q.icon = true, q.show = MapQuad::kArea;
-        const float m[6] = {1, 0, float(kMapX + s.x), 0, 1, float(kMapY + s.y)};
+        const float m[6] = {1, 0, x, 0, 1, y};
         std::copy(m, m + 6, q.m);
-        q.left = q.top = -kAreaRadius, q.right = q.bottom = kAreaRadius;
-        areas.push_back(q);
+        const Place u = on_screen(i.circle[0].m[0], i.circle[0].m[3]);
+        q.right = q.bottom = kRing * kCircle * float(std::hypot(u.x, u.y));
+        q.left = q.top = -q.right;
+        more.push_back(q);
     }
-    areas_ = int(areas.size());
-    marks.insert(marks.begin(), areas.begin(), areas.end());
+    marks.insert(marks.begin(), more.begin(), more.end());
 }
 
 }  // namespace nier::live

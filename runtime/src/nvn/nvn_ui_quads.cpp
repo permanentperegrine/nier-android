@@ -40,6 +40,7 @@ struct Pending {
     uint64_t id = 0;
 };
 UiFrame g_quads;
+float g_element_fade = -1;  // of the frame's first quad: that of the whole element
 std::map<uint64_t, Part> g_parts;  // by texture contents and place in it
 size_t g_pictures = 0;
 Pending g_pending[4];
@@ -168,6 +169,8 @@ bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
     float row[8] = {kWide / (q.right - q.left), 0, 0, -q.left * kWide / (q.right - q.left),
                     0, kHigh / (q.bottom - q.top), 0, -q.top * kHigh / (q.bottom - q.top)};
     std::memcpy(block.data(), row, sizeof row);
+    const float opaque = 1;  // UiQuad::alpha and fade have what it is drawn with
+    std::memcpy(block.data() + 19 * 4, &opaque, 4), std::memcpy(block.data() + 23 * 4, &opaque, 4);
 
     pass_end_only(cb, 6);
     if (!make_images(cb)) {
@@ -344,6 +347,8 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         q.fade = block[23];
         q.alpha = q.fade > 0.001f ? std::min(1.0f, block[19] / q.fade) : 1.0f;
 
+        if (g_element_fade < 0) g_element_fade = q.fade;
+
         uint64_t part = key;
         for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) part = mix(part, v, 8192);
         q.part = part;
@@ -354,7 +359,10 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         const bool made = known != g_parts.end() &&
                           std::find(known->second.looks.begin(), known->second.looks.end(), look) != known->second.looks.end();
         q.picture = made ? look : known != g_parts.end() && !known->second.looks.empty() ? known->second.looks.back() : 0;
-        if (!made && !g_failed && q.fade > 0.99f && q.alpha > 0.99f && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
+        // Not while the element fades. Some small parts are never opaque: an objective's area.
+        const bool small = std::fabs(uv1[0] - uv0[0]) * float(x.width) < 400 && q.right - q.left < 400 && block[19] > 0.02f;
+        const bool shown = small ? g_element_fade > 0.99f : q.fade > 0.99f && q.alpha > 0.99f;
+        if (!made && !g_failed && shown && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
             Pending* free = nullptr;
             for (Pending& p : g_pending)
                 if (!p.copy.busy) free = &p;
@@ -399,6 +407,7 @@ void ui_quads_present() {
     }
     g_watch.frame(g_quads);
     g_quads.quads.clear(), g_quads.has_view = g_quads.has_border = false;
+    g_element_fade = -1;
 }
 
 }  // namespace nx::nvn

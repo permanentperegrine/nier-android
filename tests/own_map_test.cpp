@@ -221,19 +221,25 @@ int main() {
     std::printf("one that walks: off by %.0f at most\n", worst);
     check(walk.map.icons().found() == 1 && walk.map.now().back().m[2] < 10000 && worst < 300, "one that moves is not lost");
 
-    // Two areas, as in a recording: their icons are only there at the square, not while they are inside it. The player
+    // Two areas, as recorded: near them the game draws a circle of three quads, farther away an icon at the square. The player
     // walks from one to the other, looks around, and goes on; at the end one of them is done.
     OwnMap areas;
     const double at_x[2] = {43, 4}, at_y[2] = {102, -59};
     std::vector<double> seen_at[2];
-    bool gone = false;
+    bool gone = false, pictures = true;
+    int circles = 0;
     size_t most = 0, flashes = 0;
     const auto look = [&](double px, double py, double turn) {
         const double c = std::cos(turn), s = std::sin(turn);
         std::vector<MapQuad> q = {quad(80, float(c), float(s), float(1440 - c * px - s * py), float(760 + s * px - c * py), 512, 512, 1024)};
-        for (int k = 0; k < 2 - gone; k++) {
+        for (int k = 0; k < (gone ? 1 : 2); k++) {
             const double x = c * (at_x[k] - px) + s * (at_y[k] - py), y = c * (at_y[k] - py) - s * (at_x[k] - px);
             const double in = 94.8 / std::max(std::fabs(x), std::fabs(y));
+            for (int j = 0; j < 3 && in > 0.9; j++) {
+                MapQuad ring = quad(pictures ? uint64_t(82 + j) : 0, float(0.577 * c), float(0.577 * s), float(1440 + x), float(760 + y), 71, 71, 1024);
+                ring.part = uint64_t(82 + j), ring.fade = 0.6f, ring.alpha = j ? 0.5f : 1;
+                q.push_back(ring);
+            }
             if (in >= 1) continue;
             MapQuad icon;
             icon.icon = true, icon.picture = 81;
@@ -246,8 +252,11 @@ int main() {
         areas.take(q, nullptr, t += 16 * ms);
         const auto shown = areas.now();
         most = std::max(most, shown.size());
+        circles = 0;
         for (const MapQuad& m : shown) {
-            if (!m.show) continue;
+            const bool circle = m.right == 71 || m.show == MapQuad::kArea;
+            circles += circle;
+            if (!m.show && !circle) continue;
             if (std::hypot(m.m[2], m.m[5]) > 5000) flashes++;
             const double x = c * m.m[2] - s * m.m[5] + px, y = s * m.m[2] + c * m.m[5] + py;  // on the ground
             const int k = std::hypot(x - at_x[0], y - at_y[0]) < std::hypot(x - at_x[1], y - at_y[1]) ? 0 : 1;
@@ -263,19 +272,26 @@ int main() {
         const double way = k < 750 ? k : 1500 - k;
         const auto shown = look(5 * std::sin(0.02 * k), -30 + 0.2 * way, 0.3 + 0.8 * std::sin(0.011 * k));
         both += areas.icons().near() == 1 && areas.icons().held() == 1;
-        if (k > 700) least = std::min(least, size_t(std::count_if(shown.begin(), shown.end(), [](const MapQuad& m) { return m.show != 0; })));
+        if (k > 700) least = std::min(least, size_t(circles));
     }
     double worst_area = 0;
     for (const auto& s : seen_at) for (double d : s) worst_area = std::max(worst_area, d);
     std::printf("areas: off by %.2f at most, %zu flashes, at least %zu and at most %zu shown\n", worst_area, flashes, least, most);
-    check(worst_area < 3 && !flashes && least >= 2, "two areas stay where they are, near and far");
+    check(worst_area < 3 && !flashes && least == 6, "two areas stay where they are, near and far");
     check(both > 100, "near one of them while the other's icon is held");
-    const auto shown = look(0, 40, 0.3);
-    check(shown[1].show == MapQuad::kArea && !OwnMap::is_map(shown[1]) && std::fabs(shown[1].right - 36.5f) < 0.1f, "an area as one");
-    gone = true;
-    for (int k = 0; k < 400; k++) look(0, 40 + 0.3 * k, 0.3);
-    const auto left = areas.now();
-    check(std::count_if(left.begin(), left.end(), [](const MapQuad& m) { return m.show != 0; }) == 1, "one that is done goes once it is outside");
+    look(0, 40, 0.3);
+    auto shown = areas.now();
+    const auto ring = std::find_if(shown.begin(), shown.end(), [](const MapQuad& m) { return m.right == 71; });
+    check(ring != shown.end() && std::fabs(std::hypot(ring->m[0], ring->m[1]) - 0.577f) < 0.001f && std::fabs(ring->alpha - 0.6f) < 0.001f,
+          "a circle in its size, as faint as the game's");
+    pictures = false;
+    for (int k = 0; k < 3; k++) shown = look(0, 40, 0.3);
+    check(std::count_if(shown.begin(), shown.end(), [](const MapQuad& m) { return m.show == MapQuad::kArea && std::fabs(m.right - 36.5f) < 0.1f; }) >= 1,
+          "one of our own without the game's pictures");
+    pictures = true;
+    look(0, 100, 0.3), gone = true;  // only the first is left; the player is at the second's place
+    for (int k = 0; k < 20; k++) look(4, -59, 0.3);
+    check(circles == 3, "one that is done goes at once, the other stays");
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }
