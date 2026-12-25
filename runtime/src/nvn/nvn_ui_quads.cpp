@@ -47,7 +47,6 @@ UiQuadCounts g_counts;
 GpuImage g_canvas, g_white;
 VkImageView g_canvas_view = VK_NULL_HANDLE;
 bool g_failed = false;
-bool g_border_seen = false;  // in this frame
 
 bool make_image(GpuImage& img, VkImageView& view, uint32_t side, VkImageUsageFlags usage) {
     VkDevice d = vk_device();
@@ -252,10 +251,12 @@ void forget_ui_picture(uint64_t id) {
 bool replay::ui_quad_hidden(uint32_t mode, bool indexed, const Cmd& c, const ShaderInfo* vs, const ShaderInfo* fs) {
     if (!g_watched || !fs || mode != 4) return false;
     const UiQuadWatch& w = g_watch;
-    if (!w.hidden || vs->hash != w.vs) return false;
+    if (vs->hash != w.vs || !w.wanted()) return false;
     const bool border = fs->hash == w.border_fs[0] || fs->hash == w.border_fs[1], icons = fs->hash == w.icons_fs;
-    if ((!border && !icons && fs->hash != w.fs) || !w.hidden()) return false;
-    if (!border && !icons) return g_border_seen;
+    if (!border && !icons && fs->hash != w.fs) return false;
+    const bool hide = w.hidden && w.hidden();
+    if (!hide && (!border || g_quads.has_border)) return false;  // nothing to find out
+    if (!border && !icons) return g_quads.has_border;
     const int count = indexed ? c.i[0] : c.i[1];
     float block[8];
     if (count < 6 || count % 6 != 0 || (border && count != 6 && count != 54) || !block_floats(1, block, 8)) return false;
@@ -271,16 +272,16 @@ bool replay::ui_quad_hidden(uint32_t mode, bool indexed, const Cmd& c, const Sha
     }
     const float x = (box[0] + box[2]) / 2, y = (box[1] + box[3]) / 2;
     if (icons)
-        return g_border_seen && x >= w.icons_area[0] && y >= w.icons_area[1] && x <= w.icons_area[2] && y <= w.icons_area[3];
+        return g_quads.has_border && x >= w.icons_area[0] && y >= w.icons_area[1] && x <= w.icons_area[2] && y <= w.icons_area[3];
     if (count == 54) {
         bool same = true;
         for (int k = 0; k < 4; k++) same &= std::fabs(box[k] - w.border[k]) < 4;
-        g_border_seen |= same;
-        return same;
+        g_quads.has_border |= same;
+        return hide && same;
     }
     // A mark at a corner: 20 wide, its middle 6 inside.
     const auto near = [](float a, float from, float to) { return std::fabs(a - from - 6) < 3 || std::fabs(a - to + 6) < 3; };
-    return g_border_seen && box[2] - box[0] < 24 && box[3] - box[1] < 24 && near(x, w.border[0], w.border[2]) &&
+    return hide && g_quads.has_border && box[2] - box[0] < 24 && box[3] - box[1] < 24 && near(x, w.border[0], w.border[2]) &&
            near(y, w.border[1], w.border[3]);
 }
 
@@ -309,18 +310,15 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         if (!said) said = true, log("nvn: ui quads: another space than expected, left out");
         return;
     }
-    // The picture and then the mask, which the GPU draws. A picture the GPU has copied into place counts as drawn too.
+    // The picture and the mask, which the GPU draws. Without the first it is no part of the element: the pause menu has the
+    // game's last frame behind it with the same shader.
     uint64_t texture = 0, mask = 0;
     for (const ResolvedTexture& r : g_textures.resolved) {
         const Texture* x = r.texture ? get<Texture>(r.texture) : nullptr;
         if (!x || !x->image) continue;
-        if (!texture) texture = r.texture;
-        else if (r.texture == texture) continue;
-        else if (x->image->rendered) mask = r.texture;
-        else mask = texture, texture = r.texture;
+        (x->image->rendered ? mask : texture) = r.texture;
     }
     if (!texture) return void(g_counts.no_texture++);
-    if (get<Texture>(texture)->image->rendered) g_counts.gpu_texture++;
     const Texture& x = *get<Texture>(texture);
 
     const uint64_t key = texture_key(texture, x);
@@ -399,7 +397,7 @@ void ui_quads_present() {
         g_forget.clear();
     }
     g_watch.frame(g_quads);
-    g_quads.quads.clear(), g_quads.has_view = false, g_border_seen = false;
+    g_quads.quads.clear(), g_quads.has_view = g_quads.has_border = false;
 }
 
 }  // namespace nx::nvn

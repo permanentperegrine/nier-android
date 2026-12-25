@@ -86,8 +86,10 @@ int main() {
     texel(before, u0, v0), texel(now[2], u1, v1);
     check(std::hypot(u0 - u1, v0 - v1) < 0.6f, "over the same place");
 
-    // A place without a map: the plain picture, not going.
+    // In a menu for long, then a place without a map: the plain picture, not going.
     plain.fade = 1;
+    for (int k = 0; k < 100; k++) map.take({plain}, nullptr, t += 33 * ms, false);
+    check(map.now().size() == 5, "kept in a menu");
     for (int k = 0; k < 100; k++) map.take({plain, seen[3]}, view, t += 33 * ms);
     now = map.now();
     check(now.empty(), "a place without a map");

@@ -649,7 +649,7 @@ void take_quads(const nvn::UiFrame& frame) {
         quads.push_back(m);
     }
     std::lock_guard lk(g_own_lock);
-    g_own.take(quads, frame.has_view ? frame.view : nullptr, now);
+    g_own.take(quads, frame.has_view ? frame.view : nullptr, now, frame.has_border);
     g_own_frames++;
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
@@ -662,9 +662,9 @@ void take_quads(const nvn::UiFrame& frame) {
         const auto shown = g_own.now();
         for (const MapQuad& q : shown) maps += OwnMap::is_map(q);
         log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
-            "out %u %u %u %u, from the GPU %u, without a picture %u, pictures %zu and %zu%s",
+            "out %u %u %u %u, without a picture %u, pictures %zu and %zu%s",
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
-            shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full, c.gpu_texture,
+            shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
             c.no_picture, c.pictures, g_own_pictures.size(), c.failed ? ", FAILED" : "");
         frames = live = 0, reported = now;
     }
@@ -699,11 +699,11 @@ void watch_quads() {
     std::copy(area, area + 4, w.icons_area);
     w.view_vs = "833624c03e17b4ae", w.view_fs = "089e6f0adee3a387";  // a full-screen pass of the 3D
     w.wanted = [] { return plat::monotonic_ns() < g_own_until.load(); };
+    w.border_fs[0] = "db501c4d4c142e11", w.border_fs[1] = "5a05b9f46313f632";
+    const float half = kMapSide / 2, border[4] = {kMapX - half, kMapY - half, kMapX + half, kMapY + half};
+    std::copy(border, border + 4, w.border);
     // The launcher's "Main screen minimap": hidden, but only while the second screen is there to show one.
     if (const char* e = std::getenv("NX_HIDE_MINIMAP"); e && e[0] == '1') {
-        w.border_fs[0] = "db501c4d4c142e11", w.border_fs[1] = "5a05b9f46313f632";
-        const float half = kMapSide / 2, border[4] = {kMapX - half, kMapY - half, kMapX + half, kMapY + half};
-        std::copy(border, border + 4, w.border);
         w.hidden = w.wanted;
         log("live: the game's minimap is hidden while the second screen shows one");
     }

@@ -26,6 +26,7 @@ struct UiQuad {
 };
 struct UiFrame {
     std::vector<UiQuad> quads;  // in the order they are drawn
+    bool has_border = false;  // UiQuadWatch::border was drawn
     bool has_view = false;
     float view[12] = {};  // the 3D camera's: rows right, up, back, each with its translation
 };
@@ -39,8 +40,8 @@ struct UiQuadWatch {
     float icons_area[4] = {0, 0, 1600, 900};  // left, top, right, bottom: icons with their middle elsewhere are left out
     std::string view_vs, view_fs;  // a draw of every 3D frame whose vertex uniform block 0 starts with the view matrix
     std::function<bool()> wanted;  // false costs nothing
-    // The element that the quads are in, for leaving it out of the game's picture while `hidden` says so: its frame, of nine
-    // quads and a mark at each corner, comes first. Everything else on the screen stays, and so do the calls below.
+    // The element that the quads are in: its border, of nine quads and a mark at each corner, comes first. It is left out of
+    // the game's picture while `hidden` says so. Everything else on the screen stays, and so do the calls below.
     std::string border_fs[2];
     float border[4] = {};  // left, top, right, bottom
     std::function<bool()> hidden;
@@ -50,7 +51,7 @@ struct UiQuadWatch {
 };
 // What became of the watched draws since the last call, for a log line.
 struct UiQuadCounts {
-    uint32_t draws = 0, quads = 0, other_shape = 0, other_space = 0, no_texture = 0, gpu_texture = 0, no_picture = 0, full = 0;
+    uint32_t draws = 0, quads = 0, other_shape = 0, other_space = 0, no_texture = 0, no_picture = 0, full = 0;
     size_t pictures = 0;
     bool failed = false;
 };

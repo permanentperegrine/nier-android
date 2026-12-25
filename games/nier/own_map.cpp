@@ -71,7 +71,7 @@ void OwnMap::leave() {
     decided_ = anchored_ = false;
 }
 
-void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns) {
+void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns, bool border) {
     if (view) camera_ = camera_angle(view);
     const bool camera = view || has_camera_;
     has_camera_ = camera;
@@ -102,7 +102,7 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
         return;
     }
     // There for a while without one, and not going: a place that has no map.
-    const bool full = bare && std::all_of(quads.begin(), quads.end(), [](const MapQuad& q) { return q.fade > 0.99f; });
+    const bool full = border && bare && std::all_of(quads.begin(), quads.end(), [](const MapQuad& q) { return q.fade > 0.99f; });
     if (!full) {
         bare_since_ = 0;
     } else if (!bare_since_) {
