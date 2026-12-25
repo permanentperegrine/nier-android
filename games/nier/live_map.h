@@ -57,5 +57,7 @@ private:
 // A square picture enlarged by a whole number. The map is made of areas of one colour: between two of them the edge is
 // drawn where a smooth enlargement has it, but as sharp as the new size allows.
 std::vector<uint32_t> enlarge(const std::vector<uint32_t>& texels, int side, int times);
+// The same for a picture that is clear in places, its alpha enlarged like its colours.
+std::vector<uint32_t> enlarge_clear(std::vector<uint32_t> texels, int side, int times);
 
 }  // namespace nier::live

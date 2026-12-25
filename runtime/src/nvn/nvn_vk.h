@@ -190,6 +190,9 @@ void debug_hud_dump(uint64_t frame);
 // nvn_window_grab.cpp (nvn_window_grab.h): a rectangle of the presented picture copied for the CPU.
 void window_grab_record(VkCommandBuffer cb, GpuImage& img, const int32_t* crop);  // in the present's submit
 void window_grab_collect();  // hands over the copies whose submits have finished
+uint64_t frame_recording_serial();  // nvn_frames.cpp
+// nvn_ui_quads.cpp (nvn_ui_quads.h), at each present: hands over the frame's quads, and the finished pictures.
+void ui_quads_present();
 
 // nvn_frames.cpp: submits that are not waited for (NX_PIPELINED, NX_ASYNC_GPU). Slots of command buffers, fences,
 // descriptor pool and ring stretch; retired (fences waited, write-backs copied if not yet) on reuse, when the ring is

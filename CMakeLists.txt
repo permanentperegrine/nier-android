@@ -145,6 +145,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_gpu_busy.cpp
     runtime/src/nvn/nvn_gpu_trail.cpp
     runtime/src/nvn/nvn_window_grab.cpp
+    runtime/src/nvn/nvn_ui_quads.cpp
     runtime/src/nvn/nvn_gpu_probe.cpp
     runtime/src/nvn/nvn_janitor.cpp
     runtime/src/nvn/nvn_trace.cpp

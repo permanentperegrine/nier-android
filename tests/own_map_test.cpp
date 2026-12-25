@@ -1,0 +1,85 @@
+// games/nier/own_map.cpp on numbers recorded from the game:
+//   g++ -std=c++20 -O2 -Igames/nier tests/own_map_test.cpp games/nier/own_map.cpp -o /tmp/own_map_test && /tmp/own_map_test
+#include <cmath>
+#include <cstdio>
+
+#include "own_map.h"
+
+using namespace nier::live;
+
+static int g_failed = 0;
+static void check(bool ok, const char* what) {
+    std::printf("%s: %s\n", ok ? "ok" : "FAILED", what);
+    g_failed += !ok;
+}
+
+static MapQuad quad(uint64_t id, float a, float b, float x, float y, float half_x, float half_y, int size) {
+    MapQuad q;
+    q.picture = id;
+    const float m[6] = {a, b, x, -b, a, y};
+    std::copy(m, m + 6, q.m);
+    if (half_x) q.left = -half_x, q.top = -half_y, q.right = half_x, q.bottom = half_y;
+    else q.right = q.bottom = float(size);
+    q.texture_width = q.texture_height = size;
+    return q;
+}
+
+int main() {
+    const uint64_t ms = 1'000'000;
+    // Frame 8585: three maps side by side, the player's mark, and the camera. 9455: the camera elsewhere.
+    const std::vector<MapQuad> seen = {quad(1, 0.9817f, 0.1903f, -1217.56f, 488.53f, 0, 0, 1024),
+                                       quad(2, 0.9817f, 0.1903f, -209.61f, 291.64f, 0, 0, 1024),
+                                       quad(3, 0.9817f, 0.1903f, 789.5f, 96.48f, 0, 0, 1024),
+                                       quad(4, -0.133f, 0.687f, 1438.93f, 754.5f, 25, 17, 1024),
+                                       quad(5, 0.687f, 0.133f, 1447.68f, 762.78f, 10, 10, 1024)};
+    const float view[12] = {0.182f, 0.019f, -0.983f, 0, -0.463f, 0.884f, -0.068f, 0, 0.867f, 0.468f, 0.169f, 0};
+    const float later[12] = {0.409f, -0.018f, 0.913f, 0, 0.332f, 0.934f, -0.131f, 0, -0.85f, 0.357f, 0.388f, 0};
+    OwnMap map;
+    check(map.now().empty(), "nothing before the first map");
+    uint64_t t = 0;
+    for (int k = 0; k < 20; k++) map.take(seen, view, t += 33 * ms);
+    auto now = map.now();
+    check(map.live() && map.turns() && now.size() == 5, "the game's map as it is, known to turn with the camera");
+    check(std::fabs(now[0].m[2] + kMapX - seen[0].m[2]) < 0.01f && std::fabs(now[0].m[5] + kMapY - seen[0].m[5]) < 0.01f, "in its place");
+    const float px = now[3].m[2] - 8 * now[3].m[0], py = now[3].m[5] - 8 * now[3].m[3];
+    check(std::hypot(px, py) < 0.3f, "the player in the middle");
+
+    // Going: a plain picture for the maps, faded. Then nothing, and the camera turns.
+    MapQuad plain = quad(9, 1, 0, kMapX, kMapY, 114, 114, 8);
+    plain.fade = 0.38f;
+    for (int k = 0; k < 10; k++) map.take({plain, seen[3]}, view, t += 33 * ms);
+    for (int k = 0; k < 300; k++) map.take({}, later, t += 33 * ms);
+    now = map.now();
+    check(!map.live() && now.size() == 5, "kept while the game hides it");
+    const float angle = std::atan2(now[0].m[1], now[0].m[0]) * 57.29578f;
+    std::printf("map at %.1f degrees; the game had it at 155.7 with that camera\n", double(angle));
+    check(std::fabs(angle - 155.7f) < 1, "turned with the camera");
+    check(std::hypot(now[3].m[2] - 8 * now[3].m[0], now[3].m[5] - 8 * now[3].m[3]) < 0.3f, "around the player");
+    // The map's texel under the player is the same as before.
+    const auto texel = [](const MapQuad& q, float& u, float& v) {
+        const float d = q.m[0] * q.m[4] - q.m[1] * q.m[3];
+        u = (-q.m[2] * q.m[4] + q.m[1] * q.m[5]) / d, v = (-q.m[0] * q.m[5] + q.m[3] * q.m[2]) / d;
+    };
+    float u0, v0, u1, v1;
+    MapQuad before = seen[2];
+    before.m[2] -= kMapX, before.m[5] -= kMapY;
+    texel(before, u0, v0), texel(now[2], u1, v1);
+    check(std::hypot(u0 - u1, v0 - v1) < 0.6f, "over the same place");
+
+    // A place without a map: the plain picture, not going.
+    plain.fade = 1;
+    for (int k = 0; k < 100; k++) map.take({plain, seen[3]}, view, t += 33 * ms);
+    now = map.now();
+    check(now.size() == 1 && now[0].picture == 4, "a place without a map");
+
+    // The prologue's map is at another angle than the camera, whatever that does: it is not turned.
+    OwnMap other;
+    std::vector<MapQuad> fixed = {quad(6, 0.46f, 0.196f, 1272.03f, 692.5f, 0, 0, 512)};
+    for (int k = 0; k < 60; k++) {
+        const float a = 0.02f * float(k), v[12] = {std::sin(a), 0, -std::cos(a)};
+        other.take(fixed, v, t += 110 * ms);
+    }
+    check(!other.turns(), "a map that does not follow the camera");
+    std::printf("%s\n", g_failed ? "FAILED" : "all passed");
+    return g_failed != 0;
+}

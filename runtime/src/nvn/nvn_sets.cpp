@@ -391,6 +391,8 @@ void resolve_sets(const ProgramLayout& layout) {
 
 }  // namespace
 
+const SetOverride* g_set_override = nullptr;
+
 std::vector<WriteBack>& separate_write_backs() { return g_write_backs; }
 
 void texture_for(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, ViewInfo* view) {
@@ -475,6 +477,10 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                 case NvnSource::ConstantData: info = buffer_of(cb, s->constants.data(), s->constants.size()); break;
                 case NvnSource::UniformBlock:
                 case NvnSource::UniformAsStorage: {
+                    if (const SetOverride* o = g_set_override; o && o->bytes && o->stage == st && o->uniform == b.nvn.index) {
+                        info = buffer_of(cb, o->bytes, o->size, pad_min(0x1000), false, false);
+                        break;
+                    }
                     const Range& r = b.nvn.index >= 0 && b.nvn.index < 18 ? g_state.uniforms[st][b.nvn.index] : Range{};
                     const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
                     // Reads past the bound size return 0 on Maxwell and garbage on Metal (a UI shader read c3[10]
@@ -549,6 +555,8 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         ii.imageView = r.texture ? sampled_view(cb, r.texture, b->image, &r.view, &ii.imageLayout)
                                  : dummy_view(cb, b->image);
+        if (const SetOverride* o = g_set_override; o && o->view && r.texture == o->texture)
+            ii.imageView = o->view, ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         ii.sampler = r.vk_sampler ? r.vk_sampler : sampler_for(r.sampler, b->image.depth, g_state.depth.depth_test);
         images.push_back(ii);
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};

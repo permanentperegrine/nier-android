@@ -17,8 +17,8 @@ import android.view.WindowManager;
  * The window on the second display (GameActivity). It never takes the focus: the controller's buttons and sticks go to
  * the focused window, which has to stay the game's while the player touches this one.
  *
- * In the style of the pause screen, with what the runtime finds in the running game (Live): the game's own minimap, the
- * player's items, and the buttons that record what the rest needs. It asks for the minimap at the screen's pace while
+ * In the style of the pause screen, with what the runtime finds in the running game (Live): a map made of the
+ * game's own map pictures, the player's items, and the buttons that record what the rest needs. It asks for the map at the screen's pace while
  * its tab is open, for the rest twice a second, and draws only when something changed.
  */
 final class SecondScreen extends Presentation {
@@ -57,8 +57,8 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {"Find the map", "Record this screen", "Look for my items"};
-        static final int[] COMMANDS = {Live.FIND_MAP, Live.RECORD_SCREEN, Live.FIND_ITEMS};
+        static final String[] BUTTONS = {"Zoom", "Record this screen", "Look for my items"};
+        static final int[] COMMANDS = {0, Live.RECORD_SCREEN, Live.FIND_ITEMS};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -70,7 +70,11 @@ final class SecondScreen extends Presentation {
         private final Live.State live = new Live.State();
         private float scroll, downY, lastY;
         private boolean dragging;
-        final Live.Minimap minimap = new Live.Minimap();
+        private static final int GROUND = 0xFF4F4A42;  // what the game has behind its maps
+        private static final float[] ACROSS = {1.6f, 3.2f, 1};  // how much the map shows, in widths of the game's minimap
+        private int zoom;
+        final Live.OwnMap own = new Live.OwnMap();
+        final Live.Minimap minimap = new Live.Minimap();  // until there is one of our own
         private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final android.graphics.RectF square = new android.graphics.RectF();
 
@@ -91,8 +95,8 @@ final class SecondScreen extends Presentation {
         private final Runnable follow = new Runnable() {
             @Override
             public void run() {
-                if (tab == 0 && minimap.update()) postInvalidate();
-                mapHandler.postDelayed(this, tab == 0 ? 25 : 200);
+                if (tab == 0 && (own.update() || own.frame == null && minimap.update())) postInvalidate();
+                mapHandler.postDelayed(this, tab == 0 ? 16 : 200);
             }
         };
 
@@ -187,8 +191,16 @@ final class SecondScreen extends Presentation {
             if (y < tabBottom() + 3 * u()) {
                 for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
             } else if (y >= buttonTop() && y < buttonBottom() && x < buttonRight()) {
-                Live.send(COMMANDS[tab]);
+                if (tab == 0) zoom();
+                else Live.send(COMMANDS[tab]);
+            } else if (tab == 0 && square.contains(x, y)) {
+                zoom();
             }
+        }
+
+        private void zoom() {
+            zoom = (zoom + 1) % ACROSS.length;
+            invalidate();
         }
 
         private void ornament(Canvas c, float y, float down) {
@@ -277,7 +289,7 @@ final class SecondScreen extends Presentation {
             }
         }
 
-        // The game's minimap in a frame like the game's, as large as it fits beside the title and the button.
+        // The map in a frame like the game's, as large as it fits beside the title and the button.
         private void map(Canvas c) {
             float u = u(), top = 24 * u, side = Math.min(getHeight() - 10 * u - top, getWidth() - 48 * u);
             float left = 42 * u + (getWidth() - 48 * u - side) / 2;
@@ -285,7 +297,24 @@ final class SecondScreen extends Presentation {
             fill.setColor(BAR);
             c.drawRect(square, fill);
             android.graphics.Bitmap picture = minimap.picture;
-            if (picture != null) c.drawBitmap(picture, null, square, smooth);
+            Live.OwnMap.Quad[] quads = own.frame;
+            if (quads != null) {
+                fill.setColor(GROUND);
+                c.drawRect(square, fill);
+                c.save();
+                c.clipRect(square);
+                c.translate(square.centerX(), square.centerY());
+                float scale = side / (228 * ACROSS[zoom]);
+                c.scale(scale, scale);
+                for (Live.OwnMap.Quad q : quads) {
+                    smooth.setAlpha(q.alpha);
+                    c.drawBitmap(q.picture, q.place, smooth);
+                }
+                smooth.setAlpha(255);
+                c.restore();
+            } else if (picture != null) {
+                c.drawBitmap(picture, null, square, smooth);
+            }
             float m = 1.6f * u, s = 0.8f * u;
             line.setColor(INK);
             line.setStrokeWidth(0.4f * u);
@@ -295,7 +324,7 @@ final class SecondScreen extends Presentation {
                 float x = k % 2 == 0 ? left - m : left + side + m, y = k < 2 ? top - m : top + side + m;
                 c.drawRect(x - s, y - s, x + s, y + s, fill);
             }
-            if (picture == null) lines(c, "It starts when", "the game first", "shows its", "minimap.");
+            if (picture == null && quads == null) lines(c, "It starts when", "the game first", "shows its", "minimap.");
         }
 
         private void items(Canvas c) {

@@ -246,4 +246,20 @@ std::vector<uint32_t> enlarge(const std::vector<uint32_t>& texels, int side, int
     return out;
 }
 
+std::vector<uint32_t> enlarge_clear(std::vector<uint32_t> texels, int side, int times) {
+    std::vector<uint32_t> cover(texels.size());
+    bool clear = false;
+    for (size_t k = 0; k < texels.size(); k++) {
+        const uint32_t a = texels[k] >> 24;
+        cover[k] = a * 0x010101u;
+        clear |= a != 255;
+        if (a == 0) texels[k] = 0x4f4a42;  // what is behind the map (SecondScreen.java): it bleeds into the edge
+    }
+    std::vector<uint32_t> out = enlarge(texels, side, times);
+    if (!clear) return out;
+    cover = enlarge(cover, side, times);
+    for (size_t k = 0; k < out.size(); k++) out[k] = (out[k] & 0xffffffu) | cover[k] << 24;
+    return out;
+}
+
 }  // namespace nier::live

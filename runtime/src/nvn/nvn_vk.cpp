@@ -846,6 +846,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     window_grab_collect();  // what earlier presents copied; its slots are then free for this one
     if (src) window_grab_record(g_cb, *src, crop);
+    ui_quads_present();
     static uint64_t presents = 0;
     presents++;
     if (presents % (presents < 300 ? 60 : 300) == 0) draw_log_stats();

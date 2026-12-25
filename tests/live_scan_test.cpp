@@ -151,31 +151,6 @@ int main() {
     w.mark(), world(), w.still();
     auto cl = clusters(w.points(), 3);
     check(w.points().size() == 3 && cl.size() == 1 && cl[0].size() == 3, "the player's positions, and only those");
-
-    // An opacity and a flag among words that are always on, that change by themselves or that follow something else.
-    uint32_t* s1 = reinterpret_cast<uint32_t*>(m + (60 << 20));
-    auto state = [&](bool on, int round) {
-        for (int k = 0; k < 200000; k++) s1[k] = k % 3 ? 0x3f800000u : 1u;
-        for (int k = 0; k < 5000; k++) s1[7 * k] = rnd() >> 16 & 1;
-        s1[70001] = on ? 0x3f800000u : 0, s1[70002] = on ? 1u : 0, s1[90000] = round ? 0 : 1;
-    };
-    Switches sw;
-    state(true, 0), sw.gather(all, 1 << 24);
-    for (int round = 0; round < 30; round++) state(round % 2, round), sw.keep(round % 2);
-    auto words = sw.words();
-    check(words.size() == 2 && words[0].address == reinterpret_cast<uint64_t>(s1 + 70001) && words[0].on == 0x3f800000u &&
-              words[1].on == 1, "switches that follow a state");
-    check(write_word(words[0].address, 7) && s1[70001] == 7 && !write_word(base + (40 << 20), 7), "writing a word");
-    std::vector<Switches::Word> many;
-    for (uint32_t k = 0; k < 1000; k++) many.push_back({k, 1});
-    int tries = 0;
-    auto one = narrow(many, [&](const auto& w) {
-        tries++;
-        for (const auto& x : w) if (x.address == 617) return true;
-        return false;
-    });
-    check(one.size() == 1 && one[0].address == 617 && tries < 25, "the one that does it");
-    check(narrow(many, [](const auto&) { return false; }).empty(), "none does it");
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }

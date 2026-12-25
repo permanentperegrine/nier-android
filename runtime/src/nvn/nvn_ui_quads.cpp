@@ -1,0 +1,334 @@
+// nvn_ui_quads.h: the watched draws, and their pictures. A picture is made by the draw itself, recorded a second time
+// into an image of ours: the same pipeline without blending, the matrix changed so that the quad fills the image, and
+// white in place of the rendered mask that clips the element on the screen.
+#include "nvn_ui_quads.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <mutex>
+
+#include "nvn_draw_state.h"
+#include "nvn_readback.h"
+
+namespace nx::nvn {
+
+using namespace nx::vk;
+using namespace replay;
+
+namespace {
+
+constexpr uint32_t kSide = 1024;    // of the image the pictures are drawn into, and so the largest picture
+constexpr float kWide = 1600, kHigh = 900;  // the 2D layer's units
+constexpr size_t kLooks = 6;        // pictures of one part of a texture in different colours; more: the last one again
+constexpr size_t kMostPictures = 400;
+
+std::mutex g_lock;  // g_forget
+std::vector<uint64_t> g_forget;
+UiQuadWatch g_watch;
+std::atomic<bool> g_watched{false};
+
+// The rest belongs to the replay (under the GPU lock).
+struct Part {
+    std::vector<uint64_t> looks;  // ids whose pictures are made or on their way
+};
+struct Pending {
+    Readback copy;
+    uint64_t id = 0;
+};
+UiFrame g_quads;
+std::map<uint64_t, Part> g_parts;  // by texture contents and place in it
+size_t g_pictures = 0;
+Pending g_pending[4];
+GpuImage g_canvas, g_white;
+VkImageView g_canvas_view = VK_NULL_HANDLE;
+bool g_failed = false;
+
+bool make_image(GpuImage& img, VkImageView& view, uint32_t side, VkImageUsageFlags usage) {
+    VkDevice d = vk_device();
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.imageType = VK_IMAGE_TYPE_2D;
+    ci.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ci.extent = {side, side, 1};
+    ci.mipLevels = ci.arrayLayers = 1;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.usage = usage;
+    if (p_vkCreateImage(d, &ci, nullptr, &img.image) != VK_SUCCESS) return false;
+    VkMemoryRequirements req{};
+    p_vkGetImageMemoryRequirements(d, img.image, &req);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (p_vkAllocateMemory(d, &ai, nullptr, &img.memory) != VK_SUCCESS ||
+        p_vkBindImageMemory(d, img.image, img.memory, 0) != VK_SUCCESS)
+        return false;
+    img.format = ci.format, img.width = img.height = side;
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = img.image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = ci.format;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    return p_vkCreateImageView(d, &vi, nullptr, &view) == VK_SUCCESS;
+}
+
+bool make_images(VkCommandBuffer cb) {
+    if (g_white.view) return true;
+    if (!make_image(g_canvas, g_canvas_view, kSide, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
+        !make_image(g_white, g_white.view, 1, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+        return false;
+    transition(cb, g_white, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkClearColorValue white{{1, 1, 1, 1}};
+    VkImageSubresourceRange r{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    p_vkCmdClearColorImage(cb, g_white.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &white, 1, &r);
+    transition(cb, g_white, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    return true;
+}
+
+// A uniform block's first floats; false when it is shorter.
+bool block_floats(int index, float* out, size_t count) {
+    const Range& r = g_state.uniforms[0][index];
+    const uint8_t* p = r.address && r.size >= count * 4 ? guest_bytes(r.address) : nullptr;
+    if (p) std::memcpy(out, p, count * 4);
+    return p != nullptr;
+}
+
+// The corners the draw's vertices span in attribute `location` (two floats each).
+bool corners(uint32_t location, bool indexed, const Cmd& c, float* lo, float* hi) {
+    if (location >= g_state.attribs.size()) return false;
+    const VertexAttrib& va = g_state.attribs[location];
+    if (va.stream >= g_state.streams.size() || va.stream >= 16) return false;
+    const Range& vb = g_state.vertex_buffers[va.stream];
+    const uint8_t* base = vb.address ? guest_bytes(vb.address) : nullptr;
+    const uint8_t* ib = indexed ? guest_bytes(c.a[0]) : nullptr;
+    if (!base || (indexed && !ib)) return false;
+    const uint32_t stride = g_state.streams[va.stream].stride, wide = c.mask == 0 ? 1 : c.mask == 1 ? 2 : 4;
+    lo[0] = lo[1] = 1e9f, hi[0] = hi[1] = -1e9f;
+    for (int k = 0; k < 6; k++) {
+        uint32_t v = 0;
+        if (indexed) std::memcpy(&v, ib + uint32_t(k) * wide, wide), v += uint32_t(c.i[1]);
+        else v = uint32_t(c.i[0] + k);
+        const uint64_t at = uint64_t(v) * stride + va.offset;
+        if (at + 8 > vb.size) return false;
+        float p[2];
+        std::memcpy(p, base + at, 8);
+        for (int j = 0; j < 2; j++) lo[j] = std::min(lo[j], p[j]), hi[j] = std::max(hi[j], p[j]);
+    }
+    return true;
+}
+
+uint64_t mix(uint64_t h, uint64_t v) {
+    h = (h ^ v) * 0x9E3779B97F4A7C15ull;
+    return h ^ h >> 29;
+}
+uint64_t mix(uint64_t h, float v, float steps) { return mix(h, uint64_t(int64_t(std::lround(v * steps)))); }
+
+// The texture's name and a sample of its contents: another area's map takes the memory of the last one's.
+uint64_t texture_key(uint64_t texture, const Texture& t) {
+    uint64_t h = mix(mix(1, texture), uint64_t(t.width) << 32 | t.height);
+    if (!t.memory || !t.storage_size) return h;
+    const auto* p = reinterpret_cast<const uint8_t*>(t.memory);
+    for (uint64_t k = 0; k < 128; k++) {
+        uint64_t w = 0;
+        const uint64_t at = t.storage_size * k / 128 & ~7ull;
+        if (at + 8 <= t.storage_size) std::memcpy(&w, p + at, 8);
+        h = mix(h, w);
+    }
+    return h;
+}
+
+// The draw again, filling width x height of our image, copied into `out`. False: nothing recorded, try another time.
+bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
+                  const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
+                  const ProgramLayout& layout, const UiQuad& q, uint64_t mask, int width, int height, Readback& out) {
+    PipelineKey key;
+    std::memset(&key, 0, sizeof key);
+    key.vs = vs, key.fs = fs;
+    key.topology = mode;
+    key.attrib_count = uint32_t(std::min<size_t>(g_state.attribs.size(), 16));
+    std::copy_n(g_state.attribs.begin(), key.attrib_count, key.attribs);
+    key.stream_count = uint32_t(std::min<size_t>(g_state.streams.size(), 16));
+    std::copy_n(g_state.streams.begin(), key.stream_count, key.streams);
+    std::copy_n(g_state.blend, 8, key.blend);
+    key.color = g_state.color, key.mask = g_state.mask, key.depth = g_state.depth, key.polygon = g_state.polygon;
+    key.color.blend_enable[0] = 0, key.mask.mask[0] = 0xf;
+    key.color_count = 1, key.color_formats[0] = VK_FORMAT_R8G8B8A8_UNORM;
+    VkPipeline pipeline = graphics_pipeline(key, layout);
+    if (!pipeline) return false;  // still compiling
+    if (out.size < uint64_t(width) * height * 4 && !readback_make(out, uint64_t(width) * height * 4)) {
+        g_failed = true;
+        return false;
+    }
+
+    std::vector<uint8_t> block(g_state.uniforms[0][1].size);
+    std::memcpy(block.data(), guest_bytes(g_state.uniforms[0][1].address), block.size());
+    float row[8] = {kWide / (q.right - q.left), 0, 0, -q.left * kWide / (q.right - q.left),
+                    0, kHigh / (q.bottom - q.top), 0, -q.top * kHigh / (q.bottom - q.top)};
+    std::memcpy(block.data(), row, sizeof row);
+
+    pass_end_only(cb, 6);
+    if (!make_images(cb)) {
+        g_failed = true;
+        log("nvn: ui quads: no memory for their pictures");
+        return false;
+    }
+    SetOverride other;
+    other.uniform = 1, other.bytes = block.data(), other.size = block.size();
+    other.texture = mask, other.view = mask ? g_white.view : VK_NULL_HANDLE;
+    g_set_override = &other;
+    build_sets(cb, shaders, layout);
+    g_set_override = nullptr;
+    DrawInputs in;
+    if (!draw_inputs_shared(cb, vs, indexed, c, in)) return false;
+
+    transition(cb, g_canvas, VK_IMAGE_LAYOUT_GENERAL);
+    VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    color.imageView = g_canvas_view, color.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    VkRenderingAttachmentInfo none{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    const VkExtent2D extent{kSide, kSide};
+    const bool objects = render_pass_objects();
+    if (objects) {
+        begin_render_pass(cb, 1, key.color_formats, &color, VK_FORMAT_UNDEFINED, none, none, extent);
+    } else {
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        ri.renderArea = {{0, 0}, extent};
+        ri.layerCount = ri.colorAttachmentCount = 1;
+        ri.pColorAttachments = &color;
+        p_vkCmdBeginRendering(cb, &ri);
+    }
+    p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    bind_sets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout);
+    for (uint32_t s = 0; s < 15; s++)
+        if (in.used >> s & 1) {
+            VkDeviceSize off = in.vertex[s].offset;
+            p_vkCmdBindVertexBuffers(cb, s, 1, &in.vertex[s].buffer, &off);
+        }
+    const Upload zero = zero_stream();
+    VkDeviceSize zero_off = zero.offset;
+    p_vkCmdBindVertexBuffers(cb, 15, 1, &zero.buffer, &zero_off);
+    const VkViewport vp{0, float(height), float(width), -float(height), 0, 1};  // as draw() turns NVN's (nvn_draw.cpp)
+    const VkRect2D sc{{0, 0}, {uint32_t(width), uint32_t(height)}};
+    p_vkCmdSetViewport(cb, 0, 1, &vp);
+    p_vkCmdSetScissor(cb, 0, 1, &sc);
+    p_vkCmdSetBlendConstants(cb, g_state.blend_color);
+    raster_dynamic(cb, false);
+    if (indexed) {
+        p_vkCmdBindIndexBuffer(cb, in.index.buffer, in.index.offset, in.index_type);
+        p_vkCmdDrawIndexed(cb, uint32_t(c.i[0]), 1, 0, c.i[1], uint32_t(c.i[2]));
+    } else {
+        p_vkCmdDraw(cb, uint32_t(c.i[1]), 1, uint32_t(c.i[0]), uint32_t(c.i[2]));
+    }
+    if (objects) p_vkCmdEndRenderPass(cb);
+    else p_vkCmdEndRendering(cb);
+    pass_mark_written(0);  // the next draw binds and sets everything again
+    transition(cb, g_canvas, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    readback_copy(cb, g_canvas, 0, 0, width, height, out);
+    return true;
+}
+
+}  // namespace
+
+void set_ui_quad_watch(UiQuadWatch watch) {
+    g_watch = std::move(watch);
+    g_watched = true;  // from here on the replay reads g_watch
+}
+
+void forget_ui_picture(uint64_t id) {
+    std::lock_guard lk(g_lock);
+    g_forget.push_back(id);
+}
+
+void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c,
+                           const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
+                           const ProgramLayout& layout) {
+    if (!g_watched || !fs || t.color_count == 0) return;
+    const UiQuadWatch& w = g_watch;
+    if (!g_quads.has_view && fs->hash == w.view_fs && vs->hash == w.view_vs) {
+        float v[16];
+        if (!block_floats(0, v, 16) || v[12] != 0 || v[13] != 0 || v[14] != 0 || v[15] != 1) return;
+        std::memcpy(g_quads.view, v, sizeof g_quads.view), g_quads.has_view = true;
+        return;
+    }
+    if (fs->hash != w.fs || vs->hash != w.vs || mode != 4 || g_quads.quads.size() >= 256 || !w.wanted()) return;
+    if ((indexed ? c.i[0] : c.i[1]) != 6) return;
+    float space[40], block[28], uv0[2], uv1[2], lo[2], hi[2];
+    if (!block_floats(0, space, 40) || !block_floats(1, block, 28)) return;
+    // Block 0: two matrices (none here), then 1600x900 units to the screen.
+    if (space[0] != 1 || space[3] != 0 || space[5] != 1 || space[7] != 0 || std::fabs(space[32] * kWide - 2) > 0.01f) {
+        static bool said = false;
+        if (!said) said = true, log("nvn: ui quads: another space than expected, left out");
+        return;
+    }
+    if (!corners(0, indexed, c, lo, hi) || !corners(1, indexed, c, uv0, uv1) || hi[0] - lo[0] < 0.01f || hi[1] - lo[1] < 0.01f) return;
+    uint64_t texture = 0, mask = 0;
+    for (const ResolvedTexture& r : g_textures.resolved) {
+        const Texture* x = r.texture ? get<Texture>(r.texture) : nullptr;
+        if (!x || !x->image) continue;
+        (x->image->rendered ? mask : texture) = r.texture;
+    }
+    if (!texture) return;
+    const Texture& x = *get<Texture>(texture);
+
+    UiQuad q;
+    q.m[0] = block[0], q.m[1] = block[1], q.m[2] = block[3], q.m[3] = block[4], q.m[4] = block[5], q.m[5] = block[7];
+    q.left = lo[0], q.top = lo[1], q.right = hi[0], q.bottom = hi[1];
+    q.texture_width = int(x.width), q.texture_height = int(x.height);
+    q.fade = block[23];
+    q.alpha = q.fade > 0.001f ? std::min(1.0f, block[19] / q.fade) : 1.0f;
+
+    uint64_t part = texture_key(texture, x);
+    for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) part = mix(part, v, 8192);
+    uint64_t look = part;
+    for (int k : {16, 17, 18, 20, 21, 22, 24, 25, 26}) look = mix(look, block[k], 64);
+    auto known = g_parts.find(part);
+    const bool made = known != g_parts.end() &&
+                      std::find(known->second.looks.begin(), known->second.looks.end(), look) != known->second.looks.end();
+    q.picture = made ? look : known != g_parts.end() && !known->second.looks.empty() ? known->second.looks.back() : 0;
+    if (!made && !g_failed && q.fade > 0.99f && q.alpha > 0.99f && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
+        Pending* free = nullptr;
+        for (Pending& p : g_pending)
+            if (!p.copy.busy) free = &p;
+        // The part's own size in texels; small ones enlarged by the game's sampler.
+        const float wide = std::fabs(uv1[0] - uv0[0]) * float(x.width), high = std::fabs(uv1[1] - uv0[1]) * float(x.height);
+        const float by = std::max(wide, high) >= 256 ? 1.0f : 4.0f;
+        const int width = std::clamp(int(std::lround(wide * by)), 1, int(kSide)), height = std::clamp(int(std::lround(high * by)), 1, int(kSide));
+        if (g_pictures >= kMostPictures) g_parts.clear(), g_pictures = 0;  // made again as they are drawn
+        if (free && draw_picture(cb, mode, indexed, c, shaders, vs, fs, layout, q, mask, width, height, free->copy)) {
+            free->id = look;
+            g_parts[part].looks.push_back(look), g_pictures++;
+            q.picture = look;
+            log("nvn: ui quads: picture %zu, %dx%d of texture %llx (%ux%u)", g_pictures, width, height,
+                (unsigned long long)texture, x.width, x.height);
+        }
+    }
+    g_quads.quads.push_back(q);
+}
+
+void ui_quads_present() {
+    if (!g_watched) return;
+    for (Pending& p : g_pending)
+        if (readback_done(p.copy)) {
+            UiPicture out;
+            out.id = p.id, out.width = p.copy.width, out.height = p.copy.height;
+            out.texels.assign(p.copy.texels, p.copy.texels + size_t(out.width) * out.height);
+            p.copy.busy = false;
+            g_watch.picture(std::move(out));
+        }
+    {
+        std::lock_guard lk(g_lock);
+        for (uint64_t id : g_forget)
+            for (auto it = g_parts.begin(); it != g_parts.end(); ++it)
+                if (std::erase(it->second.looks, id)) {
+                    g_pictures--;
+                    if (it->second.looks.empty()) g_parts.erase(it);
+                    break;
+                }
+        g_forget.clear();
+    }
+    g_watch.frame(g_quads);
+    g_quads.quads.clear(), g_quads.has_view = false;
+}
+
+}  // namespace nx::nvn

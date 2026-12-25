@@ -5,7 +5,7 @@ import java.util.List;
 
 /** What the runtime finds in the running game for the second screen (games/nier/live.cpp, in libnier.so). */
 final class Live {
-    static final int FIND_ITEMS = 1, RECORD_SCREEN = 2, FIND_MAP = 4;
+    static final int FIND_ITEMS = 1, RECORD_SCREEN = 2;
 
     private static boolean loaded;
 
@@ -26,6 +26,10 @@ final class Live {
     private static native void command(int command);
 
     private static native int minimap(int last, int[] pixels, int[] size);
+
+    private static native int map(float[] quads, long[] ids);
+
+    private static native int[] picture(long id, int times, int[] size);
 
     private static native void note(String line);
 
@@ -55,6 +59,112 @@ final class Live {
             turns[turn].setPixels(pixels, 0, side, 0, 0, side, side);
             picture = turns[turn];
             return true;
+        }
+    }
+
+    /**
+     * The panel's own map: the game's map pictures and marks, and where they go, in the units of the game's minimap
+     * (228 wide) around its middle. Updated on a thread of its own, drawn on the activity's from an immutable Frame.
+     */
+    static final class OwnMap {
+        static final int QUADS = 256, FLOATS = 11;
+
+        static final class Quad {
+            android.graphics.Bitmap picture;
+            final android.graphics.Matrix place = new android.graphics.Matrix();  // of the picture's texels
+            int alpha;
+        }
+
+        private static final class Picture {
+            volatile android.graphics.Bitmap bitmap;
+            boolean map, sharp;
+            long used;
+        }
+
+        private final float[] quads = new float[QUADS * FLOATS];
+        private final long[] ids = new long[QUADS];
+        private final java.util.HashMap<Long, Picture> pictures = new java.util.HashMap<>();
+        private final java.util.concurrent.ExecutorService sharpener = java.util.concurrent.Executors.newSingleThreadExecutor(
+                new java.util.concurrent.ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "nier-map-sharp");
+                        t.setPriority(Thread.MIN_PRIORITY);
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+        volatile Quad[] frame;  // null until the game has shown a map
+
+        /** Whether there is a new one since the last call. */
+        boolean update() {
+            int n = loaded ? map(quads, ids) : -1;
+            if (n < 0) return false;
+            if (n == 0) {
+                boolean had = frame != null;
+                frame = null;
+                return had;
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            ArrayList<Quad> out = new ArrayList<>(n);
+            for (int k = 0; k < n; k++) {
+                int f = k * FLOATS;
+                Picture p = find(ids[k], quads[f + 6] >= 0 && quads[f + 7] >= 0, now);
+                if (p != null) out.add(quad(p.bitmap, quads, f));
+            }
+            if (pictures.size() > 40)
+                for (java.util.Iterator<Picture> i = pictures.values().iterator(); i.hasNext();)
+                    if (now - i.next().used > 60000) i.remove();
+            if (out.isEmpty()) return false;  // their pictures are on the way
+            frame = out.toArray(new Quad[0]);
+            return true;
+        }
+
+        static Quad quad(android.graphics.Bitmap picture, float[] q, int f) {
+            Quad out = new Quad();
+            out.picture = picture;
+            out.alpha = Math.round(255 * Math.max(0, Math.min(1, q[f + 10])));
+            out.place.setValues(new float[] {q[f], q[f + 1], q[f + 2], q[f + 3], q[f + 4], q[f + 5], 0, 0, 1});
+            out.place.preTranslate(q[f + 6], q[f + 7]);
+            out.place.preScale(q[f + 8] / picture.getWidth(), q[f + 9] / picture.getHeight());
+            return out;
+        }
+
+        private Picture find(final long id, boolean map, long now) {
+            if (id == 0) return null;
+            Picture p = pictures.get(id);
+            if (p == null) {
+                p = new Picture();
+                p.map = map;
+                p.bitmap = load(id, 1);
+                if (p.bitmap == null) return null;
+                pictures.put(id, p);
+            }
+            p.used = now;
+            // The maps are small pictures of plain areas: larger ones with sharp edges replace them when they are done.
+            if (p.map && !p.sharp) {
+                p.sharp = true;
+                final Picture q = p;
+                final int times = p.bitmap.getWidth() > 512 ? 2 : 3;
+                sharpener.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        android.graphics.Bitmap b = load(id, times);
+                        if (b != null) q.bitmap = b;
+                    }
+                });
+            }
+            return p;
+        }
+
+        private static android.graphics.Bitmap load(long id, int times) {
+            int[] size = new int[2];
+            int[] pixels = picture(id, times, size);
+            if (pixels == null) return null;
+            android.graphics.Bitmap b =
+                    android.graphics.Bitmap.createBitmap(pixels, size[0], size[1], android.graphics.Bitmap.Config.ARGB_8888);
+            b.setHasMipMap(true);
+            return b;
         }
     }
 

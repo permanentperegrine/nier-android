@@ -161,6 +161,15 @@ struct DrawTextures {
 extern DrawTextures g_textures;  // filled by gather_textures, read by build_sets and the traces of the same draw
 enum : uint32_t { kNeedBreak = 1, kSampledPending = 2 };
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders);
+// Other contents for one uniform block and one sampled texture of the next build_sets (nvn_ui_quads.cpp).
+struct SetOverride {
+    int stage = 0, uniform = -1;  // g_state.uniforms[stage][uniform]
+    const void* bytes = nullptr;
+    uint64_t size = 0;
+    uint64_t texture = 0;  // guest NVNtexture*, sampled as `view`
+    VkImageView view = VK_NULL_HANDLE;
+};
+extern const SetOverride* g_set_override;
 void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout);
 // vkUpdateDescriptorSets for what build_sets made, then the sets bound at `point`.
 void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayout& layout);
@@ -170,6 +179,10 @@ bool draw_inputs_shared(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, 
 std::vector<WriteBack>& separate_write_backs();  // NX_COMPUTE_SEPARATE=1: a write-back per binding
 void sets_begin_submit();
 void sets_log();
+// nvn_ui_quads.cpp, after each draw: notes it when it is one of the watched ones. May end the pass.
+void ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c,
+                   const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
+                   const ProgramLayout& layout);
 // nvn_draw.cpp: `img` is a target of the open pass that a draw or clear of the pass wrote.
 bool pass_wrote(const GpuImage* img);
 void written_cpu_write(const uint8_t* p, uint64_t size);       // replay-time guest writes (logged when they meet one)
