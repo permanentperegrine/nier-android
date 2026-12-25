@@ -154,8 +154,10 @@ final class SecondScreen extends Presentation {
         // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
         static final String[] KINDS = {"RESTORE", "ENHANCE", "SUPPORT", "MATERIAL", "KEY ITEMS", "FISH", "OTHER"};
 
-        // The quests' states, after live_scan.h's QuestState; the first is never sent.
-        static final String[] QUESTS = {"", "IN PROGRESS", "FAILED", "COMPLETE"};
+        // The quests' states, after live_scan.h's QuestState, and the lists of them that the game's menu has.
+        static final int RUNNING = 1, FAILED = 2, DONE = 3;
+        static final String[] QUESTS = {"Active Quests", "All Quests", "Cleared Quests"};
+        static final int ACTIVE = 0, ALL = 1, CLEARED = 2;
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -295,13 +297,15 @@ final class SecondScreen extends Presentation {
             scroll = Math.max(0, Math.min(maxScroll(), scroll));
         }
 
-        /** A quest or the heading of a state on the QUESTS tab. */
+        /** A quest on the QUESTS tab. */
         private static final class QuestRow {
-            String name, number;  // number null: a heading
+            String name, number;
+            int state;
             String[] text = {};
             float top, height;
         }
 
+        private int questList = ACTIVE;  // as picked; when that one is empty, all are shown
         private final java.util.ArrayList<QuestRow> quests = new java.util.ArrayList<>();
         private final java.util.HashSet<String> turned = new java.util.HashSet<>();  // quests tapped: open or shut unlike the rest
 
@@ -311,29 +315,37 @@ final class SecondScreen extends Presentation {
             float u = u(), y = 0;
             text.setTextSize(3.6f * u);
             text.setLetterSpacing(0.04f);
-            for (int state = 1; state < QUESTS.length; state++) {
-                boolean first = true;
+            int list = shownList();
+            for (int state = RUNNING; state <= DONE; state++)
                 for (String[] q : live.quests) {
-                    if (!q[2].equals(String.valueOf(state))) continue;
-                    if (first) {
-                        QuestRow head = new QuestRow();
-                        head.name = QUESTS[state];
-                        head.top = y;
-                        y += head.height = ROW * u;
-                        quests.add(head);
-                    }
-                    first = false;
+                    if (!q[2].equals(String.valueOf(state)) || !inList(state, list)) continue;
                     QuestRow row = new QuestRow();
                     row.name = q[0];
                     row.number = q[3];
+                    row.state = state;
                     row.top = y;
-                    if (!q[1].isEmpty() && (state != 3) != turned.contains(q[3] + "/" + state)) row.text = wrap(q[1], getWidth() - 14 * u);
+                    if (!q[1].isEmpty() && (state != DONE) != turned.contains(q[3] + "/" + state)) row.text = wrap(q[1], getWidth() - 14 * u);
                     y += row.height = ROW * u + (row.text.length == 0 ? 0 : (row.text.length * 5 + 2) * u);
                     quests.add(row);
                 }
-            }
             if (tab == 1) scroll = Math.max(0, Math.min(maxScroll(), scroll));
         }
+
+        // A failed quest is only among all of them: it is neither active nor cleared.
+        private static boolean inList(int state, int list) {
+            return list == ALL || state == (list == ACTIVE ? RUNNING : DONE);
+        }
+
+        private boolean hasQuests(int list) {
+            for (String[] q : live.quests)
+                for (int state = RUNNING; state <= DONE; state++)
+                    if (q[2].equals(String.valueOf(state)) && inList(state, list)) return true;
+            return false;
+        }
+
+        private int shownList() { return hasQuests(questList) ? questList : ALL; }
+
+        private float listLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / QUESTS.length; }
 
         private String[] wrap(String s, float width) {
             java.util.ArrayList<String> out = new java.util.ArrayList<>();
@@ -363,7 +375,7 @@ final class SecondScreen extends Presentation {
         private float maxScroll() {
             if (tab == 1) {
                 QuestRow end = quests.isEmpty() ? null : quests.get(quests.size() - 1);
-                return end == null ? 0 : Math.max(0, end.top + end.height - (listBottom() - listTop()));
+                return end == null ? 0 : Math.max(0, end.top + end.height - (listBottom() - itemsTop()));
             }
             return Math.max(0, rows.size() * ROW * u() - (listBottom() - itemsTop()));
         }
@@ -425,10 +437,18 @@ final class SecondScreen extends Presentation {
                         fillRows();
                         invalidate();
                     }
-            } else if (tab == 1 && y >= listTop() && y < listBottom()) {
-                float at = y - listTop() + scroll;
+            } else if (tab == 1 && !live.quests.isEmpty() && y >= 35 * u() && y < 43.5f * u()) {
+                for (int k = 0; k < QUESTS.length; k++)
+                    if (x >= listLeft(k) && x < listLeft(k + 1) && hasQuests(k)) {
+                        questList = k;
+                        scroll = 0;
+                        fillQuests();
+                        invalidate();
+                    }
+            } else if (tab == 1 && y >= itemsTop() && y < listBottom()) {
+                float at = y - itemsTop() + scroll;
                 for (QuestRow row : quests) {
-                    if (row.number == null || at < row.top || at >= row.top + row.height) continue;
+                    if (at < row.top || at >= row.top + row.height) continue;
                     for (String[] q : live.quests)
                         if (q[3].equals(row.number) && !turned.remove(q[3] + "/" + q[2])) turned.add(q[3] + "/" + q[2]);
                     break;
@@ -603,30 +623,63 @@ final class SecondScreen extends Presentation {
             c.drawLine(r - x, b - y, r, b, line);
         }
 
+        /** The game's marks: an arrow, a square and a tick; a cross for a failed quest. x, y: the left and the middle. */
+        private void mark(Canvas c, int kind, float x, float y, int colour) {
+            float u = u();
+            fill.setColor(colour);
+            line.setColor(colour);
+            line.setStrokeWidth(0.5f * u);
+            if (kind == ALL) {
+                c.drawRect(x + 0.2f * u, y - 1.3f * u, x + 2.8f * u, y + 1.3f * u, fill);
+            } else if (kind == ACTIVE) {
+                c.drawRect(x, y - 0.4f * u, x + 1.7f * u, y + 0.4f * u, fill);
+                android.graphics.Path head = new android.graphics.Path();
+                head.moveTo(x + 1.6f * u, y - 1.3f * u);
+                head.lineTo(x + 3.2f * u, y);
+                head.lineTo(x + 1.6f * u, y + 1.3f * u);
+                head.close();
+                c.drawPath(head, fill);
+            } else if (kind == CLEARED) {
+                c.drawLine(x + 0.2f * u, y, x + 1.2f * u, y + 1.1f * u, line);
+                c.drawLine(x + 1.2f * u, y + 1.1f * u, x + 3 * u, y - 1.1f * u, line);
+            } else {
+                c.drawLine(x + 0.4f * u, y - 1.1f * u, x + 2.6f * u, y + 1.1f * u, line);
+                c.drawLine(x + 0.4f * u, y + 1.1f * u, x + 2.6f * u, y - 1.1f * u, line);
+            }
+        }
+
         private void quests(Canvas c) {
             float u = u(), w = getWidth();
-            if (quests.isEmpty()) {
-                if (live.money == null) lines(c, "Your quests will be shown here once a save", "is loaded. This can take a minute.");
-                else lines(c, "No quests yet.");
+            if (live.money == null && live.quests.isEmpty()) {
+                lines(c, "Your quests will be shown here once a save", "is loaded. This can take a minute.");
                 return;
             }
+            // The game's three lists in one row; an empty one is faint, as in its menu.
+            int list = shownList();
+            for (int k = 0; k < QUESTS.length; k++) {
+                boolean any = hasQuests(k), on = any && k == list;
+                float left = listLeft(k), right = listLeft(k + 1) - u;
+                fill.setColor(on ? INK : any ? BAR : faint(BAR));
+                c.drawRect(left, 36 * u, right, 42 * u, fill);
+                int colour = on ? PAPER : any ? INK : faint(INK);
+                mark(c, k, left + 1.2f * u, 39 * u, colour);
+                text.setColor(colour);
+                text.setTextSize(3.4f * u);
+                text.setTextSize(3.4f * u * Math.min(1, (right - left - 6.2f * u) / text.measureText(QUESTS[k])));
+                c.drawText(QUESTS[k], left + 5.2f * u, 40.2f * u, text);
+            }
+            text.setColor(INK);
+            text.setTextSize(4 * u);
+            if (quests.isEmpty()) c.drawText("No quests yet.", 4 * u, itemsTop() + 5 * u, text);
             c.save();
-            c.clipRect(0, listTop(), w, listBottom());
+            c.clipRect(0, itemsTop(), w, listBottom());
             for (QuestRow row : quests) {
-                float y = listTop() - scroll + row.top;
-                if (y + row.height < listTop() || y > listBottom()) continue;
-                text.setTextSize(4 * u);
-                if (row.number == null) {
-                    c.drawText(row.name, 4 * u, y + 5 * u, text);
-                    line.setColor(INK);
-                    line.setStrokeWidth(0.3f * u);
-                    c.drawLine(4 * u, y + 6.5f * u, w - 4 * u, y + 6.5f * u, line);
-                    continue;
-                }
+                float y = itemsTop() - scroll + row.top;
+                if (y + row.height < itemsTop() || y > listBottom()) continue;
                 fill.setColor(BAR);
                 c.drawRect(4 * u, y, w - 4 * u, y + 6.8f * u, fill);
-                fill.setColor(INK);
-                c.drawRect(5.5f * u, y + 2.2f * u, 8 * u, y + 4.7f * u, fill);
+                mark(c, row.state == RUNNING ? ACTIVE : row.state == DONE ? CLEARED : -1, 5.3f * u, y + 3.4f * u, INK);
+                text.setTextSize(4 * u);
                 text.setTextSize(4 * u * Math.min(1, (w - 16 * u) / text.measureText(row.name)));
                 c.drawText(row.name, 10 * u, y + 4.8f * u, text);
                 text.setTextSize(3.6f * u);
@@ -635,6 +688,8 @@ final class SecondScreen extends Presentation {
             c.restore();
             text.setTextSize(4 * u);
         }
+
+        private static int faint(int colour) { return (colour & 0xffffff) | ((colour >>> 24) * 2 / 5) << 24; }
 
         private void items(Canvas c) {
             float u = u(), w = getWidth();
