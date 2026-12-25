@@ -120,4 +120,128 @@ LogoPicture find_logo(const std::vector<LogoPiece>& pieces) {
     return {fine.width, fine.height, std::move(fine.ink)};
 }
 
+namespace {
+
+struct Box {
+    int left, top, right, bottom;  // the last two are outside
+    int width() const { return right - left; }
+    int height() const { return bottom - top; }
+    bool operator==(const Box&) const = default;
+};
+
+// On the screen, as kLogoLeft and the others.
+constexpr float kEmblem[4] = {kLogoLeft, kLogoTop, 614, kLogoBottom}, kLetters[4] = {615, 371, kLogoRight, 542};
+
+bool like(const Box& b, const float to[4], float slack) {
+    const float a = float(b.width()) / float(b.height()), want = (to[2] - to[0]) / (to[3] - to[1]);
+    return a > want * (1 - slack) && a < want * (1 + slack);
+}
+
+// The boxes of what belongs together, when ink up to `gap` cells apart does; in texels, exactly around the ink.
+std::vector<Box> groups(const LogoPicture& p, const std::vector<uint8_t>& cells, int cell, int w, int h, int gap) {
+    std::vector<uint8_t> wide(cells.size()), near(cells.size());  // spread by half the gap each way
+    const int r = (gap + 1) / 2;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (cells[size_t(y) * w + x])
+                for (int k = std::max(0, x - r); k <= std::min(w - 1, x + r); k++) wide[size_t(y) * w + k] = 1;
+    for (int y = 0; y < h; y++)
+        for (int k = std::max(0, y - r); k <= std::min(h - 1, y + r); k++)
+            for (int x = 0; x < w; x++) near[size_t(k) * w + x] |= wide[size_t(y) * w + x];
+    std::vector<Box> out;
+    std::vector<int> stack;
+    for (int start = 0; start < w * h; start++) {
+        if (near[start] != 1) continue;
+        Box b{w, h, 0, 0};
+        near[start] = 2, stack.push_back(start);
+        while (!stack.empty()) {
+            const int at = stack.back(), x = at % w, y = at / w;
+            stack.pop_back();
+            if (cells[at]) b = {std::min(b.left, x), std::min(b.top, y), std::max(b.right, x + 1), std::max(b.bottom, y + 1)};
+            const auto go = [&](int to, bool in) {
+                if (in && near[to] == 1) near[to] = 2, stack.push_back(to);
+            };
+            go(at - 1, x > 0), go(at + 1, x + 1 < w), go(at - w, y > 0), go(at + w, y + 1 < h);
+        }
+        if (b.width() * cell < 60 || b.height() * cell < 40) continue;
+        Box t{p.width, p.height, 0, 0};
+        for (int y = b.top * cell; y < std::min(p.height, b.bottom * cell); y++)
+            for (int x = b.left * cell; x < std::min(p.width, b.right * cell); x++)
+                if (p.ink[size_t(y) * p.width + x] >= kInk)
+                    t = {std::min(t.left, x), std::min(t.top, y), std::max(t.right, x + 1), std::max(t.bottom, y + 1)};
+        out.push_back(t);
+    }
+    return out;
+}
+
+LogoPiece place(const LogoPicture& p, const Box& b, const float to[4]) {
+    auto cut = std::make_shared<LogoPicture>(LogoPicture{b.width(), b.height(), {}});
+    for (int y = b.top; y < b.bottom; y++)
+        cut->ink.insert(cut->ink.end(), p.ink.begin() + ptrdiff_t(y) * p.width + b.left, p.ink.begin() + ptrdiff_t(y) * p.width + b.right);
+    LogoPiece out;
+    out.picture = std::move(cut);
+    out.m[0] = out.m[4] = 1;
+    out.left = to[0], out.top = to[1], out.right = to[2], out.bottom = to[3];
+    return out;
+}
+
+// The two halves of the emblem mirror each other.
+bool mirrored(const LogoPicture& p, const Box& b) {
+    int both = 0, any = 0;
+    const int step = std::max(1, b.height() / 100), reach = std::max(1, b.width() / 100);
+    const auto ink = [&](int x, int y, int r) {
+        for (int k = std::max(b.left, x - r); k <= std::min(b.right - 1, x + r); k++)
+            if (p.ink[size_t(y) * p.width + k] >= kInk) return true;
+        return false;
+    };
+    for (int y = b.top; y < b.bottom; y += step)
+        for (int x = b.left; x < b.right; x += step)
+            if (ink(x, y, 0)) any++, both += ink(b.left + b.right - 1 - x, y, reach);
+    return any && both * 10 >= any * 7;
+}
+
+// Two lines of text: nothing between them, over the whole width.
+bool two_lines(const LogoPicture& p, const Box& b) {
+    const auto inked = [&](float from, float to) {
+        const auto row = [&](float y) { return b.top + int((y - kLetters[1]) / (kLetters[3] - kLetters[1]) * float(b.height())); };
+        int n = 0;
+        for (int y = row(from); y < row(to); y++)
+            for (int x = b.left; x < b.right; x++) n += p.ink[size_t(y) * p.width + x] >= kInk;
+        return n;
+    };
+    return !inked(494, 502) && inked(380, 480) && inked(510, 535);
+}
+
+}  // namespace
+
+LogoPicture logo_in_texture(const LogoPicture& p) {
+    if (p.width < 200 || p.height < 60) return {};
+    const int cell = std::max(1, std::max(p.width, p.height) / 512), w = (p.width + cell - 1) / cell, h = (p.height + cell - 1) / cell;
+    std::vector<uint8_t> cells(size_t(w) * h);
+    size_t ink = 0;
+    for (int y = 0; y < p.height; y++)
+        for (int x = 0; x < p.width; x++)
+            if (p.ink[size_t(y) * p.width + x] >= kInk) cells[size_t(y / cell) * w + x / cell] = 1, ink++;
+    if (!ink || ink > p.ink.size() * 7 / 10) return {};
+    std::vector<Box> emblems, letters;
+    const auto add = [](std::vector<Box>& to, const Box& b) {
+        if (std::find(to.begin(), to.end(), b) == to.end()) to.push_back(b);
+    };
+    const float all[4] = {kLogoLeft, kLogoTop, kLogoRight, kLogoBottom};
+    for (int gap : {0, 1, 2, 3, 4, 6, 8, 11, 15, 20, 27})
+        for (const Box& b : groups(p, cells, cell, w, h, gap)) {
+            if (like(b, all, 0.06f) && b.width() > 200)
+                if (LogoPicture logo = find_logo({place(p, b, all)}); !logo.ink.empty()) return logo;
+            if (like(b, kEmblem, 0.08f) && mirrored(p, b)) add(emblems, b);
+            if (like(b, kLetters, 0.08f) && two_lines(p, b)) add(letters, b);
+        }
+    for (const Box& e : emblems)
+        for (const Box& l : letters) {
+            const float by = float(e.height()) / (kEmblem[3] - kEmblem[1]) / (float(l.width()) / (kLetters[2] - kLetters[0]));
+            if (by < 0.88f || by > 1.12f) continue;
+            if (LogoPicture logo = find_logo({place(p, e, kEmblem), place(p, l, kLetters)}); !logo.ink.empty()) return logo;
+        }
+    return {};
+}
+
 }  // namespace nier::live

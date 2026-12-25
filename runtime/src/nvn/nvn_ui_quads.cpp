@@ -244,12 +244,14 @@ bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
     return true;
 }
 
-// The picture and the mask of the draw, which the GPU draws.
+// The picture and the mask of the draw, which the GPU draws. Where nothing cuts the quad out, a small white texture is in
+// the mask's place, after the picture.
 void textures_of(uint64_t& texture, uint64_t& mask) {
     for (const ResolvedTexture& r : g_textures.resolved) {
         const Texture* x = r.texture ? get<Texture>(r.texture) : nullptr;
         if (!x || !x->image) continue;
-        (x->image->rendered ? mask : texture) = r.texture;
+        uint64_t& to = x->image->rendered ? mask : texture;
+        if (!to || x->image->rendered) to = r.texture;
     }
 }
 

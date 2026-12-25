@@ -32,6 +32,7 @@
 #include "live_map.h"
 #include "live_scan.h"
 #include "logo.h"
+#include "logo_file.h"
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
@@ -774,6 +775,21 @@ void look_for_logo(const nvn::UiFrame& frame) {
     if (LogoPicture logo = find_logo(masks); !logo.ink.empty()) cut = std::move(logo), cut_at = time;
 }
 
+// When the game's drawing has not shown it by now: out of the player's own game files, on a thread of its own.
+void read_logo() {
+    plat::set_thread_name("nier-logo");
+    setpriority(PRIO_PROCESS, gettid(), 15);
+    plat::sleep_ns(15'000'000'000ll);
+    {
+        std::lock_guard lk(g_logo_lock);
+        if (!g_logo.ink.empty()) return;
+    }
+    LogoPicture logo = logo_from_files(plat::data_root() + "/extract/romfs", [](const std::string& s) { log("live: logo: %s", s.c_str()); });
+    if (logo.ink.empty()) return;
+    std::lock_guard lk(g_logo_lock);
+    if (g_logo.ink.empty()) g_logo = std::move(logo), g_logo_until = 0;
+}
+
 // Before a save is loaded and while the game loads. After that until the game draws its map, or, where it has none, until
 // there is someone to play; in the main menu there may be too, so that counts only after a load.
 bool idle() {
@@ -785,7 +801,7 @@ bool idle() {
     if (loading) loaded = now, ever = true;
     else if (was && (g_own_live > loaded || (ever && nier::use::player_present()))) loaded = 0;
     if (loading && !g_logo_loading) g_logo_loading = now;
-    if (!loading) g_logo_loading = 0;
+    if (!loaded) g_logo_loading = 0;
     const bool is = loaded != 0;
     if (is != was && logged++ < 40) log("live: %s at frame %llu", is ? "loading" : "in play", (unsigned long long)g_frame.load());
     return is;
@@ -1098,6 +1114,8 @@ extern "C" JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Live_logo(JNIEn
     std::lock_guard lk(nx::g_logo_lock);
     const nier::live::LogoPicture& p = nx::g_logo;
     if (p.ink.empty()) {
+        static std::once_flag once;
+        std::call_once(once, [] { std::thread(nx::read_logo).detach(); });
         nx::g_logo_until = nx::plat::monotonic_ns() + 1000 * nx::kMs;
         return nullptr;
     }

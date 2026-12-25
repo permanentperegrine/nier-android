@@ -32,4 +32,8 @@ struct LogoPiece {
 // is not the logo.
 LogoPicture find_logo(const std::vector<LogoPiece>& pieces);
 
+// The logo out of a texture that holds it, in one or with the emblem and the lettering apart, among other things and of any
+// size: found by their proportions. Empty when it is not there.
+LogoPicture logo_in_texture(const LogoPicture& texture);
+
 }  // namespace nier::live
