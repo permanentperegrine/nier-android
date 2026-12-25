@@ -144,7 +144,7 @@ uint64_t texture_key(uint64_t texture, const Texture& t) {
 // The draw again, filling width x height of our image, copied into `out`. False: nothing recorded, try another time.
 bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
                   const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
-                  const ProgramLayout& layout, const UiQuad& q, int quad, uint64_t mask, int width, int height, Readback& out) {
+                  const ProgramLayout& layout, const UiQuad& q, int quad, float gain, uint64_t mask, int width, int height, Readback& out) {
     PipelineKey key;
     std::memset(&key, 0, sizeof key);
     key.vs = vs, key.fs = fs;
@@ -170,7 +170,8 @@ bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
                     0, kHigh / (q.bottom - q.top), 0, -q.top * kHigh / (q.bottom - q.top)};
     std::memcpy(block.data(), row, sizeof row);
     const float opaque = 1;  // UiQuad::alpha and fade have what it is drawn with
-    std::memcpy(block.data() + 19 * 4, &opaque, 4), std::memcpy(block.data() + 23 * 4, &opaque, 4);
+    const float alpha = gain;
+    std::memcpy(block.data() + 19 * 4, &alpha, 4), std::memcpy(block.data() + 23 * 4, &opaque, 4);
 
     pass_end_only(cb, 6);
     if (!make_images(cb)) {
@@ -352,6 +353,10 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         uint64_t part = key;
         for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) part = mix(part, v, 8192);
         q.part = part;
+        // Icons are faint near the window's border, by their corners' colour: made as if they were not.
+        const bool faint = icons && colour[3] > 0.05f && most[3] - colour[3] < 0.01f;
+        const float gain = faint ? 1 / std::min(1.0f, colour[3]) : 1;
+        if (faint) q.alpha *= std::min(1.0f, colour[3]), colour[3] = 1;
         uint64_t look = part;
         for (float v : colour) look = mix(look, v, 64);
         for (int k : {16, 17, 18, 20, 21, 22, 24, 25, 26}) look = mix(look, block[k], 64);
@@ -371,7 +376,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
             const float by = std::max(wide, high) >= 256 ? 1.0f : 4.0f;
             const int width = std::clamp(int(std::lround(wide * by)), 1, int(kSide)), height = std::clamp(int(std::lround(high * by)), 1, int(kSide));
             if (g_pictures >= kMostPictures) g_parts.clear(), g_pictures = 0;  // made again as they are drawn
-            if (free && draw_picture(cb, mode, indexed, c, shaders, vs, fs, layout, q, quad, mask, width, height, free->copy)) {
+            if (free && draw_picture(cb, mode, indexed, c, shaders, vs, fs, layout, q, quad, gain, mask, width, height, free->copy)) {
                 free->id = look;
                 g_parts[part].looks.push_back(look), g_pictures++;
                 q.picture = look;

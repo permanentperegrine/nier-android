@@ -6,6 +6,9 @@
 // Some objectives are areas. When one is near, the game draws its circle, three quads at its real place, and no icon once
 // its middle is inside the square. Farther away there is only the icon, as for the others. A circle that has been there
 // is kept, and shown with its icon.
+//
+// All other icons are only drawn inside the window, faint near its border. They are kept where they were, until the place
+// is well inside the window again without them; those that have moved, for some seconds.
 #pragma once
 
 #include <cstdint>
@@ -19,7 +22,7 @@ struct MapQuad;
 class MapIcons {
 public:
     // Moves the held icons among `marks` to their real places, as kFar (kFarArea: known to be an area), and adds the
-    // circles that the game does not draw now. `maps`: the pieces of the same frame. An icon whose distance is not
+    // circles and the icons that the game does not draw now. `maps`: the pieces of the same frame. An icon whose distance is not
     // known yet is put very far away in its direction.
     void place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks);
     void clear();
@@ -27,6 +30,7 @@ public:
     int held() const { return held_; }    // in the last frame
     int found() const { return found_; }  // those of them with a known place
     int areas() const { return areas_; }  // known
+    int kept() const { return kept_; }    // other icons that the game does not draw now
     int near() const { return near_; }    // those of them that the game draws now
 
 private:
@@ -36,12 +40,16 @@ private:
         uint64_t part = 0;
         Place at;            // the icon's place, if known
         bool known = false, area = false, held = false;
+        bool pins = false;   // has been held: always there while its objective is
+        bool moves = false;  // seen at different places
+        Place first;         // seen here
         Place way;           // from the player to it, in the last frame that had it
         double half = 0;     // its size
         std::vector<Sight> sights;
         int missing = 0, seen = 0;  // frames
         std::vector<MapQuad> circle;  // an area's quads for a map of the size of its pictures that is not turned
         bool drawn = false;           // by the game, in this frame
+        std::vector<MapQuad> look;    // one: how it was drawn last, as clear as ever
     };
     bool cross(Icon& icon) const;
 
@@ -50,7 +58,7 @@ private:
     std::map<uint64_t, Place> pieces_;
     std::vector<Icon> icons_;
     int frames_ = 0;  // in this area
-    int held_ = 0, found_ = 0, areas_ = 0, near_ = 0;
+    int held_ = 0, found_ = 0, areas_ = 0, near_ = 0, kept_ = 0;
 };
 
 }  // namespace nier::live

@@ -292,6 +292,49 @@ int main() {
     look(0, 100, 0.3), gone = true;  // only the first is left; the player is at the second's place
     for (int k = 0; k < 20; k++) look(4, -59, 0.3);
     check(circles == 3, "one that is done goes at once, the other stays");
+
+    // Icons that are not held: the game draws them in its window only, faint near the border.
+    OwnMap others;
+    struct Thing { double x, y; bool there; };
+    std::vector<Thing> things = {{30, 40, true}, {45, 40, true}, {-60, 10, true}, {200, 0, true}, {20, -30, true}};
+    size_t drawn_now = 0;
+    const auto go = [&](double px, double py, double turn) {
+        const double c = std::cos(turn), s = std::sin(turn);
+        std::vector<MapQuad> q = {quad(80, float(c), float(s), float(1440 - c * px - s * py), float(760 + s * px - c * py), 512, 512, 1024)};
+        drawn_now = 0;
+        for (const Thing& a : things) {
+            const double x = c * (a.x - px) + s * (a.y - py), y = c * (a.y - py) - s * (a.x - px), far = std::max(std::fabs(x), std::fabs(y));
+            if (!a.there || far > 100) continue;
+            MapQuad icon;
+            icon.icon = true, icon.picture = 90, icon.alpha = float(std::min(1.0, (110 - far) / 40));
+            const float m[6] = {1, 0, 800, 0, 1, 450};
+            std::copy(m, m + 6, icon.m);
+            icon.left = float(640 + x - 6), icon.right = float(640 + x + 6), icon.top = float(310 + y - 8), icon.bottom = float(310 + y + 8);
+            q.push_back(icon), drawn_now++;
+        }
+        others.take(q, nullptr, t += 16 * ms);
+        std::vector<Thing> found;
+        for (const MapQuad& m : others.now())
+            if (m.icon) found.push_back({c * m.m[2] - s * m.m[5] + px, s * m.m[2] + c * m.m[5] + py, m.alpha > 0.99f && !m.show});
+        return found;
+    };
+    const auto all_right = [&](const std::vector<Thing>& found, size_t count) {
+        bool ok = found.size() == count;
+        for (const Thing& f : found)
+            ok &= f.there && std::any_of(things.begin(), things.end(), [&](const Thing& a) { return a.there && std::hypot(a.x - f.x, a.y - f.y) < 0.1; });
+        return ok;
+    };
+    check(all_right(go(0, 0, 0), 4), "the icons in the window");
+    for (int k = 0; k < 300; k++) go(-k, 0, 0.01 * k);
+    check(drawn_now == 0 && all_right(go(-300, 0, 1), 4), "kept in their places, and clear, out of the window");
+    things[1].there = false;  // one of them is picked up, unseen
+    for (int k = 300; k >= -200; k--) go(-k, 0, 0.01 * k);
+    check(all_right(go(200, 0, 0), 4), "that one is gone when the player has been there, and a new one is kept");
+    for (int k = 0; k < 40; k++) things[3].x += 1, go(200, 0, 0);  // walks, while seen
+    for (int k = 0; k < 50; k++) go(200 - 5 * k, 0, 0);
+    check(go(-50, 0, 0).size() == 4, "one that moves stays for a while");
+    for (int k = 0; k < 400; k++) go(-50, 0, 0);
+    check(all_right(go(-50, 0, 0), 3), "and not for ever");
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }
