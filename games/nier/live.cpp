@@ -27,6 +27,7 @@
 #include <nx/runtime.h>
 
 #include "import/nier_shaders.h"
+#include "item_use.h"
 #include "kernel.h"
 #include "live_map.h"
 #include "live_scan.h"
@@ -384,6 +385,32 @@ void report_item_records(Report& r) {
     r.line("-- item records: not found");
 }
 
+void report_code(Report& r, uint64_t a, uint64_t b) {
+    std::vector<uint32_t> w((b - a) / 4);
+    read_memory(a, w.data(), w.size() * 4);
+    r.line("code main+%llx", (unsigned long long)(a - main_module()->base));
+    for (size_t k = 0; k < w.size(); k += 8) {
+        std::string s;
+        for (size_t j = k; j < std::min(k + 8, w.size()); j++) {
+            char t[12];
+            std::snprintf(t, sizeof t, "%08x ", w[j]);
+            s += t;
+        }
+        r.line("%s", s.c_str());
+    }
+}
+
+// The game's functions around using an item that no recording holds yet: the start of the one item_use.cpp calls, the
+// menu's test of whether an item can be used now, and what those give back.
+void report_use_code(Report& r) {
+    static const uint64_t parts[][2] = {{0x64bf2c, 0x64c204}, {0x64d5c8, 0x64df2c}, {0x64e328, 0x64e400}, {0x64e890, 0x64eb00},
+                                        {0x654500, 0x654700}, {0x7208d4, 0x720c00}, {0x2b88a8, 0x2b8f7c}, {0x2afb60, 0x2afc60}};
+    const Range text = module_ranges().text;
+    r.line("-- item use: %s", nier::use::ready() ? "ready" : "not ready");
+    for (const auto& p : parts)
+        if (const uint64_t base = main_module()->base; text.has(base + p[0]) && text.has(base + p[1])) report_code(r, base + p[0], base + p[1]);
+}
+
 // Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
 // a quest shows as a few of those.
 void record_progress(const std::vector<TextTable>& texts) {
@@ -393,6 +420,7 @@ void record_progress(const std::vector<TextTable>& texts) {
     report_save_data(r);
     report_quests(r, texts);
     report_item_records(r);
+    report_use_code(r);
 }
 
 void watch_progress() {
@@ -473,18 +501,7 @@ void learn_use() {
         if (!m.text.has(c) || blocks >= 24) continue;
         const uint64_t a = std::max({past, m.text.from, uint64_t((c & ~3ull) - 0x300)}), b = std::min<uint64_t>(m.text.to, (c & ~3ull) + 0x100);
         if (a >= b) continue;
-        std::vector<uint32_t> w((b - a) / 4);
-        read_memory(a, w.data(), w.size() * 4);
-        r.line("code main+%llx", (unsigned long long)(a - main_module()->base));
-        for (size_t k = 0; k < w.size(); k += 8) {
-            std::string s;
-            for (size_t j = k; j < std::min(k + 8, w.size()); j++) {
-                char t[12];
-                std::snprintf(t, sizeof t, "%08x ", w[j]);
-                s += t;
-            }
-            r.line("%s", s.c_str());
-        }
+        report_code(r, a, b);
         past = b, blocks++;
     }
     if (used == kNone) status("No item was used. You can try again");
@@ -770,9 +787,27 @@ void run() {
     }
 }
 
+// Whether the item has a "Use" in the game's menu: medicines, those that raise or protect, bait and the like.
+bool usable(uint32_t id) { return item_kind(id) <= kSupport; }
+
+// What became of an item used from the panel, for a few seconds, else what the thread is doing. With g_lock.
+std::string use_status() {
+    uint32_t id = 0;
+    const auto answer = nier::use::answer(id);
+    if (answer == nier::use::kNone) return g_status;
+    const auto n = g_names.find(id);
+    const std::string name = n == g_names.end() || n->second.empty() ? "Item " + std::to_string(id) : n->second;
+    switch (answer) {
+    case nier::use::kUsed: return "Used: " + name;
+    case nier::use::kRefused: return "It cannot be used right now";
+    case nier::use::kPaused: return "Close the game's menu first";
+    default: return "";
+    }
+}
+
 std::string text_state() {
     std::lock_guard lk(g_lock);
-    std::string s = "status\t" + g_status + "\n";
+    std::string s = "status\t" + use_status() + "\n";
     if (!g_found) return s;
     s += "money\t" + std::to_string(g_money) + "\n";
     std::vector<Slot> sorted;
@@ -784,7 +819,7 @@ std::string text_state() {
     for (const Slot& i : sorted) {
         auto n = g_names.find(i.id);
         s += "item\t" + std::to_string(i.id) + "\t" + std::to_string(i.count) + "\t" + (n == g_names.end() ? "" : n->second) + "\t" +
-             std::to_string(int(item_kind(i.id))) + "\n";
+             std::to_string(int(item_kind(i.id))) + "\t" + (nier::use::ready() && usable(i.id) ? "1" : "0") + "\n";
     }
     return s;
 }
@@ -793,7 +828,7 @@ std::string text_state() {
 
 }  // namespace nx
 
-// Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind).
+// Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind usable).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {
     static std::once_flag once;
     std::call_once(once, [] { std::thread(nx::run).detach(); });
@@ -805,6 +840,13 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_command(JNIEnv*
     std::lock_guard lk(nx::g_lock);
     if (nx::g_commands.empty()) nx::g_commands.push_back(command);
     nx::g_wake.notify_one();
+}
+
+// Has the game use one of the player's items.
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_use(JNIEnv*, jclass, jint id) {
+    std::lock_guard lk(nx::g_lock);
+    for (const auto& i : nx::g_items)
+        if (nx::slot_used(i) && i.id == uint32_t(id) && i.count > 0 && nx::usable(i.id)) return nier::use::request(i.id);
 }
 
 // The minimap, enlarged for the panel: 0 when it is what the panel has (`last`, an earlier answer), else its number.

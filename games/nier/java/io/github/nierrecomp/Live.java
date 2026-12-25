@@ -5,7 +5,7 @@ import java.util.List;
 
 /** What the runtime finds in the running game for the second screen (games/nier/live.cpp, in libnier.so). */
 final class Live {
-    static final int FIND_ITEMS = 1, RECORD_SCREEN = 2, LEARN_USE = 5;
+    static final int FIND_ITEMS = 1, RECORD_SCREEN = 2;
 
     private static boolean loaded;
 
@@ -25,6 +25,8 @@ final class Live {
 
     private static native void command(int command);
 
+    private static native void use(int id);
+
     private static native int minimap(int last, int[] pixels, int[] size);
 
     private static native int map(float[] quads, long[] ids);
@@ -36,6 +38,9 @@ final class Live {
     static String read() { return loaded ? state() : ""; }
 
     static void send(int command) { if (loaded) command(command); }
+
+    /** Has the game use one of the player's items; what became of it is in the next states. */
+    static void useItem(int id) { if (loaded) use(id); }
 
     /** A line for nx.log, which the exported logs hold. */
     static void log(String line) { if (loaded) note(line); }
@@ -181,7 +186,7 @@ final class Live {
     /** The runtime's answer: lines of fields between tabs. */
     static final class State {
         String status = "", money;
-        final List<String[]> items = new ArrayList<>();  // name, count, kind (SecondScreen.KINDS), sorted by kind
+        final List<String[]> items = new ArrayList<>();  // name, count, kind (SecondScreen.KINDS), id, "1" if usable; by kind
 
         void parse(String text) {
             status = "";
@@ -191,7 +196,8 @@ final class Live {
                 String[] f = row.split("\t", -1);
                 if (f[0].equals("status") && f.length > 1) status = f[1];
                 else if (f[0].equals("money") && f.length > 1) money = f[1];
-                else if (f[0].equals("item") && f.length > 4) items.add(new String[] {name(f[1], f[3]), f[2], f[4]});
+                else if (f[0].equals("item") && f.length > 5)
+                    items.add(new String[] {name(f[1], f[3]), f[2], f[4], f[1], f[5]});
             }
         }
 

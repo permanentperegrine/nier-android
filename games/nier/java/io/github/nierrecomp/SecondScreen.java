@@ -58,8 +58,8 @@ final class SecondScreen extends Presentation {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {null, "Record this screen", "Learn item use"};
-        static final int[] COMMANDS = {0, Live.RECORD_SCREEN, Live.LEARN_USE};
+        static final String[] BUTTONS = {null, "Record this screen", null};
+        static final int[] COMMANDS = {0, Live.RECORD_SCREEN, 0};
         // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
         static final String[] KINDS = {"RESTORE", "ENHANCE", "SUPPORT", "MATERIAL", "KEY ITEMS", "FISH", "OTHER"};
 
@@ -138,6 +138,7 @@ final class SecondScreen extends Presentation {
 
         void pick(int k) {
             tab = k;
+            chosen = null;
             scroll = 0;
             invalidate();
         }
@@ -171,7 +172,8 @@ final class SecondScreen extends Presentation {
         private static final float ROW = 8;
 
         private int kind = -1;  // the one shown, -1: all, each under its name
-        private final java.util.ArrayList<String[]> rows = new java.util.ArrayList<>();  // {name, count} or {a kind's name}
+        private final java.util.ArrayList<String[]> rows = new java.util.ArrayList<>();  // Live.State.items, or {a kind's name}
+        private String chosen;  // the number of the item that a second tap uses
 
         private void fillRows() {
             rows.clear();
@@ -254,10 +256,22 @@ final class SecondScreen extends Presentation {
                 for (int k = 0; k <= kinds(); k++)
                     if (x >= kindLeft(k) && x < kindLeft(k + 1)) {
                         kind = k - 1;
+                        chosen = null;
                         scroll = 0;
                         fillRows();
                         invalidate();
                     }
+            } else if (tab == 2 && y >= itemsTop() && y < listBottom()) {
+                int k = (int) ((y - itemsTop() + scroll) / (ROW * u()));
+                String[] row = k >= 0 && k < rows.size() ? rows.get(k) : null;
+                String id = row != null && row.length > 4 && row[4].equals("1") ? row[3] : null;
+                if (id != null && id.equals(chosen)) {
+                    Live.useItem(Integer.parseInt(id));
+                    chosen = null;
+                } else {
+                    chosen = id;
+                }
+                invalidate();
             } else if (tab == 0 && place.contains(x, y)) {
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - tapped < 350) {
@@ -439,12 +453,16 @@ final class SecondScreen extends Presentation {
                         line.setStrokeWidth(0.3f * u);
                         c.drawLine(4 * u, y + 6.5f * u, w - 4 * u, y + 6.5f * u, line);
                     } else {
-                        fill.setColor(BAR);
+                        boolean on = row[3].equals(chosen);
+                        String right = on ? "TAP AGAIN TO USE   " + row[1] : row[1];
+                        fill.setColor(on ? INK : BAR);
                         c.drawRect(4 * u, y, w - 4 * u, y + 6.8f * u, fill);
-                        fill.setColor(INK);
+                        fill.setColor(on ? PAPER : INK);
+                        text.setColor(on ? PAPER : INK);
                         c.drawRect(5.5f * u, y + 2.2f * u, 8 * u, y + 4.7f * u, fill);
                         c.drawText(row[0], 10 * u, y + 4.8f * u, text);
-                        c.drawText(row[1], w - 6 * u - text.measureText(row[1]), y + 4.8f * u, text);
+                        c.drawText(right, w - 6 * u - text.measureText(right), y + 4.8f * u, text);
+                        text.setColor(INK);
                     }
                 }
                 y += ROW * u;

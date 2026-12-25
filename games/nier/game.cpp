@@ -11,6 +11,7 @@
 #include <nx/game.h>
 #include <nx/runtime.h>
 
+#include "item_use.h"
 #include "platform.h"
 
 namespace nx {
@@ -208,6 +209,7 @@ void game::after_init() {
     if (md_addr) g_mesh_draw = hook_function(md_addr, mesh_draw_hook);
     if (!g_mesh_draw) log("nier: mesh draw hook not installed (offset %#llx)",
                           (unsigned long long)(md_addr ? md_addr - m->base : 0));
+    nier::use::install();
 }
 
 }  // namespace nx
