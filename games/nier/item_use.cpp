@@ -25,6 +25,7 @@ uint32_t g_id = 0;
 Answer g_answer = kNone;
 uint64_t g_since = 0;
 std::atomic<bool> g_waiting{false};
+std::atomic<uint64_t> g_present{0};  // the frame since which there is a player in every one that was played, 0: there is none
 std::atomic<uint64_t> g_played{0};  // the last frame that was played, 0: none yet
 
 void answered(Answer a) {
@@ -52,7 +53,19 @@ uint64_t run(CPU& c, uint64_t fn, uint64_t a = 0, uint64_t b = 0) {
 void tick_hook(CPU& c) {
     const uint64_t manager = c.x[0];
     call(c, g_tick);
+    if (g_frame.load(std::memory_order_relaxed) >= g_played.load(std::memory_order_relaxed) + kPausedFrames)
+        g_present.store(0, std::memory_order_relaxed);  // after a menu or a load: counted anew
     g_played.store(std::max<uint64_t>(g_frame.load(std::memory_order_relaxed), 1), std::memory_order_relaxed);
+    if (g_player) {
+        const uint64_t result = c.x[0], frame = std::max<uint64_t>(g_frame.load(std::memory_order_relaxed), 1);
+        const bool there = run(c, g_player) != 0;
+        c.x[0] = result;
+        if (there != (g_present.load(std::memory_order_relaxed) != 0)) {
+            g_present.store(there ? frame : 0, std::memory_order_relaxed);
+            static int logged = 0;
+            if (logged++ < 60) log("live: %s from frame %llu", there ? "someone to play" : "nobody to play", (unsigned long long)frame);
+        }
+    }
     if (!g_waiting.load(std::memory_order_relaxed)) return;
     uint32_t id;
     {
@@ -112,6 +125,11 @@ bool paused() {
         log("live: %s at frame %llu, flags %08x %08x", now ? "paused" : stopped ? "stopped, not paused" : "playing",
             (unsigned long long)g_frame.load(), a, b);
     return now;
+}
+
+bool player_present() {
+    const uint64_t since = g_present.load(std::memory_order_relaxed), played = g_played.load(std::memory_order_relaxed);
+    return since && played >= since + 60 && g_frame.load(std::memory_order_relaxed) < played + kPausedFrames;
 }
 
 // The play has stopped with these two flags set: so in each of the loads recorded on a device, from the menu's "load" to the

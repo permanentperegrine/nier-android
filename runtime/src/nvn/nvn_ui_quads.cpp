@@ -26,6 +26,7 @@ constexpr uint32_t kSide = 1024;    // of the image the pictures are drawn into,
 constexpr float kWide = 1600, kHigh = 900;  // the 2D layer's units
 constexpr size_t kLooks = 6;        // pictures of one part of a texture in different colours; more: the last one again
 constexpr size_t kMostPictures = 400;
+constexpr uint32_t kMaskEvery = 20;  // a mask's picture is made again after so many of its draws
 constexpr size_t kMostSpots = 300;  // pictures made for UiQuadWatch::spot in all
 
 std::mutex g_lock;  // g_forget
@@ -44,6 +45,11 @@ struct Pending {
 };
 UiFrame g_quads;
 std::set<uint64_t> g_spots;  // the pictures made for UiQuadWatch::spot
+struct Mask {
+    uint64_t picture = 0;  // the last one made
+    uint32_t draws = 0, made = 0;
+};
+std::map<uint64_t, Mask> g_masks;  // those of its masks, by the quad's place
 float g_element_fade = -1;  // of the frame's first quad: that of the whole element
 std::map<uint64_t, Part> g_parts;  // by texture contents and place in it
 size_t g_pictures = 0;
@@ -253,6 +259,22 @@ Pending* free_pending() {
     return nullptr;
 }
 
+// The mask's texels under a box on the screen, all of those it touches. False: nothing recorded.
+bool copy_mask(VkCommandBuffer cb, GpuImage& img, const float box[4], Readback& out) {
+    if (img.format != VK_FORMAT_R8G8B8A8_UNORM && img.format != VK_FORMAT_R8G8B8A8_SRGB) return false;
+    const float sx = float(img.width) / kWide, sy = float(img.height) / kHigh;
+    const int x0 = std::clamp(int(std::floor(box[0] * sx)), 0, int(img.width)), x1 = std::clamp(int(std::ceil(box[2] * sx)), 0, int(img.width));
+    const int y0 = std::clamp(int(std::floor(box[1] * sy)), 0, int(img.height)), y1 = std::clamp(int(std::ceil(box[3] * sy)), 0, int(img.height));
+    if (x1 <= x0 || y1 <= y0) return false;
+    const uint64_t size = uint64_t(x1 - x0) * uint64_t(y1 - y0) * 4;
+    if (out.size < size && !readback_make(out, size)) return false;
+    pass_end_only(cb, 6);
+    transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    readback_copy(cb, img, x0, y0, x1 - x0, y1 - y0, out);
+    pass_mark_written(0);  // the next draw binds and sets everything again
+    return true;
+}
+
 // UiQuadWatch::spot.
 void spot_drawn(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c, const std::vector<const ShaderInfo*>& shaders,
                 const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayout& layout) {
@@ -286,6 +308,32 @@ void spot_drawn(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c, c
         float colour[4], most[4];
         if (!corners(3, 4, indexed, c, quad, colour, most) || most[3] < 0.02f) continue;
         const float gain = 1 / std::min(1.0f, most[3]);  // made as if the vertices were not faint
+        GpuImage* cut = mask ? get<Texture>(mask)->image.get() : nullptr;
+        if (cut) {
+            uint64_t place = 78;
+            for (float v : box) place = mix(place, v, 1);
+            if (g_masks.size() >= kMostSpots && !g_masks.count(place)) continue;
+            Mask& m = g_masks[place];
+            q.masked = true;
+            if (m.draws++ % kMaskEvery == 0)
+                if (Pending* free = free_pending(); free && copy_mask(cb, *cut, box, free->copy)) {
+                    m.picture = mix(place, uint64_t(m.draws));
+                    free->id = m.picture, free->spot = true;
+                    if (m.made++ == 0)
+                        log("nvn: ui quads: spot at %.0f %.0f %.0f %.0f is cut out by a %ux%u mask, texture %ux%u, fs %s, alpha %.2f %.2f%s",
+                            double(box[0]), double(box[1]), double(box[2]), double(box[3]), cut->width, cut->height, x.width,
+                            x.height, fs->hash.c_str(), double(block[19]), double(most[3]), flat ? "" : ", deep");
+                }
+            if (!m.picture) continue;
+            q.picture = m.picture;
+            // The place of what copy_mask copied.
+            const float same[6] = {1, 0, 0, 0, 1, 0}, sx = float(cut->width) / kWide, sy = float(cut->height) / kHigh;
+            std::copy(same, same + 6, q.m);
+            q.left = std::max(0.0f, std::floor(box[0] * sx)) / sx, q.right = std::min(float(cut->width), std::ceil(box[2] * sx)) / sx;
+            q.top = std::max(0.0f, std::floor(box[1] * sy)) / sy, q.bottom = std::min(float(cut->height), std::ceil(box[3] * sy)) / sy;
+            g_quads.spot.push_back(q);
+            continue;
+        }
         if (!key) key = mix(texture_key(texture, x), 77);
         q.part = key;
         for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) q.part = mix(q.part, v, 8192);

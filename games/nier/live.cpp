@@ -723,6 +723,7 @@ void take_quads(const nvn::UiFrame& frame) {
 std::mutex g_logo_lock;
 LogoPicture g_logo;                     // once it was found
 std::atomic<uint64_t> g_logo_until{0};  // it is looked for until then
+std::atomic<uint64_t> g_logo_loading{0};  // since when the game has been loading, 0: it is not
 
 // Both on the thread that replays the game's drawing.
 std::map<uint64_t, std::shared_ptr<const LogoPicture>> g_logo_parts;
@@ -733,8 +734,23 @@ void take_logo_part(nvn::UiPicture&& p) {
 
 void look_for_logo(const nvn::UiFrame& frame) {
     static std::vector<float> last;  // what the last look was at
-    if (frame.spot.empty() || plat::monotonic_ns() > g_logo_until) return;
-    std::vector<LogoPiece> pieces;
+    static LogoPicture cut;          // from the masks, which have the screen's few texels: taken when there is no better one soon
+    static uint64_t cut_at = 0;
+    const uint64_t time = plat::monotonic_ns();
+    if (time > g_logo_until) return;
+    const auto found = [](LogoPicture&& logo, const char* what) {
+        log("live: logo: found at frame %llu, %dx%d from %s", (unsigned long long)g_frame.load(), logo.width, logo.height, what);
+        g_logo_parts.clear();
+        g_logo_until = 0;
+        std::lock_guard lk(g_logo_lock);
+        g_logo = std::move(logo);
+    };
+    if (cut_at && time - cut_at > 1500 * kMs) {
+        cut_at = 0;
+        return found(std::move(cut), "the masks");
+    }
+    if (frame.spot.empty()) return;
+    std::vector<LogoPiece> pieces, masks;
     std::vector<float> now;
     for (const nvn::UiQuad& q : frame.spot) {
         const auto it = g_logo_parts.find(q.picture);
@@ -745,27 +761,31 @@ void look_for_logo(const nvn::UiFrame& frame) {
         p.left = q.left, p.top = q.top, p.right = q.right, p.bottom = q.bottom;
         now.insert(now.end(), q.m, q.m + 6);
         now.insert(now.end(), {q.left, q.top, q.right, q.bottom, float(q.picture & 0xffffff)});
-        pieces.push_back(std::move(p));
+        (q.masked ? masks : pieces).push_back(std::move(p));
     }
-    if (pieces.empty() || now == last) return;
+    if (now.empty() || now == last) return;
     last = std::move(now);
-    LogoPicture logo = find_logo(pieces);
-    if (logo.ink.empty()) return;
-    log("live: logo: found at frame %llu, %dx%d from %zu pictures", (unsigned long long)g_frame.load(), logo.width, logo.height, pieces.size());
-    g_logo_parts.clear();
-    g_logo_until = 0;
-    std::lock_guard lk(g_logo_lock);
-    g_logo = std::move(logo);
+    if (g_logo_parts.size() > 64)  // the masks' are made again and again
+        std::erase_if(g_logo_parts, [&](const auto& p) {
+            return std::none_of(frame.spot.begin(), frame.spot.end(), [&](const nvn::UiQuad& q) { return q.picture == p.first; });
+        });
+    if (LogoPicture logo = find_logo(pieces); !logo.ink.empty()) return found(std::move(logo), "the game's pictures");
+    if (cut_at) return;
+    if (LogoPicture logo = find_logo(masks); !logo.ink.empty()) cut = std::move(logo), cut_at = time;
 }
 
-// Before a save is loaded and while the game loads: until the game draws its map, which it does within a few frames of play.
+// Before a save is loaded and while the game loads. After that until the game draws its map, or, where it has none, until
+// there is someone to play; in the main menu there may be too, so that counts only after a load.
 bool idle() {
     static std::atomic<uint64_t> loaded{1};  // the last time the game was loading; 0: played since
     static std::atomic<int> logged{0};
+    static std::atomic<bool> ever{false};  // the game has loaded something
     const uint64_t now = plat::monotonic_ns();
     const bool loading = nier::use::loading(), was = loaded != 0;
-    if (loading) loaded = now;
-    else if (was && g_own_live > loaded) loaded = 0;
+    if (loading) loaded = now, ever = true;
+    else if (was && (g_own_live > loaded || (ever && nier::use::player_present()))) loaded = 0;
+    if (loading && !g_logo_loading) g_logo_loading = now;
+    if (!loading) g_logo_loading = 0;
     const bool is = loaded != 0;
     if (is != was && logged++ < 40) log("live: %s at frame %llu", is ? "loading" : "in play", (unsigned long long)g_frame.load());
     return is;
@@ -945,6 +965,11 @@ void run() {
             g_wake.wait_for(lk, std::chrono::milliseconds(200), [] { return !g_commands.empty(); });
             if (!g_commands.empty()) command = g_commands.front(), g_commands.pop_front();
         }
+        // The logo was not known: what the loading screen is drawn from, once.
+        static bool loading_recorded = false;
+        if (const uint64_t since = g_logo_loading; since && !loading_recorded && plat::monotonic_ns() < g_logo_until &&
+                                                   plat::monotonic_ns() - since > 2500 * kMs)
+            loading_recorded = true, record_draws("loading screen without the logo");
         if (command == kRecordScreen) record_screen();
         if (command == kRecordDraws) record_draws("request", "3 20");
         if (command == kRecordMarkers) record_markers();
