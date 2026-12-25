@@ -659,6 +659,7 @@ std::map<uint64_t, MapPicture> g_own_pictures;
 uint64_t g_own_frames = 0;
 std::atomic<uint64_t> g_own_until{0};  // the quads are wanted until then
 std::atomic<bool> g_own_seen{false};
+std::atomic<bool> g_area_near{false};  // the player is near an objective's area
 constexpr uint64_t kPictureAge = 120'000 * kMs;
 
 // On the thread that replays the game's drawing, with every frame.
@@ -683,6 +684,7 @@ void take_quads(const nvn::UiFrame& frame) {
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
     if (g_own.live()) g_own_seen = true;
+    g_area_near = g_own.live() && g_own.icons().areas() > g_own.icons().held();
     static uint64_t frames = 0, live = 0, reported = now;  // a line every 20 s, for the exported logs
     frames++, live += g_own.live();
     if (now - reported > 20'000 * kMs) {
@@ -691,12 +693,12 @@ void take_quads(const nvn::UiFrame& frame) {
         const auto shown = g_own.now();
         for (const MapQuad& q : shown) maps += OwnMap::is_map(q);
         for (const MapQuad& q : shown)
-            if (q.far) log("live: own map: an icon beyond the game's window, at %.0f %.0f", double(q.m[2]), double(q.m[5]));
+            if (q.show) log("live: own map: %s at %.0f %.0f", q.show == MapQuad::kArea ? "an area" : "an icon beyond the game's window", double(q.m[2]), double(q.m[5]));
         log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
-            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d%s",
+            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d%s",
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
             shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
-            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), c.failed ? ", FAILED" : "");
+            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), c.failed ? ", FAILED" : "");
         frames = live = 0, reported = now;
     }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
@@ -752,7 +754,7 @@ void run() {
     while (g_frame.load() < 300 || heap_ranges().empty() || !main_module()) plat::sleep_ns(500'000'000ll);
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
     int turn = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
-    bool named = false, map_recorded = false, progress_recorded = false;
+    bool named = false, map_recorded = false, area_recorded = false, progress_recorded = false;
     std::vector<TextTable> texts_seen;
     for (;;) {
         int command = 0;
@@ -771,6 +773,8 @@ void run() {
             status(g_tables.empty() ? "No items found. Load a save first" : "");
         }
         if (g_map_seen && !g_own_seen && !map_recorded) map_recorded = true, record_draws("minimap");
+        // How the game draws an objective's area in its minimap, which map_icons.h has to do without.
+        if (g_area_near && !area_recorded) area_recorded = true, record_draws("area");
         if (turn++ % 3) continue;
         poll_items();
         poll_quests();
@@ -900,7 +904,7 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
 }
 
 // The panel's own map (own_map.h). `quads`: 12 floats each, the six of the matrix, left, top, width, height, alpha,
-// and 1 for an icon to show at the edge when its place is out of view, in the order to draw them, around 0, 0 in the minimap's units; `ids`: their pictures. How many there are, 0 while there
+// and MapQuad::Show, in the order to draw them, around 0, 0 in the minimap's units; `ids`: their pictures. How many there are, 0 while there
 // is no map, or -1 when no frame was drawn since the last call.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env, jclass, jfloatArray quads, jlongArray ids) {
     static uint64_t last = 0;
@@ -918,7 +922,7 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env
     for (size_t k = 0; k < n; k++) {
         const nier::live::MapQuad& q = now[k];
         f.insert(f.end(), q.m, q.m + 6);
-        f.insert(f.end(), {q.left, q.top, q.right - q.left, q.bottom - q.top, q.alpha, q.far ? 1.0f : 0.0f});
+        f.insert(f.end(), {q.left, q.top, q.right - q.left, q.bottom - q.top, q.alpha, float(q.show)});
         i.push_back(jlong(q.picture));
     }
     env->SetFloatArrayRegion(quads, 0, jsize(f.size()), f.data());
