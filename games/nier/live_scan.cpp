@@ -630,6 +630,101 @@ std::vector<uint64_t> find_code_refs(Range text, const std::vector<uint64_t>& ad
     return out;
 }
 
+// ---- places ----
+
+void WorldFit::add(double eye_x, double eye_z, double look_x, double look_z, double plane_x, double plane_y) {
+    if (std::hypot(plane_x - last_x_, plane_y - last_y_) < 1) return;
+    last_x_ = plane_x, last_y_ = plane_y, count++;
+    low_[0] = std::min(low_[0], plane_x), high_[0] = std::max(high_[0], plane_x);
+    low_[1] = std::min(low_[1], plane_y), high_[1] = std::max(high_[1], plane_y);
+    const double rows[2][5] = {{eye_x, look_x, 1, 0, plane_x}, {eye_z, look_z, 0, 1, plane_y}};
+    for (const auto& r : rows)
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) a_[i][j] += r[i] * r[j];
+            b_[i] += r[i] * r[4];
+        }
+}
+
+bool WorldFit::solve() {
+    if (count < 20 || std::max(high_[0] - low_[0], high_[1] - low_[1]) < 60) return false;
+    double m[4][5];
+    for (int i = 0; i < 4; i++) std::copy(a_[i], a_[i] + 4, m[i]), m[i][4] = b_[i];
+    for (int k = 0; k < 4; k++) {
+        int best = k;
+        for (int i = k + 1; i < 4; i++)
+            if (std::fabs(m[i][k]) > std::fabs(m[best][k])) best = i;
+        if (std::fabs(m[best][k]) < 1e-9) return false;
+        std::swap(m[k], m[best]);
+        for (int i = 0; i < 4; i++)
+            for (int j = 4; i != k && j >= k; j--) m[i][j] -= m[k][j] * m[i][k] / m[k][k];
+    }
+    scale = m[0][4] / m[0][0], left = m[2][4] / m[2][2], top = m[3][4] / m[3][3];
+    if (std::fabs(scale) < 0.01) return false;
+    distance = m[1][4] / m[1][1] / scale;
+    return true;
+}
+
+std::vector<PlaceHit> find_places(const std::vector<Range>& ranges, const std::vector<Place2>& places, float reach, size_t each) {
+    // Most of the memory is left out by the metre that x is in.
+    constexpr int kHalf = 8192;
+    std::vector<bool> column(2 * kHalf);
+    for (const Place2& p : places)
+        for (int x = int(std::floor(p.x - reach)); x <= int(std::floor(p.x + reach)); x++)
+            if (x >= -kHalf && x < kHalf) column[size_t(x + kHalf)] = true;
+    std::vector<PlaceHit> out;
+    std::vector<size_t> seen(places.size());
+    for (const Range& r : ranges)
+        each_block(r, 8, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (size_t k = 0; k + 12 <= n; k += 4) {
+                const float x = at<float>(p + k);
+                if (!(x >= -kHalf && x < kHalf) || !column[size_t(int(std::floor(x)) + kHalf)]) continue;
+                const float z = at<float>(p + k + 8), y = at<float>(p + k + 4);
+                if (!(std::fabs(z) < kHalf && std::fabs(y) < 2000)) continue;
+                for (size_t i = 0; i < places.size(); i++) {
+                    if (std::fabs(x - places[i].x) > reach || std::fabs(z - places[i].z) > reach || seen[i] >= each) continue;
+                    seen[i]++, out.push_back({base + k, i, x, y, z});
+                }
+            }
+            return true;
+        });
+    return out;
+}
+
+Place2 agree(std::vector<PlaceHit>& hits, const std::vector<Place2>& places, float slack) {
+    std::map<std::pair<int, int>, std::map<size_t, int>> bins;
+    const auto off = [&](const PlaceHit& h) { return Place2{h.x - places[h.place].x, h.z - places[h.place].z}; };
+    for (const PlaceHit& h : hits) {
+        const Place2 d = off(h);
+        const int i = int(std::floor(d.x / slack)), j = int(std::floor(d.z / slack));
+        for (int di = -1; di <= 1; di++)
+            for (int dj = -1; dj <= 1; dj++) bins[{i + di, j + dj}][h.place]++;
+    }
+    std::pair<int, int> best;
+    std::pair<size_t, int> most;
+    for (const auto& [bin, by_place] : bins) {
+        int all = 0;
+        for (const auto& [place, count] : by_place) all += std::min(count, 20);
+        if (std::pair(by_place.size(), all) > most) most = {by_place.size(), all}, best = bin;
+    }
+    const Place2 middle{(best.first + 0.5) * slack, (best.second + 0.5) * slack};
+    std::erase_if(hits, [&](const PlaceHit& h) {
+        const Place2 d = off(h);
+        return std::fabs(d.x - middle.x) > 1.5 * slack || std::fabs(d.z - middle.z) > 1.5 * slack;
+    });
+    return middle;
+}
+
+std::vector<std::pair<uint64_t, uint64_t>> find_pointers(const std::vector<Range>& ranges, Range to, size_t limit) {
+    std::vector<std::pair<uint64_t, uint64_t>> out;
+    for (const Range& r : ranges)
+        each_block(r, 0, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (size_t k = 0; k + 8 <= n; k += 8)
+                if (const uint64_t v = at<uint64_t>(p + k); to.has(v)) out.push_back({base + k, v});
+            return out.size() < limit;
+        });
+    return out;
+}
+
 // ---- the player ----
 
 namespace {

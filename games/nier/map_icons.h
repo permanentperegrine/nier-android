@@ -8,7 +8,7 @@
 // is kept, and shown with its icon.
 //
 // All other icons are only drawn inside the window, faint near its border. They are kept where they were, until the place
-// is well inside the window again without them; those that have moved, for some seconds.
+// has been well inside the window for a while without them.
 #pragma once
 
 #include <cstdint>
@@ -27,11 +27,23 @@ public:
     void place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks);
     void clear();
 
+    // The icons and areas with a known place, and the player, on the plane of the map's pictures: for the recordings.
+    struct Known {
+        double x, y;
+        uint64_t part;
+        bool area, held, drawn;
+    };
+    std::vector<Known> known() const;
+    double player_x() const { return player_.x; }
+    double player_y() const { return player_.y; }
+
     int held() const { return held_; }    // in the last frame
     int found() const { return found_; }  // those of them with a known place
     int areas() const { return areas_; }  // known
     int kept() const { return kept_; }    // other icons that the game does not draw now
     int near() const { return near_; }    // those of them that the game draws now
+    int gone() const { return gone_; }      // icons forgotten because the game no longer drew them at their place, so far
+    int clears() const { return clears_; }  // how often all were forgotten: another map
 
 private:
     struct Place { double x = 0, y = 0; };
@@ -57,8 +69,10 @@ private:
     // coordinates is on it.
     std::map<uint64_t, Place> pieces_;
     std::vector<Icon> icons_;
+    Place player_;
     int frames_ = 0;  // in this area
     int held_ = 0, found_ = 0, areas_ = 0, near_ = 0, kept_ = 0;
+    int gone_ = 0, clears_ = 0;
 };
 
 }  // namespace nier::live

@@ -44,7 +44,7 @@ namespace {
 
 using namespace nier::live;
 
-enum Command { kFindItems = 1, kRecordScreen = 2, kRecordDraws = 3, kLearnUse = 5 };
+enum Command { kFindItems = 1, kRecordScreen = 2, kRecordDraws = 3, kRecordMarkers = 4, kLearnUse = 5 };
 
 std::mutex g_lock;  // everything below
 std::condition_variable g_wake;
@@ -661,6 +661,8 @@ uint64_t g_own_frames = 0;
 std::atomic<uint64_t> g_own_until{0};  // the quads are wanted until then
 std::atomic<bool> g_own_seen{false};
 std::atomic<uint64_t> g_own_live{0};   // when the game last drew its map
+WorldFit g_fit;                         // of g_own's map in the world
+int g_fit_of = 0;                       // MapIcons::clears() then
 constexpr uint64_t kPictureAge = 120'000 * kMs;
 
 // On the thread that replays the game's drawing, with every frame.
@@ -685,6 +687,12 @@ void take_quads(const nvn::UiFrame& frame) {
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
     if (g_own.live()) g_own_seen = true, g_own_live = now;
+    if (g_own.live() && frame.has_view) {
+        if (g_fit_of != g_own.icons().clears()) g_fit.clear(), g_fit_of = g_own.icons().clears();
+        const float* v = frame.view;
+        const auto eye = [&](int k) { return -(double(v[k]) * v[3] + double(v[4 + k]) * v[7] + double(v[8 + k]) * v[11]); };
+        g_fit.add(eye(0), eye(2), -v[8], -v[10], g_own.icons().player_x(), g_own.icons().player_y());
+    }
     static uint64_t frames = 0, live = 0, reported = now;  // a line every 20 s, for the exported logs
     frames++, live += g_own.live();
     if (now - reported > 20'000 * kMs) {
@@ -695,10 +703,10 @@ void take_quads(const nvn::UiFrame& frame) {
         for (const MapQuad& q : shown)
             if (q.show) log("live: own map: %s at %.0f %.0f", q.show == MapQuad::kArea ? "an area" : "an icon beyond the game's window", double(q.m[2]), double(q.m[5]));
         log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
-            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d, %d near, kept %d%s",
+            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d, %d near, kept %d, gone %d, maps left %d%s",
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
             shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
-            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), g_own.icons().kept(), c.failed ? ", FAILED" : "");
+            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), g_own.icons().kept(), g_own.icons().gone(), g_own.icons().clears(), c.failed ? ", FAILED" : "");
         frames = live = 0, reported = now;
     }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
@@ -801,6 +809,124 @@ void watch_quads() {
     nvn::set_ui_quad_watch(std::move(w));
 }
 
+// Where the game keeps all markers of its map: the places of the icons that are known, looked for in the whole memory,
+// what is around them there, and the code and the tables that name the icons' pictures. Asked for with the map of the
+// pause menu open, whose drawing is recorded as well: it shows them all.
+void record_markers() {
+    std::vector<MapIcons::Known> known;
+    WorldFit fit;
+    double player_x, player_y;
+    {
+        std::lock_guard lk(g_own_lock);
+        known = g_own.icons().known(), fit = g_fit;
+        player_x = g_own.icons().player_x(), player_y = g_own.icons().player_y();
+    }
+    Report r;
+    if (!r.ok()) return status("Could not write to the Download folder");
+    status("Recording (1 of 4)");
+    log("live: recording the map's markers");
+    report_header(r, "markers");
+    report_draws(r, "2 30");
+
+    status("Recording (2 of 4)");
+    const Module m = module_ranges();
+    const bool solved = fit.solve();
+    r.line("-- world: %s, %d points, scale %.5f, camera %.2f in front, plane at %.2f %.2f, player on it %.2f %.2f", solved ? "known" : "not known",
+           fit.count, fit.scale, fit.distance, fit.left, fit.top, player_x, player_y);
+    std::vector<Place2> places;
+    for (const MapIcons::Known& k : known) {
+        const Place2 p = solved ? Place2{(k.x - fit.left) / fit.scale, (k.y - fit.top) / fit.scale} : Place2{};
+        r.line("known %zu: %.2f %.2f on the plane, %.2f %.2f in the world, part %llx%s%s%s", places.size(), k.x, k.y, p.x, p.z,
+               (unsigned long long)k.part, k.area ? ", area" : "", k.held ? ", held" : "", k.drawn ? ", drawn" : "");
+        places.push_back(p);
+    }
+    int found = 0;
+    if (solved && !places.empty()) {
+        auto hits = find_places(everything(), places, 4, 20000);
+        const size_t all = hits.size();
+        const Place2 by = agree(hits, places, 0.5f);
+        found = int(hits.size());
+        r.line("-- places: %zu, of them %zu off by %.2f %.2f", all, hits.size(), by.x, by.z);
+        std::vector<int> written(places.size());
+        for (const PlaceHit& h : hits) {
+            if (written[h.place]++ >= 100) continue;
+            r.line("place %zu at %s: %.3f %.3f %.3f", h.place, where(h.address).c_str(), double(h.x), double(h.y), double(h.z));
+            report_words(r, (h.address & ~uint64_t(15)) - 64, 40);
+        }
+        // Several of them near each other: a list. And what points at it.
+        struct Group { uint64_t from, to; size_t places; };
+        std::vector<Group> groups;
+        for (size_t a = 0; a < hits.size();) {  // in the order of the addresses, but for the module's, which come first
+            size_t b = a + 1;
+            while (b < hits.size() && hits[b].address >= hits[b - 1].address && hits[b].address - hits[b - 1].address < 8192) b++;
+            std::vector<size_t> of;
+            for (size_t k = a; k < b; k++) of.push_back(hits[k].place);
+            std::sort(of.begin(), of.end());
+            groups.push_back({hits[a].address, hits[b - 1].address, size_t(std::unique(of.begin(), of.end()) - of.begin())});
+            a = b;
+        }
+        std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return a.places > b.places; });
+        for (size_t k = 0; k < groups.size() && k < 16 && groups[k].places > 1; k++) {
+            const Group& g = groups[k];
+            const uint64_t from = (g.from & ~uint64_t(15)) - 1024;
+            r.line("-- list: %zu places from %s to %s", g.places, where(g.from).c_str(), where(g.to).c_str());
+            report_words(r, from, int(std::min<uint64_t>(g.to + 1024 - from, 12288) / 4));
+            for (const auto& [at, to] : find_pointers({m.data}, {from - 8192, g.to + 1}, 24)) r.line("pointer %s -> %s", where(at).c_str(), where(to).c_str());
+        }
+    }
+
+    status("Recording (3 of 4)");
+    static const std::vector<std::string> names = {"core_map_icon_", "core_map_point", "core_map_pojnt", "CORE_MAP_ICONLIST_", "CORE_SUB_QUEST_MARKER",
+                                                   "CORE_MAP_MAIN_0001", "CORE_MAP_PL_0001", "MinimapId", "SubMinimapId", "radarMap", "dispMap"};
+    std::vector<uint64_t> strings;
+    for (const PhraseHit& h : find_phrases({m.ro, m.data}, names, 64)) {
+        char text[40] = {};
+        read_memory(h.address, text, sizeof text - 1);
+        r.line("name %s %s", where(h.address).c_str(), m.ro.has(h.address) || m.data.has(h.address) ? text : "");
+        strings.push_back(h.address);
+    }
+    std::vector<uint64_t> code = find_code_refs(m.text, strings, {});
+    std::vector<uint64_t> tables;
+    if (!strings.empty()) {
+        const auto [low, high] = std::minmax_element(strings.begin(), strings.end());
+        for (const auto& [at, to] : find_pointers({m.ro, m.data}, {*low, *high + 1}, 200000))
+            if (std::find(strings.begin(), strings.end(), to) != strings.end()) tables.push_back(at);
+    }
+    uint64_t past = 0;
+    for (uint64_t t : tables) {
+        if (t < past) continue;
+        r.line("table at main+%llx", (unsigned long long)(t - main_module()->base));
+        report_words(r, t - 256, 192);
+        past = t + 512;
+    }
+    const size_t direct = code.size();
+    each_block(m.text, 64, [&](uint64_t base, const uint8_t* p, size_t n) {
+        std::vector<uint32_t> w(n / 4);
+        std::memcpy(w.data(), p, w.size() * 4);
+        for (const CodeRef& c : code_refs(base, w.data(), w.size()))
+            for (uint64_t t : tables)
+                if (c.to + 256 >= t && c.to <= t) {
+                    code.push_back(c.at);
+                    break;
+                }
+        return code.size() < 400;
+    });
+    r.line("-- code: %zu places name them, %zu use the tables", direct, code.size() - direct);
+
+    status("Recording (4 of 4)");
+    std::sort(code.begin(), code.end());
+    past = 0;
+    int words = 0;
+    for (uint64_t c : code) {
+        const uint64_t a = std::max({past, m.text.from, c - 0x400}), b = std::min<uint64_t>(m.text.to, c + 0x800);
+        if (a >= b || words > 160000) continue;
+        report_code(r, a, b);
+        past = b, words += int((b - a) / 4);
+    }
+    log("live: the map's markers: world %s, %zu known, %d places in memory, %zu in the code", solved ? "known" : "not known", places.size(), found, code.size());
+    status(solved && places.size() > 1 ? "Recorded" : "Recorded, but walk past some icons first and try again");
+}
+
 void run() {
     plat::set_thread_name("nier-live");
     setpriority(PRIO_PROCESS, gettid(), 10);  // the game's threads go first
@@ -821,6 +947,7 @@ void run() {
         }
         if (command == kRecordScreen) record_screen();
         if (command == kRecordDraws) record_draws("request", "3 20");
+        if (command == kRecordMarkers) record_markers();
         if (command == kLearnUse) learn_use();
         if (command == kFindItems) {
             status("Looking for your items");

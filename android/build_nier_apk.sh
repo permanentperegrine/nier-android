@@ -4,6 +4,7 @@
 # cmake, ninja, zip, private/third_party/opus-1.5.2 (without it there is no Opus sound) and libspirvharness.so
 # (games/nier/tools/build_harness_android.sh). KEYSTORE: the signing key, default ~/.android/debug.keystore; updates
 # only install over an APK signed with the same key.
+# VERSION_SUFFIX: after the version's name, which the exported logs hold ("-test33").
 # Usage: android/build_nier_apk.sh [--release]     -> private/nier/apk_nce/nier.apk
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,7 +34,8 @@ for so in "$build/libnier.so" "$build/libnierimport.so" "$harness" "$hooks"/lib{
 done
 "$bt/aapt2" compile --dir "$root/android/res" -o "$out/res.zip"
 "$bt/aapt2" compile --dir "$root/games/nier/icon/res" -o "$out/icon.zip"
-sed 's|<application|<application android:icon="@mipmap/ic_launcher"|' "$root/games/nier/AndroidManifest.xml" > "$out/AndroidManifest.xml"
+sed 's|<application|<application android:icon="@mipmap/ic_launcher"|' "$root/games/nier/AndroidManifest.xml" |
+    sed "s|\(android:versionName=\"[^\"]*\)|\1${VERSION_SUFFIX:-}|" > "$out/AndroidManifest.xml"
 "$bt/aapt2" link -o "$out/base.apk" -I "$jar" --manifest "$out/AndroidManifest.xml" "$out/res.zip" "$out/icon.zip"
 find "$root/games/nier/java" -name '*.java' > "$out/sources.txt"
 javac -encoding UTF-8 -source 1.8 -target 1.8 -Xlint:-options -bootclasspath "$jar" -d "$out/classes" @"$out/sources.txt"

@@ -3,6 +3,7 @@
 #include <sys/mman.h>
 
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 
 #include "live_scan.h"
@@ -198,6 +199,34 @@ int main() {
         code[200] = 0x52800000u | 0x8600u << 5 | 9, code[201] = 0x72a00000u | 3u << 5 | 9;
         const auto refs = find_code_refs({text, text + (2 << 20)}, {name}, {0x38400, 0x38520});
         check(refs == std::vector<uint64_t>{text + 400, text + 4 * (k + 2)}, "code that refers to a name or a number");
+    }
+
+    // Places on the map: what they are in the world, and a list of them in memory among others.
+    {
+        WorldFit fit;
+        for (int k = 0; k < 200; k++) {
+            const double turn = 0.05 * k, px = 200 + k, pz = -300 + 0.5 * k;
+            fit.add(px - 5 * std::sin(turn), pz - 5 * std::cos(turn), std::sin(turn), std::cos(turn), 1.8 * px + 2400, 1.8 * pz + 1868);
+        }
+        check(fit.solve() && std::fabs(fit.scale - 1.8) < 1e-6 && std::fabs(fit.distance - 5) < 1e-5 && std::fabs(fit.left - 2400) < 1e-3 &&
+                  std::fabs(fit.top - 1868) < 1e-3, "the map's plane in the world");
+        const Range list{base + (58 << 20), base + (60 << 20)};
+        std::memset(m + (58 << 20), 0, 2 << 20);
+        const std::vector<Place2> places = {{100, 200}, {-340, 50}, {77, -900}};
+        for (int k = 0; k < 3; k++) {
+            const float v[3] = {float(places[size_t(k)].x) + 1.25f, 7, float(places[size_t(k)].z) - 0.75f};
+            std::memcpy(m + (59 << 20) - 100 + k * 100, v, 12);  // across the edge of a block
+        }
+        const float other[3] = {98, 3, 201};
+        std::memcpy(m + (58 << 20) + 64, other, 12);
+        auto hits = find_places({list}, places, 3, 100);
+        check(hits.size() == 4, "all places near the known ones");
+        const Place2 by = agree(hits, places, 0.5f);
+        check(hits.size() == 3 && std::fabs(by.x - 1.25) < 0.6 && std::fabs(by.z + 0.75) < 0.6, "those that are off by the same");
+        const uint64_t pointer = list.from + 128;
+        std::memcpy(m + (58 << 20) + 256, &pointer, 8);
+        const auto to = find_pointers({list}, {pointer, pointer + 8}, 10);
+        check(to.size() == 1 && to[0].first == list.from + 256 && to[0].second == pointer, "what points at one");
     }
 
     // A walk among positions that stay, that never stop and that move somewhere else entirely.
