@@ -151,6 +151,21 @@ int main() {
     check(lists.size() == 2 && lists[0].stride == 24 && lists[0].count == 11 && !lists[0].hex && lists[1].stride == 8 &&
               lists[1].hex && lists[1].address == base + (60 << 20) + 8192, "lists of quests, decimal and hexadecimal");
 
+    // Code that makes an address and a number, across the edge of a block and among code that makes others.
+    {
+        uint32_t* code = reinterpret_cast<uint32_t*>(m + (56 << 20));
+        std::memset(code, 0, 2 << 20);
+        const uint64_t text = base + (56 << 20), name = text + 0x5123;
+        const size_t k = (1 << 20) / 4 - 1;
+        const uint64_t pages = (name >> 12) - ((text + 4 * k) >> 12);
+        code[k] = 0x90000000u | uint32_t(pages & 3) << 29 | uint32_t(pages >> 2 & 0x7ffff) << 5 | 1;
+        code[k + 2] = 0x91000000u | uint32_t(name & 0xfff) << 10 | 1 << 5 | 1;
+        code[100] = 0x52800000u | 0x8440u << 5 | 9, code[102] = 0x72a00000u | 3u << 5 | 9;
+        code[200] = 0x52800000u | 0x8600u << 5 | 9, code[201] = 0x72a00000u | 3u << 5 | 9;
+        const auto refs = find_code_refs({text, text + (2 << 20)}, {name}, {0x38400, 0x38520});
+        check(refs == std::vector<uint64_t>{text + 400, text + 4 * (k + 2)}, "code that refers to a name or a number");
+    }
+
     // A walk among positions that stay, that never stop and that move somewhere else entirely.
     float* f = reinterpret_cast<float*>(m + (44 << 20));
     auto put = [&](int k, float x, float y, float z) { f[4 * k] = x, f[4 * k + 1] = y, f[4 * k + 2] = z, f[4 * k + 3] = 1; };
