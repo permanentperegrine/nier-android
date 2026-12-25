@@ -116,8 +116,20 @@ int main() {
     // The tables of a real recording (Asian release, 1.0.3): the player's is the global one with money of its own.
     std::vector<TableState> states = {{11360, 1, 0, true}, {14360, 1, 0, true}, {11360, 1, 0, false}, {11360, 1, 0, false}};
     check(players_table(states) == 1, "the player's table among the saves'");
-    states[0].changes = 1;
-    check(players_table(states) == 0 && players_table({}) == -1, "the one that changes, or none");
+    states[0].money = 14360, states[0].changes = 1;
+    check(players_table(states) == 1, "still after saving");
+    states[0].global = false, states[1].global = false;
+    check(players_table(states) == 0 && players_table({}) == -1, "without globals the one that changes, or none");
+    WordWatch watch;
+    std::vector<uint32_t> words(1000);
+    check(watch.look(words).empty(), "a first look");
+    size_t noisy = 0;
+    for (int k = 0; k < 20; k++) words[7]++, noisy += watch.look(words).size();
+    words[7]++, words[90] = 5;
+    auto ch = watch.look(words);
+    check(noisy == 6 && ch.size() == 1 && ch[0].index == 90 && ch[0].before == 0 && ch[0].after == 5, "rare changes only");
+    for (uint32_t& word : words) word += 3;
+    check(watch.look(words).empty() && watch.look(words).empty(), "a load is not a change");
 
     // Names and numbers from the texts' keys.
     const std::vector<TextTable> keys = {{1, {{"CORE_ITEM_NAME_700_US", "Letter for Jean-Paul"}, {"CORE_ITEM_NAME_700", "Letter"},

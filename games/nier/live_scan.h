@@ -46,9 +46,10 @@ struct ItemTable {
 std::vector<ItemTable> find_item_tables(const std::vector<Range>& ranges);
 std::vector<Slot> read_slots(uint64_t address, int count = kItemSlots);
 
-// Which of the tables is the player's: the game also keeps copies, those of the saves. The one that changes most; before
-// any did, the one in the game's globals (`global`) whose money is not another's too (a loaded save has copies on the
-// heap, the player's money moves on), then the fullest. -1: no tables.
+// Which of the tables (by address) is the player's: the game also keeps copies, those of the saves. With two in the
+// game's globals (`global`) the first is the save last loaded or written and the last one the player's: seen on a device,
+// where the last one's money was in the first after saving. Else the one that changes most, then the global one, then the
+// one whose money is not another's too, then the fullest. -1: no tables.
 struct TableState {
     uint32_t money = 0;
     int used = 0, changes = 0;
@@ -58,6 +59,23 @@ int players_table(const std::vector<TableState>& tables);
 
 // Script names of the items ("item_rec_S") by id, from the game's own table, empty when it is not recognised.
 std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges, std::string& how);
+
+// Follows a block of words that the game changes now and then (what a save holds): which changed since the last look,
+// without those that change all the time (time played, positions).
+class WordWatch {
+public:
+    struct Change {
+        uint32_t index, before, after;
+    };
+    // The first look, or one after a load (much changed at once), gives none.
+    std::vector<Change> look(const std::vector<uint32_t>& now);
+
+private:
+    static constexpr uint8_t kNoisy = 6;  // changes, after which a word is left out
+    static constexpr size_t kLoad = 400;
+    std::vector<uint32_t> last_;
+    std::vector<uint8_t> times_;
+};
 
 // ---- classes ----
 
