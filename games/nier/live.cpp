@@ -107,35 +107,45 @@ struct Candidate {
     ItemTable table;
     std::vector<Slot> last;
     int changes = 0, misses = 0;
+    uint32_t money = 0;
 };
 std::vector<Candidate> g_tables;  // the thread's own
+uint64_t g_players = 0;           // the address of the player's table; the thread's own
+
+uint32_t money_of(uint64_t table) {
+    uint32_t v = 0;
+    read_memory(table - 4, &v, 4);
+    return v;
+}
 
 void find_items(bool heap) {
     const uint64_t t0 = plat::monotonic_ns();
     const std::vector<Range> ranges = heap ? everything() : std::vector<Range>{module_ranges().data};
     std::vector<Candidate> found;
     for (const ItemTable& t : find_item_tables(ranges)) {
-        Candidate c{t, read_slots(t.address)};
+        Candidate c{t, read_slots(t.address), 0, 0, money_of(t.address)};
         for (const Candidate& old : g_tables)
             if (old.table.address == t.address) c.changes = old.changes;
         found.push_back(std::move(c));
     }
+    if (!heap)  // those on the heap stay
+        for (Candidate& old : g_tables)
+            if (!module_ranges().data.has(old.table.address)) found.push_back(std::move(old));
+    const bool news = heap || found.size() != g_tables.size();
     g_tables = std::move(found);
+    if (!news) return;
     if (!g_tables.empty() || heap)
         log("live: %zu item tables in %.0f ms (%s)", g_tables.size(), double(plat::monotonic_ns() - t0) / 1e6,
             heap ? "everything" : "main");
     for (const Candidate& c : g_tables)
-        log("live: item table at %s: %d items, %d slots", where(c.table.address).c_str(), c.table.used, c.table.run);
+        log("live: item table at %s: %d items, %d slots, money %u", where(c.table.address).c_str(), c.table.used, c.table.run, c.money);
 }
 
-// The saves the game has loaded hold tables of the same shape: the one that changes is the player's, then the one in
-// the game's own globals, then the fullest.
+// The saves the game has loaded hold tables of the same shape: players_table().
 void poll_items() {
     const Range globals = module_ranges().data;
-    Candidate* best = nullptr;
-    auto rank = [&](const Candidate& c) {
-        return c.changes * 100000 + (globals.has(c.table.address) ? 50000 : 0) + c.table.used;
-    };
+    std::vector<TableState> states;
+    std::vector<const Candidate*> valid_ones;
     for (Candidate& c : g_tables) {
         std::vector<Slot> now = read_slots(c.table.address);
         bool valid = !now.empty();
@@ -146,16 +156,25 @@ void poll_items() {
             continue;
         }
         c.misses = 0;
-        if (now != c.last) c.changes++, c.last = std::move(now);
-        if (!best || rank(c) > rank(*best)) best = &c;
+        const uint32_t money = money_of(c.table.address);
+        if (now != c.last || money != c.money) c.changes++, c.last = std::move(now), c.money = money;
+        states.push_back({c.money, c.table.used, c.changes, globals.has(c.table.address)});
+        valid_ones.push_back(&c);
+    }
+    const int k = players_table(states);
+    if (k >= 0) {
+        const Candidate& best = *valid_ones[size_t(k)];
+        if (best.table.address != g_players)
+            log("live: the player's items are at %s, money %u", where(best.table.address).c_str(), best.money);
+        g_players = best.table.address;
+        std::lock_guard lk(g_lock);
+        g_found = true, g_items = best.last, g_money = best.money;
+    } else {
+        g_players = 0;
+        std::lock_guard lk(g_lock);
+        g_found = false, g_items.clear();
     }
     std::erase_if(g_tables, [](const Candidate& c) { return c.misses > 5; });
-    uint32_t money = 0;
-    if (best) read_memory(best->table.address - 4, &money, 4);
-    std::lock_guard lk(g_lock);
-    g_found = best != nullptr;
-    if (best) g_items = best->last, g_money = money;
-    else g_items.clear();
 }
 
 // ---- recordings ----
@@ -276,14 +295,60 @@ void record_draws(const char* what, const char* frames = "1") {
     status("Recorded. You can go on playing");
 }
 
+// The player's data around their items has the layout of a save (the items at 0x30570 of it, and the next copy in the
+// game's globals starts 0x39ed0 after), so the quests' states should be in it: all of it, and what differs in the copies.
+void report_save_data(Report& r) {
+    constexpr uint64_t kItems = 0x30570, kSize = 0x39ed0;
+    if (!g_players) return r.line("-- player's data: not found");
+    std::vector<uint32_t> own(kSize / 4), other(kSize / 4);
+    read_memory(g_players - kItems, own.data(), kSize);
+    r.line("-- player's data at %s", where(g_players - kItems).c_str());
+    bool gap = false;
+    for (size_t k = 0; k < own.size(); k += 8) {
+        const size_t n = std::min<size_t>(8, own.size() - k);
+        const bool as_before = k >= 8 && std::equal(&own[k], &own[k] + n, &own[k - 8]);
+        if (as_before) {
+            if (!gap) r.line("*");
+            gap = true;
+            continue;
+        }
+        gap = false;
+        std::string s;
+        for (size_t j = k; j < k + n; j++) {
+            char b[12];
+            std::snprintf(b, sizeof b, " %x", own[j]);
+            s += b;
+        }
+        r.line("%05zx%s", k * 4, s.c_str());
+    }
+    for (const Candidate& c : g_tables) {
+        if (c.table.address == g_players) continue;
+        read_memory(c.table.address - kItems, other.data(), kSize);
+        r.line("-- the copy at %s", where(c.table.address - kItems).c_str());
+        int lines = 0;
+        for (size_t k = 0; k < own.size() && lines < 4000; k++)
+            if (own[k] != other[k]) r.line("%05zx %x %x", k * 4, own[k], other[k]), lines++;
+    }
+}
+
+void report_quests(Report& r, const std::vector<TextTable>& tables) {
+    const std::vector<uint32_t> ids = quest_numbers(tables);
+    const auto lists = ids.empty() ? std::vector<IdList>() : find_id_lists(everything(), ids, 40);
+    r.line("-- quests: %zu numbers, %zu lists", ids.size(), lists.size());
+    for (const IdList& l : lists) {
+        r.line("list %s: %u of %u bytes, %s", where(l.address).c_str(), l.count, l.stride, l.hex ? "hex" : "decimal");
+        report_words(r, l.address, int(std::min<uint32_t>(l.count * l.stride / 4, 2048)));
+    }
+}
+
 void record_screen() {
     Report r;
     if (!r.ok()) return status("Could not write to the Download folder");
-    status("Recording this screen (1 of 5)");
+    status("Recording this screen (1 of 6)");
     report_header(r, "screen");
     report_draws(r, "3 20");
 
-    status("Recording this screen (2 of 5)");
+    status("Recording this screen (2 of 6)");
     const Module m = module_ranges();
     const Classes& classes = game_classes();
     const auto live = count_instances(classes, everything());
@@ -303,7 +368,7 @@ void record_screen() {
             }
     }
 
-    status("Recording this screen (3 of 5)");
+    status("Recording this screen (3 of 6)");
     static const std::vector<std::string> words = {"map", "quest", "pause", "menu", "item_", "player", "ui_", "phase"};
     for (const auto& [ranges, title] : {std::pair{std::vector<Range>{m.ro}, "main"}, std::pair{everything(), "memory"}}) {
         const auto strings = find_strings(ranges, words, 20000);
@@ -314,7 +379,7 @@ void record_screen() {
 
     // The texts: whole tables when they have the shape of one, and where some known titles are. The numbers of quests and
     // items are in their keys, or next to what points at them.
-    status("Recording this screen (4 of 5)");
+    status("Recording this screen (4 of 6)");
     const auto tables = find_text_tables(everything(), 60000);
     r.line("-- text tables: %zu", tables.size());
     for (const TextTable& t : tables) {
@@ -346,7 +411,11 @@ void record_screen() {
         report_words(r, (h.address & ~uint64_t(3)) - 128, 80);
     }
 
-    status("Recording this screen (5 of 5)");
+    status("Recording this screen (5 of 6)");
+    report_save_data(r);
+    report_quests(r, tables);
+
+    status("Recording this screen (6 of 6)");
     report_files(r);
     status("Recorded. You can go on playing");
 }
@@ -656,16 +725,18 @@ void run() {
         items = now;
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.
-        if (g_tables.empty() && turn % 15 == 1) find_items(false);
-        if (turn >= next_scan && std::none_of(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return c.changes > 0; })) {
+        const bool sure = std::any_of(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return c.changes > 0; });
+        if (!sure && turn % (g_tables.empty() ? 15 : 75) == 1) find_items(false);
+        if (!sure && turn >= next_scan) {
             find_items(true);
             if (g_names.empty()) named = false;  // the names may have been loaded since
             next_scan = turn + scan_gap, scan_gap = std::min(scan_gap * 2, 3000);
         }
         if (!g_tables.empty() && !named) {
             named = true;
-            std::string how;
-            auto names = find_item_names(everything(), how);
+            std::string how = "the game's texts";
+            auto names = item_titles(find_text_tables(everything(), 60000));
+            if (names.size() < 50) names = find_item_names(everything(), how);
             log("live: %zu item names: %s", names.size(), how.c_str());
             std::lock_guard lk(g_lock);
             g_names = std::move(names);

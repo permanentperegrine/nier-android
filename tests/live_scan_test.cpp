@@ -113,6 +113,30 @@ int main() {
     auto ph = find_phrases(all, {"Lost Girl", "Small Recovery"}, 3);
     check(ph.size() == 4 && ph[0].wide && !ph[3].wide && ph[3].address == base + (58 << 20) - 4, "known titles");
 
+    // The tables of a real recording (Asian release, 1.0.3): the player's is the global one with money of its own.
+    std::vector<TableState> states = {{11360, 1, 0, true}, {14360, 1, 0, true}, {11360, 1, 0, false}, {11360, 1, 0, false}};
+    check(players_table(states) == 1, "the player's table among the saves'");
+    states[0].changes = 1;
+    check(players_table(states) == 0 && players_table({}) == -1, "the one that changes, or none");
+
+    // Names and numbers from the texts' keys.
+    const std::vector<TextTable> keys = {{1, {{"CORE_ITEM_NAME_700_US", "Letter for Jean-Paul"}, {"CORE_ITEM_NAME_700", "Letter"},
+        {"CORE_ITEM_NAME_001", "Medium Recovery"}, {"CORE_ITEM_NAME_x", "?"}, {"PAUSE_QUEST_NAME_q020", "a"},
+        {"PAUSE_QUEST_NAME_q020_US", "b"}, {"PAUSE_QUEST_NAME_q110", "c"}, {"PAUSE_QUEST_HELP_q111", "d"}}}};
+    auto titles = item_titles(keys);
+    check(titles.size() == 2 && titles[1] == "Medium Recovery" && titles[700] == "Letter for Jean-Paul", "items' names by number");
+    check(quest_numbers(keys) == std::vector<uint32_t>{20, 110}, "quests' numbers");
+    const std::vector<uint32_t> ids = {20, 31, 32, 40, 70, 71, 72, 85, 90, 91, 92};
+    std::memset(m + (60 << 20), 0, 1 << 20);
+    for (size_t k = 0; k < ids.size(); k++) {
+        std::memcpy(m + (60 << 20) + 256 + k * 24, &ids[k], 4);
+        const uint32_t h = (ids[k] / 10) << 4 | ids[k] % 10;
+        std::memcpy(m + (60 << 20) + 8192 + k * 8, &h, 4);
+    }
+    auto lists = find_id_lists({{base + (60 << 20), base + (61 << 20)}}, ids, 10);
+    check(lists.size() == 2 && lists[0].stride == 24 && lists[0].count == 11 && !lists[0].hex && lists[1].stride == 8 &&
+              lists[1].hex && lists[1].address == base + (60 << 20) + 8192, "lists of quests, decimal and hexadecimal");
+
     // A walk among positions that stay, that never stop and that move somewhere else entirely.
     float* f = reinterpret_cast<float*>(m + (44 << 20));
     auto put = [&](int k, float x, float y, float z) { f[4 * k] = x, f[4 * k + 1] = y, f[4 * k + 2] = z, f[4 * k + 3] = 1; };

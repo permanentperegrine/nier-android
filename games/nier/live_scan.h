@@ -49,6 +49,16 @@ struct ItemTable {
 std::vector<ItemTable> find_item_tables(const std::vector<Range>& ranges);
 std::vector<Slot> read_slots(uint64_t address, int count = kItemSlots);
 
+// Which of the tables is the player's: the game also keeps copies, those of the saves. The one that changes most; before
+// any did, the one in the game's globals (`global`) whose money is not another's too (a loaded save has copies on the
+// heap, the player's money moves on), then the fullest. -1: no tables.
+struct TableState {
+    uint32_t money = 0;
+    int used = 0, changes = 0;
+    bool global = false;
+};
+int players_table(const std::vector<TableState>& tables);
+
 // Script names of the items ("item_rec_S") by id, from the game's own table, empty when it is not recognised.
 std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges, std::string& how);
 
@@ -86,6 +96,20 @@ struct TextTable {
     std::vector<std::pair<std::string, std::string>> rows;  // key, text (UTF-8)
 };
 std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t row_limit);
+
+// The items' names in the game's language, from the rows CORE_ITEM_NAME_<id>; the American wording (.._US) when both exist.
+std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables);
+// The numbers in the keys PAUSE_QUEST_NAME_q<number>.
+std::vector<uint32_t> quest_numbers(const std::vector<TextTable>& tables);
+
+// Records a fixed distance apart (up to 256 bytes) that start with different numbers of `ids`, 8 or more in a row, as
+// decimal numbers or read as hexadecimal ones (q031: 31 or 0x31).
+struct IdList {
+    uint64_t address = 0;
+    uint32_t stride = 0, count = 0;
+    bool hex = false;
+};
+std::vector<IdList> find_id_lists(const std::vector<Range>& ranges, const std::vector<uint32_t>& ids, size_t limit);
 
 // Where known texts are (ASCII), at most `each` places for a text and an encoding: around them is how the game keeps
 // its texts, whatever the format.
