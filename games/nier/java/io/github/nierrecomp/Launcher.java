@@ -45,7 +45,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The home screen in front of the game (a NativeActivity, libnier.so): checks for the player's data in Internal
+ * The home screen in front of the game (GameActivity, a NativeActivity: libnier.so): checks for the player's data in Internal
  * storage/NieR Automata (asking for all-files access), shows the options and writes them to that folder's config.txt,
  * whose NX_* lines the runtime turns into its switches (the other keys it reads as settings):
  *   game text   the language of the game's texts (language=auto, default: the device's; or en-US, es, fr, de, it, ja,
@@ -60,6 +60,7 @@ import java.util.Map;
  *   bloom       experimental: on (NX_DISABLE_BLOOM=0, default) or off (1: runtime nvn_draw.cpp skips every draw into a
  *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
+ *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
@@ -345,6 +346,8 @@ public class Launcher extends Activity {
                 new String[] {"On (normal)", "Off"}, 0));
         options.add(new Option("NX_SHOW_FPS", "Contador de FPS", "FPS counter", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
+        options.add(new Option("NX_SECOND_SCREEN", "Segunda pantalla", "Second screen", new String[] {"1", "0"},
+                new String[] {"Activada", "Desactivada"}, new String[] {"On", "Off"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
                 new String[] {"Activados", "Desactivados"}, new String[] {"On", "Off"}, 0));
         options.add(new Option("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls",
@@ -576,7 +579,7 @@ public class Launcher extends Activity {
                 }
                 SaveFiles.convertExistingSaves();
                 save();
-                startActivity(new Intent(Launcher.this, android.app.NativeActivity.class));
+                startActivity(new Intent(Launcher.this, GameActivity.class));
             }
         });
 
