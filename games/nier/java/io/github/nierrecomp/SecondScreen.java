@@ -399,7 +399,9 @@ final class SecondScreen extends Presentation {
                     lastY = y;
                     break;
                 case MotionEvent.ACTION_UP:
-                    if (!dragging && !pinched) tap(e.getX(), y);
+                    // A finger held on the map: records what the game draws, for finding what is missing here.
+                    if (!dragging && !pinched && tab == 0 && e.getEventTime() - e.getDownTime() > 1500) Live.send(Live.RECORD_DRAWS);
+                    else if (!dragging && !pinched) tap(e.getX(), y);
                     break;
                 default:
             }

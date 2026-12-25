@@ -258,15 +258,18 @@ int main() {
     for (int k = 0; k < 60; k++) look(0, -60 + 0.5 * k, 0.3);  // near the second, the first is held
     flashes = 0, seen_at[0].clear();
     size_t least = 9;
+    int both = 0;
     for (int k = 0; k < 1500; k++) {  // over to the first and back, the camera turning
         const double way = k < 750 ? k : 1500 - k;
         const auto shown = look(5 * std::sin(0.02 * k), -30 + 0.2 * way, 0.3 + 0.8 * std::sin(0.011 * k));
+        both += areas.icons().near() == 1 && areas.icons().held() == 1;
         if (k > 700) least = std::min(least, size_t(std::count_if(shown.begin(), shown.end(), [](const MapQuad& m) { return m.show != 0; })));
     }
     double worst_area = 0;
     for (const auto& s : seen_at) for (double d : s) worst_area = std::max(worst_area, d);
     std::printf("areas: off by %.2f at most, %zu flashes, at least %zu and at most %zu shown\n", worst_area, flashes, least, most);
     check(worst_area < 3 && !flashes && least >= 2, "two areas stay where they are, near and far");
+    check(both > 100, "near one of them while the other's icon is held");
     const auto shown = look(0, 40, 0.3);
     check(shown[1].show == MapQuad::kArea && !OwnMap::is_map(shown[1]) && std::fabs(shown[1].right - 36.5f) < 0.1f, "an area as one");
     gone = true;

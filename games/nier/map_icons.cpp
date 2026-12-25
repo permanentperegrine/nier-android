@@ -58,7 +58,7 @@ bool MapIcons::cross(Icon& icon) const {
 }
 
 void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks) {
-    held_ = found_ = areas_ = 0;
+    held_ = found_ = areas_ = near_ = 0;
     if (maps.empty()) return;
     // The pieces of a map differ in where they are only.
     const MapQuad& any = maps.front();
@@ -177,7 +177,7 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         if (!i.area) continue;
         // Outside again it has an icon, or there is no such objective any more.
         const Place s = from_player(i.at);
-        if (std::max(std::fabs(s.x), std::fabs(s.y)) < kReach + 5) i.missing = 1;
+        if (std::max(std::fabs(s.x), std::fabs(s.y)) < kReach + 5) i.missing = 1, near_++;
     }
     std::erase_if(icons_, [](const Icon& i) { return i.missing > (i.area ? kGone : kForget); });
 
