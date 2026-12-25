@@ -22,6 +22,7 @@ struct UiQuad {
     float m[6] = {};              // x = m0 u + m1 v + m2, y = m3 u + m4 v + m5, in the screen's units
     float left = 0, top = 0, right = 0, bottom = 0;  // its corners before that
     float alpha = 1, fade = 1;    // alpha without the fade, and the fade
+    bool masked = false;          // in UiFrame::spot: the picture is of the mask over the quad's place, and made anew often
     int texture_width = 0, texture_height = 0;
     bool icon = false;  // from a draw of icons_fs
 };
@@ -48,7 +49,9 @@ struct UiQuadWatch {
     float border[4] = {};  // left, top, right, bottom
     std::function<bool()> hidden;
     // Any fragment shader's quads, while wanted, whose box on the screen (left, top, right, bottom) `spot` says yes to: for
-    // finding one picture of which only the place is known. Their pictures are taken whatever their fade is.
+    // finding one picture of which only the place is known. Their pictures are taken whatever their fade is. A quad that is
+    // cut out by a mask the GPU has drawn gives that mask instead (its alpha), as it is on the screen: such an element is
+    // often one plain colour, and all of its shape is in the mask.
     std::function<bool()> spot_wanted;
     std::function<bool(const float box[4])> spot;
     std::function<void(UiPicture&&)> spot_picture;

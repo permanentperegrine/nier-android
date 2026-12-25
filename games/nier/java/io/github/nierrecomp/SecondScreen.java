@@ -65,13 +65,12 @@ final class SecondScreen extends Presentation {
         setContentView(both);
     }
 
-    /** The logo over the panel, also before there is one to show: then only the menu's paper. A tap puts it away. */
+    /** The logo over the panel, also before there is one to show: then only the menu's paper. No touches meanwhile. */
     private void idle(boolean on, android.graphics.Bitmap picture) {
         logo.show(picture);
         if (on == logo.on) return;
         logo.on = on;
         if (on) panel.letGo();
-        logo.setClickable(on);
         logo.animate().alpha(on ? 1 : 0).setDuration(250);
     }
 
@@ -89,6 +88,7 @@ final class SecondScreen extends Presentation {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        if (logo.on) return true;
         if (!panel.paused) return super.dispatchTouchEvent(e);
         // A finger held while the game is paused: a recording for finding all of the map's markers.
         if (e.getActionMasked() == MotionEvent.ACTION_UP && e.getEventTime() - e.getDownTime() > 1500) Live.send(Live.RECORD_MARKERS);
@@ -150,14 +150,6 @@ final class SecondScreen extends Presentation {
         Logo(Context c) {
             super(c);
             paint.setColorFilter(new android.graphics.PorterDuffColorFilter(INK, android.graphics.PorterDuff.Mode.SRC_IN));
-            setClickable(true);
-            setOnClickListener(new OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    setClickable(false);
-                    animate().alpha(0).setDuration(250);  // `on` stays: it is back when the game loads after some play
-                }
-            });
         }
 
         void show(android.graphics.Bitmap b) {

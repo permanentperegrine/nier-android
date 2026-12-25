@@ -56,6 +56,22 @@ int main() {
     check(find_logo({piece(412, 322, 1150, 554, full)}).ink.empty(), "a dialog's box in the same place");
     check(find_logo({piece(412, 322, 1150, 554, [](float x, float y) { return x < 416 || x > 1146 || y < 326 || y > 550 ? ~0u : 0u; })}).ink.empty(),
           "a frame in the same place");
+    // As the masks come: the boxes logged on a device, 0.8 texels per unit, and the plain block that they cut out.
+    const auto mask = [&](float l, float t, float r, float b) {
+        const int w = int(std::ceil(r * 0.8f)) - int(l * 0.8f), h = int(std::ceil(b * 0.8f)) - int(t * 0.8f);
+        LogoPiece p;
+        std::vector<uint32_t> texels;
+        p.left = float(int(l * 0.8f)) / 0.8f, p.top = float(int(t * 0.8f)) / 0.8f;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) texels.push_back(clear(p.left + (float(x) + 0.5f) / 0.8f, p.top + (float(y) + 0.5f) / 0.8f));
+        p.right = p.left + float(w) / 0.8f, p.bottom = p.top + float(h) / 0.8f;
+        p.m[0] = p.m[4] = 1;
+        p.picture = std::make_shared<LogoPicture>(logo_picture(texels.data(), w, h));
+        return p;
+    };
+    const LogoPicture cut = find_logo({mask(403, 315, 621, 565), mask(590, 322, 1182, 558)});
+    check(std::abs(cut.width - whole.width) <= 6 && std::abs(cut.height - whole.height) <= 6, "two masks");
+    check(find_logo({piece(403, 315, 621, 565, full), piece(590, 322, 1182, 558, full)}).ink.empty(), "the blocks without them");
     LogoPiece small = one;
     small.m[0] = small.m[4] = 0.8f;
     check(find_logo({small}).ink.empty(), "another size");

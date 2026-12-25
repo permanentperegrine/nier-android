@@ -28,6 +28,7 @@ void install();              // once, before the game starts
 bool ready();                // whether items can be used from the panel
 void request(uint32_t id);   // from any thread
 bool paused();               // whether a menu or the pause screen has stopped the game. From any thread; cheap
+bool player_present();       // whether the game has had someone to play for a second, in play. From any thread; cheap
 bool loading();              // whether the game shows its loading screen. From any thread; cheap
 Answer answer(uint32_t& id);  // to the last request, for a few seconds
 
