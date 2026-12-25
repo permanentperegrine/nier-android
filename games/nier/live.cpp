@@ -1,7 +1,7 @@
 // The second screen's view of the running game (SecondScreen.java, GameActivity.java): the minimap, cut out of the
 // presented picture (live_map.h), the player's items, and recordings for finding the rest (the quests) in a text file,
-// Download/nier-probe.txt. One thread, started by the panel; it only reads the game's memory (live_scan.h), so nothing
-// here can change the game.
+// Download/nier-probe.txt. One thread, started by the panel; it only reads the game's memory (live_scan.h), but for
+// find_map_switch, which on request looks for what fades the minimap and holds it.
 #if defined(__ANDROID__)
 
 #include <jni.h>
@@ -38,7 +38,7 @@ namespace {
 
 using namespace nier::live;
 
-enum Command { kFindItems = 1, kRecordScreen = 2, kRecordDraws = 3 };
+enum Command { kFindItems = 1, kRecordScreen = 2, kRecordDraws = 3, kFindMap = 4 };
 
 std::mutex g_lock;  // everything below
 std::condition_variable g_wake;
@@ -202,6 +202,11 @@ void report_words(Report& r, uint64_t address, int count) {
     }
 }
 
+const Classes& game_classes() {
+    static const Classes c = find_classes(module_ranges());
+    return c;
+}
+
 void report_header(Report& r, const char* what) {
     const Module m = module_ranges();
     r.line("\n=== %s: frame %llu, main at %llx, text %llx ro %llx data %llx, heap %llu MB", what,
@@ -276,11 +281,11 @@ void record_screen() {
     if (!r.ok()) return status("Could not write to the Download folder");
     status("Recording this screen (1 of 5)");
     report_header(r, "screen");
-    report_draws(r);
+    report_draws(r, "3 20");
 
     status("Recording this screen (2 of 5)");
     const Module m = module_ranges();
-    static const Classes classes = find_classes(m);
+    const Classes& classes = game_classes();
     const auto live = count_instances(classes, everything());
     r.line("-- classes: %zu, with objects: %zu", classes.name.size(), live.size());
     int dumped = 0;
@@ -348,13 +353,17 @@ void record_screen() {
 
 // ---- the minimap ----
 
+constexpr uint64_t kMs = 1'000'000;
+
 struct Minimap {  // the last one seen: it stays when the game's fades (the player stands still) or a menu hides it
     std::vector<uint32_t> texels;
     int side = 0, seq = 0;
 };
 std::mutex g_map_lock;
 Minimap g_map;
-std::atomic<uint64_t> g_map_asked{0};  // when the panel last asked for it
+std::atomic<uint64_t> g_map_until{0};  // pictures are wanted until then
+std::atomic<int> g_map_state{0};       // of the last picture: 0 hidden, 1 its frame only, 2 whole
+std::atomic<uint64_t> g_map_since{0}, g_map_framed{0};  // when that changed; pictures with its frame so far
 std::atomic<bool> g_map_seen{false};
 
 // On the thread that presents, every other frame at most.
@@ -368,7 +377,9 @@ void take_minimap(const uint32_t* texels, int width, int height) {
         log("live: minimap %s at frame %llu, %d%% known colours", now == 2 ? "whole" : now ? "going or unknown" : "hidden",
             (unsigned long long)g_frame.load(), keeper.known_percent());
     }
-    state = now;
+    if (now != state) g_map_since = plat::monotonic_ns();
+    state = now, g_map_state = now;
+    if (keeper.framed()) g_map_framed++;
     if (!changed) return;
     std::lock_guard lk(g_map_lock);
     g_map.texels = keeper.picture(), g_map.side = keeper.side(), g_map.seq++;
@@ -380,10 +391,225 @@ void watch_minimap() {
     grab.x = kGrabX, grab.y = kGrabY, grab.width = kGrabWidth, grab.height = kGrabHeight;
     grab.wanted = [] {
         static uint64_t frame = 0;
-        return ++frame % 2 == 0 && plat::monotonic_ns() - g_map_asked.load() < 1'000'000'000ull;
+        return ++frame % 2 == 0 && plat::monotonic_ns() < g_map_until.load();
     };
     grab.sink = take_minimap;
     nvn::set_window_grab(std::move(grab));
+}
+
+void want_minimap(uint64_t ms) {
+    const uint64_t until = plat::monotonic_ns() + ms * kMs;
+    if (g_map_until < until) g_map_until = until;
+}
+
+// ---- what fades the minimap ----
+
+// The game hides its minimap while the player stands still. What does it is looked for by its effect: words that are on
+// while the map shows and 0 while it is hidden (or the other way round), through a few fades; then holding them at what
+// they were with the map on the screen, half of them at a time, until the one that brings it back is left.
+struct Hold {
+    uint64_t address;
+    uint32_t value, on;
+    uint64_t object = 0, vtable = 0;  // where the word is in the heap: the object has to be there still
+};
+std::mutex g_holds_lock;
+std::vector<Hold> g_holds;
+
+bool still_there(const Hold& h) {
+    uint32_t now = 0;
+    if (!read_memory(h.address, &now, 4)) return false;
+    float f;
+    std::memcpy(&f, &now, 4);
+    if (now != 0 && now != h.on && !(h.on != 1 && f > 0 && f <= 255)) return false;  // something else lives here now
+    uint64_t v = 0;
+    return !h.object || (read_memory(h.object, &v, 8) && v == h.vtable);
+}
+
+void hold_thread() {
+    plat::set_thread_name("nier-hold");
+    for (;;) {
+        plat::sleep_ns(2'000'000ll);
+        std::lock_guard lk(g_holds_lock);
+        const size_t before = g_holds.size();
+        std::erase_if(g_holds, [](const Hold& h) { return !still_there(h) || !write_word(h.address, h.value); });
+        if (g_holds.size() != before) log("live: the minimap's switch is gone, no longer held");
+    }
+}
+
+struct GaveUp {
+    const char* why;
+};
+
+// Waits until the minimap has been in a state for a while.
+void wait_map(int state, uint64_t ms, int seconds, const char* why) {
+    const uint64_t end = plat::monotonic_ns() + uint64_t(seconds) * 1000 * kMs;
+    for (;;) {
+        want_minimap(2000);
+        const uint64_t now = plat::monotonic_ns(), since = g_map_since;
+        if (g_map_state == state && now > since && now - since >= ms * kMs) return;
+        if (now > end) throw GaveUp{why};
+        plat::sleep_ns(30'000'000ll);
+    }
+}
+
+struct Owner {
+    uint64_t object = 0, vtable = 0;
+};
+Owner owner_of(uint64_t address) {
+    constexpr uint64_t kBack = 0x8000;
+    std::vector<uint64_t> before(kBack / 8);
+    const uint64_t from = (address & ~7ull) - kBack;
+    read_memory(from, before.data(), kBack);
+    for (size_t j = before.size(); j-- > 0;)
+        if (game_classes().has(before[j])) return {from + j * 8, before[j]};
+    return {};
+}
+
+void report_switches(Report& r, const std::vector<Switches::Word>& words, const Switches& shown, size_t most) {
+    const std::vector<Switches::Word> first = shown.words();
+    for (size_t k = 0; k < words.size() && k < most; k++) {
+        const Switches::Word& w = words[k];
+        const bool with = std::any_of(first.begin(), first.end(), [&](const auto& f) { return f.address == w.address; });
+        const Owner o = owner_of(w.address);
+        r.line("switch %s: %08x while the map is %s, +%llx in %s %s at %s", where(w.address).c_str(), w.on, with ? "shown" : "hidden",
+               (unsigned long long)(w.address - o.object), where(o.vtable).c_str(),
+               o.vtable ? game_classes().name.at(o.vtable).c_str() : "?", where(o.object).c_str());
+        if (k < 40) report_words(r, (w.address & ~31ull) - 128, 80);
+        if (k >= 10 || !o.object) continue;
+        report_words(r, o.object, 64);
+        each_block(module_ranges().data, 0, [&](uint64_t base, const uint8_t* p, size_t n) {  // a way to it next time
+            for (size_t j = 0; j + 8 <= n; j += 8) {
+                uint64_t v;
+                std::memcpy(&v, p + j, 8);
+                if (v == o.object) r.line("  global %s points at the object", where(base + j).c_str());
+            }
+            return true;
+        });
+    }
+}
+
+void find_map_switch() {
+    Report r;
+    {
+        std::lock_guard lk(g_holds_lock);
+        g_holds.clear();
+    }
+    report_header(r, "map switch");
+    constexpr int kRounds = 4, kMostRounds = 8;
+    constexpr size_t kMostTried = 4000;
+    const auto unchanged_since = [](uint64_t t) { return g_map_since < t; };
+    try {
+        // On with the map: everything that is on now. A change of the map in the middle spoils it.
+        Switches shown, hidden;
+        for (int k = 0;; k++) {
+            status("Walk around, in the open (1 of %d)", kRounds);
+            wait_map(2, 700, 180, "The game's minimap did not show");
+            const uint64_t t = plat::monotonic_ns();
+            want_minimap(30000);
+            shown.gather(everything(), 40'000'000);
+            if (unchanged_since(t)) break;
+            if (k == 8) throw GaveUp{"The minimap came and went too fast"};
+        }
+        r.line("on with the map: %zu", shown.size());
+        for (int k = 0;; k++) {
+            status("Now stand still, also after the top map is gone (1 of %d)", kRounds);
+            wait_map(0, 1200, 180, "The game's minimap did not go");
+            const uint64_t t = plat::monotonic_ns();
+            want_minimap(30000);
+            Switches next = shown;
+            next.keep(false);
+            hidden.gather(everything(), 40'000'000);
+            if (unchanged_since(t)) {
+                shown = std::move(next);
+                break;
+            }
+            if (k == 8) throw GaveUp{"The minimap came and went too fast"};
+        }
+        r.line("0 without it: %zu, on without it: %zu", shown.size(), hidden.size());
+        report_draws(r);  // whether the map is still drawn while it does not show
+
+        // The rest of the fades, looking all the time: also while the player already stands and the map still shows,
+        // which tells its switch from the player's own.
+        int round = 1, samples = 0;
+        bool was_hidden = true;
+        const uint64_t end = plat::monotonic_ns() + 600'000 * kMs;
+        while (round < kRounds || (shown.size() + hidden.size() > kMostTried && round < kMostRounds) || !was_hidden) {
+            if (plat::monotonic_ns() > end) throw GaveUp{"It took too long"};
+            want_minimap(3000);
+            status(was_hidden ? "Walk around (%d of %d)" : "Stand still until the top map is gone (%d of %d)",
+                   std::min(round + 1, kMostRounds), std::max(kRounds, round));
+            const int state = g_map_state;
+            const uint64_t t = plat::monotonic_ns(), since = g_map_since;
+            if (state == 1 || t < since || t - since < 500 * kMs) {
+                plat::sleep_ns(50'000'000ll);
+                continue;
+            }
+            Switches s = shown, h = hidden;
+            s.keep(state == 2), h.keep(state == 0);
+            for (int k = 0; k < 12; k++) want_minimap(3000), plat::sleep_ns(50'000'000ll);
+            if (!unchanged_since(t)) continue;  // it was already going, or coming
+            shown = std::move(s), hidden = std::move(h), samples++;
+            if (state == 0 && !was_hidden) {
+                round++, was_hidden = true;
+                r.line("fade %d: %zu and %zu left after %d looks", round, shown.size(), hidden.size(), samples);
+            } else if (state == 2) {
+                was_hidden = false;
+            }
+        }
+
+        std::vector<Switches::Word> all = shown.words();
+        for (const Switches::Word& w : hidden.words()) all.push_back(w);
+        std::map<uint64_t, uint32_t> values;  // while the map shows
+        for (const Switches::Word& w : shown.words()) values[w.address] = w.on;
+        for (const Switches::Word& w : hidden.words()) values.emplace(w.address, 0);
+        if (all.empty()) throw GaveUp{"Nothing found that follows the map"};
+        if (all.size() > kMostTried) {
+            report_switches(r, all, shown, 100);
+            throw GaveUp{"Too much follows the map"};
+        }
+        int tries = 0;
+        const auto works = [&](const std::vector<Switches::Word>& part) {
+            status("Keep standing still. Testing, %zu left", part.size());
+            wait_map(0, 400, 60, "Moved during the test");
+            const uint64_t framed = g_map_framed, stop = plat::monotonic_ns() + 900 * kMs;
+            bool back = false;
+            while (!back && plat::monotonic_ns() < stop) {
+                want_minimap(2000);
+                for (const Switches::Word& w : part) write_word(w.address, values[w.address]);
+                plat::sleep_ns(1'000'000ll);
+                back = g_map_framed >= framed + 3;
+            }
+            tries++;
+            return back;
+        };
+        const std::vector<Switches::Word> found = narrow(all, works);
+        // Twice more: the player may have moved at the wrong moment.
+        const bool sure = !found.empty() && works(found) && works(found);
+        r.line("tried %zu words %d times: %zu left, %s", all.size(), tries, found.size(), sure ? "sure" : "not it");
+        log("live: minimap switch: %zu words tried, %zu left, %s", all.size(), found.size(), sure ? "sure" : "not it");
+        report_switches(r, sure ? found : all, shown, sure ? 40 : 150);
+        if (!sure) throw GaveUp{"Nothing brought the map back"};
+        std::vector<Hold> holds;
+        for (const Switches::Word& w : found) {
+            const Owner o = owner_of(w.address);
+            const bool global = module_ranges().data.has(w.address);
+            if (global || o.object) holds.push_back({w.address, values[w.address], w.on, global ? 0 : o.object, o.vtable});
+        }
+        if (holds.size() < found.size()) throw GaveUp{"Found, but not safe to hold"};
+        {
+            static std::once_flag once;
+            std::call_once(once, [] { std::thread(hold_thread).detach(); });
+            std::lock_guard lk(g_holds_lock);
+            g_holds = std::move(holds);
+        }
+        plat::sleep_ns(500'000'000ll);
+        report_draws(r);
+        status("Found it. The map should stay on now");
+    } catch (const GaveUp& g) {
+        r.line("gave up: %s", g.why);
+        log("live: minimap switch: %s", g.why);
+        status("%s. Saved for the logs", g.why);
+    }
 }
 
 // How many items the player has in all.
@@ -414,6 +640,7 @@ void run() {
         }
         if (command == kRecordScreen) record_screen();
         if (command == kRecordDraws) record_draws("request", "3 20");
+        if (command == kFindMap) find_map_switch();
         if (command == kFindItems) {
             status("Looking for your items");
             find_items(true);
@@ -480,7 +707,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_command(JNIEnv*
 // size[0] is its side; the pixels are ARGB, row by row. A few ms: not for the activity's own thread.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv* env, jclass, jint last, jintArray pixels,
                                                                          jintArray size) {
-    nx::g_map_asked = nx::plat::monotonic_ns();
+    nx::want_minimap(1000);
     nx::Minimap m;
     {
         std::lock_guard lk(nx::g_map_lock);

@@ -55,6 +55,16 @@ bool read_memory(uint64_t address, void* out, size_t size) {
     return any;
 }
 
+bool write_word(uint64_t address, uint32_t value) {
+#if defined(__linux__)
+    iovec from{&value, 4}, to{reinterpret_cast<void*>(address), 4};
+    return process_vm_writev(getpid(), &from, 1, &to, 1, 0) == 4;
+#else
+    (void)address, (void)value;
+    return false;
+#endif
+}
+
 void each_block(Range r, size_t overlap, const std::function<bool(uint64_t, const uint8_t*, size_t)>& fn) {
     std::vector<uint8_t> buf(kBlock + overlap);
     for (uint64_t a = r.from; a < r.to; a += kBlock) {
@@ -403,6 +413,64 @@ std::vector<PhraseHit> find_phrases(const std::vector<Range>& ranges, const std:
             return true;
         });
     return out;
+}
+
+// ---- switches ----
+
+namespace {
+constexpr uint32_t kOn[4] = {1, 0x3f800000, 0x42c80000, 0x437f0000};  // 1, 1.0, 100.0, 255.0
+}
+
+void Switches::gather(const std::vector<Range>& ranges, size_t limit) {
+    found_.clear();
+    for (const Range& r : ranges)
+        each_block(r, 0, [&](uint64_t base, const uint8_t* p, size_t n) {
+            for (size_t k = 0; k + 4 <= n; k += 4) {
+                const uint32_t v = at<uint32_t>(p + k);
+                if (v != kOn[0] && v != kOn[1] && v != kOn[2] && v != kOn[3]) continue;
+                const uint32_t kind = v == kOn[0] ? 0 : v == kOn[1] ? 1 : v == kOn[2] ? 2 : 3;
+                found_.push_back((base + k) | kind);
+            }
+            return found_.size() < limit;
+        });
+}
+
+void Switches::keep(bool on) {
+    std::vector<uint8_t> buf(kBlock);
+    uint64_t from = 0, to = 0;  // what buf holds
+    size_t kept = 0;
+    for (size_t k = 0; k < found_.size(); k++) {
+        const uint64_t f = found_[k], a = f & ~3ull;
+        if (a < from || a + 4 > to) {  // the page, or as much as the next words need
+            uint64_t last = a;
+            for (size_t j = k; j < found_.size() && (found_[j] & ~3ull) >= a && (found_[j] & ~3ull) + 4 <= a + kBlock &&
+                               (found_[j] & ~3ull) - last < kPage; j++)
+                last = found_[j] & ~3ull;
+            from = a, to = last + 4;
+            read_memory(from, buf.data(), size_t(to - from));
+        }
+        if (at<uint32_t>(&buf[a - from]) == (on ? kOn[f & 3] : 0)) found_[kept++] = f;
+    }
+    found_.resize(kept);
+}
+
+std::vector<Switches::Word> Switches::words() const {
+    std::vector<Word> w;
+    for (uint64_t f : found_) w.push_back({f & ~3ull, kOn[f & 3]});
+    return w;
+}
+
+std::vector<Switches::Word> narrow(std::vector<Switches::Word> all,
+                                   const std::function<bool(const std::vector<Switches::Word>&)>& works) {
+    if (all.empty() || !works(all)) return {};
+    while (all.size() > 1) {
+        const auto mid = all.begin() + all.size() / 2;
+        std::vector<Switches::Word> first(all.begin(), mid), second(mid, all.end());
+        if (works(first)) all = std::move(first);
+        else if (works(second)) all = std::move(second);
+        else break;  // it takes some of both
+    }
+    return all;
 }
 
 // ---- the player ----

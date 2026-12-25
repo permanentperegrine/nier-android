@@ -57,8 +57,8 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {"Record screen", "Record this screen", "Look for my items"};
-        static final int[] COMMANDS = {Live.RECORD_DRAWS, Live.RECORD_SCREEN, Live.FIND_ITEMS};
+        static final String[] BUTTONS = {"Find the map", "Record this screen", "Look for my items"};
+        static final int[] COMMANDS = {Live.FIND_MAP, Live.RECORD_SCREEN, Live.FIND_ITEMS};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);

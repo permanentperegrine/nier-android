@@ -5,7 +5,7 @@ import java.util.List;
 
 /** What the runtime finds in the running game for the second screen (games/nier/live.cpp, in libnier.so). */
 final class Live {
-    static final int FIND_ITEMS = 1, RECORD_SCREEN = 2, RECORD_DRAWS = 3;
+    static final int FIND_ITEMS = 1, RECORD_SCREEN = 2, FIND_MAP = 4;
 
     private static boolean loaded;
 

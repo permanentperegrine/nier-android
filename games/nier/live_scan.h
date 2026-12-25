@@ -22,6 +22,9 @@ struct Range {
 // Copies this process's memory, zeros where nothing is mapped (never faults). False when none of it could be read.
 bool read_memory(uint64_t address, void* out, size_t size);
 
+// Writes a word, unless nothing writable is mapped there (never faults).
+bool write_word(uint64_t address, uint32_t value);
+
 // Calls fn(address, data, size) over the range in blocks of up to 1 MiB, each with `overlap` bytes of the next one
 // behind it. Blocks that hold only zeros are skipped. fn returns false to stop.
 void each_block(Range r, size_t overlap, const std::function<bool(uint64_t, const uint8_t*, size_t)>& fn);
@@ -92,6 +95,29 @@ struct PhraseHit {
     uint64_t address;
 };
 std::vector<PhraseHit> find_phrases(const std::vector<Range>& ranges, const std::vector<std::string>& phrases, size_t each);
+
+// ---- switches ----
+
+// Words that are on (1, 1.0, 100.0 or 255.0) in one state of the game and 0 in another: an opacity, a flag. Kept while
+// they follow it.
+class Switches {
+public:
+    struct Word {
+        uint64_t address;
+        uint32_t on;
+    };
+    void gather(const std::vector<Range>& ranges, size_t limit);  // every word that is on now
+    void keep(bool on);                                          // those that are on (0) now
+    size_t size() const { return found_.size(); }
+    std::vector<Word> words() const;
+
+private:
+    std::vector<uint64_t> found_;  // ascending within a range; the two low bits: which value is on
+};
+
+// The smallest part of `all` for which works() still says yes, by halves; empty when it does not for all of them.
+std::vector<Switches::Word> narrow(std::vector<Switches::Word> all,
+                                   const std::function<bool(const std::vector<Switches::Word>&)>& works);
 
 // ---- the player ----
 
