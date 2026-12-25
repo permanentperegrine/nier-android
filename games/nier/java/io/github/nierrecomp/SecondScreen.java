@@ -57,7 +57,7 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {"Zoom", "Record this screen", "Look for my items"};
+        static final String[] BUTTONS = {null, "Record this screen", "Look for my items"};
         static final int[] COMMANDS = {0, Live.RECORD_SCREEN, Live.FIND_ITEMS};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
@@ -71,8 +71,13 @@ final class SecondScreen extends Presentation {
         private float scroll, downY, lastY;
         private boolean dragging;
         private static final int GROUND = 0xFF4F4A42;  // what the game has behind its maps
-        private static final float[] ACROSS = {1.6f, 3.2f, 1};  // how much the map shows, in widths of the game's minimap
-        private int zoom;
+        // How much the map shows, in widths of the game's minimap. Two fingers change it, a double tap puts it back.
+        static final float ACROSS = 1.6f, CLOSEST = 0.5f, WIDEST = 8;
+        private final android.content.SharedPreferences kept;
+        float across;
+        private float span;        // between the two fingers, at the last event; 0: not zooming
+        private boolean pinched;   // since the first finger came down: lifting them is no tap
+        private long tapped = -1000;
         final Live.OwnMap own = new Live.OwnMap();
         final Live.Minimap minimap = new Live.Minimap();  // until there is one of our own
         private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -80,6 +85,8 @@ final class SecondScreen extends Presentation {
 
         Panel(Context c) {
             super(c);
+            kept = c.getSharedPreferences("second_screen", Context.MODE_PRIVATE);
+            across = Math.max(CLOSEST, Math.min(WIDEST, kept.getFloat("across", ACROSS)));
             text.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             line.setStyle(Paint.Style.STROKE);
         }
@@ -166,8 +173,10 @@ final class SecondScreen extends Presentation {
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             float y = e.getY();
+            if (tab == 0 && pinch(e)) return true;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    pinched = false;
                     downY = lastY = y;
                     dragging = false;
                     break;
@@ -180,27 +189,46 @@ final class SecondScreen extends Presentation {
                     lastY = y;
                     break;
                 case MotionEvent.ACTION_UP:
-                    if (!dragging) tap(e.getX(), y);
+                    if (!dragging && !pinched) tap(e.getX(), y);
                     break;
                 default:
             }
             return true;
         }
 
+        /** Two fingers on the map: what is between them grows and shrinks with their distance. */
+        private boolean pinch(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (e.getPointerCount() < 2 || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (span > 0) kept.edit().putFloat("across", across).apply();
+                span = 0;  // from the fingers that are left, at the next event
+                return e.getPointerCount() > 1;
+            }
+            pinched = true;
+            float now = (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+            now = Math.max(now, 4 * u());
+            if (span > 0) {
+                across = Math.max(CLOSEST, Math.min(WIDEST, across * span / now));
+                invalidate();
+            }
+            span = now;
+            return true;
+        }
+
         private void tap(float x, float y) {
             if (y < tabBottom() + 3 * u()) {
                 for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
-            } else if (y >= buttonTop() && y < buttonBottom() && x < buttonRight()) {
-                if (tab == 0) zoom();
-                else Live.send(COMMANDS[tab]);
+            } else if (BUTTONS[tab] != null && y >= buttonTop() && y < buttonBottom() && x < buttonRight()) {
+                Live.send(COMMANDS[tab]);
             } else if (tab == 0 && square.contains(x, y)) {
-                zoom();
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - tapped < 350) {
+                    across = ACROSS;
+                    kept.edit().putFloat("across", across).apply();
+                    invalidate();
+                }
+                tapped = now;
             }
-        }
-
-        private void zoom() {
-            zoom = (zoom + 1) % ACROSS.length;
-            invalidate();
         }
 
         private void ornament(Canvas c, float y, float down) {
@@ -254,10 +282,12 @@ final class SecondScreen extends Presentation {
                     "quest list, then press the button below.");
             else items(c);
 
-            fill.setColor(INK);
-            c.drawRect(4 * u, buttonTop(), buttonRight(), buttonBottom(), fill);
-            text.setColor(PAPER);
-            c.drawText(BUTTONS[tab], 7 * u, buttonTop() + 6 * u, text);
+            if (BUTTONS[tab] != null) {
+                fill.setColor(INK);
+                c.drawRect(4 * u, buttonTop(), buttonRight(), buttonBottom(), fill);
+                text.setColor(PAPER);
+                c.drawText(BUTTONS[tab], 7 * u, buttonTop() + 6 * u, text);
+            }
             text.setColor(INK);
             text.setTextSize(3.2f * u);
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
@@ -304,7 +334,7 @@ final class SecondScreen extends Presentation {
                 c.save();
                 c.clipRect(square);
                 c.translate(square.centerX(), square.centerY());
-                float scale = side / (228 * ACROSS[zoom]);
+                float scale = side / (228 * across);
                 c.scale(scale, scale);
                 for (Live.OwnMap.Quad q : quads) {
                     smooth.setAlpha(q.alpha);
