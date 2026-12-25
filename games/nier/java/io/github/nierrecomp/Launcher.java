@@ -217,12 +217,41 @@ public class Launcher extends Activity {
                             "That file has no keys (header_key). Choose your console's prod.keys."));
     }
 
+    // What the base game's file holds (Importer.inspect), looked up once per file and keys. Null: not known.
+    long[] contents;
+    String contentsOf, contentsError = "";
+
+    void lookInside() {
+        String uri = gameUri(false);
+        String id = uri + "|" + keysFile(this, "prod.keys").lastModified() + "|" + keysFile(this, "title.keys").lastModified();
+        if (id.equals(contentsOf)) return;
+        contentsOf = id;
+        contents = null;
+        contentsError = "";
+        if (uri == null || !hasKeys()) return;
+        try (ParcelFileDescriptor f = getContentResolver().openFileDescriptor(Uri.parse(uri), "r")) {
+            contents = Importer.inspect(f.getFd(), gameName(false), keysFile(this, "prod.keys").getPath(),
+                    keysFile(this, "title.keys").getPath());
+            if (contents == null) contentsError = Importer.error();
+        } catch (Exception | LinkageError e) {
+            contentsError = String.valueOf(e.getMessage());
+        }
+    }
+
+    // The base game's file has update 1.0.3 in it too: no other file is needed.
+    boolean updateInside() {
+        lookInside();
+        return contents != null && contents[1] == 1 && contents[3] == 1;
+    }
+
     void prepare() {
         Intent i = new Intent(this, ImportActivity.class);
         i.putExtra(ImportActivity.EXTRA_BASE, gameUri(false));
         i.putExtra(ImportActivity.EXTRA_BASE_NAME, gameName(false));
-        i.putExtra(ImportActivity.EXTRA_UPDATE, gameUri(true));
-        i.putExtra(ImportActivity.EXTRA_UPDATE_NAME, gameName(true));
+        if (!updateInside()) {
+            i.putExtra(ImportActivity.EXTRA_UPDATE, gameUri(true));
+            i.putExtra(ImportActivity.EXTRA_UPDATE_NAME, gameName(true));
+        }
         startActivityForResult(i, PREPARE);
     }
 
@@ -231,8 +260,8 @@ public class Launcher extends Activity {
     // What the play button does first when the data is not ready: pick what is missing, then prepare.
     void nextStep() {
         if (!readable(gameUri(false))) pick(PICK_BASE, "*/*", false);
-        else if (!readable(gameUri(true))) pick(PICK_UPDATE, "*/*", false);
-        else if (!hasKeys()) pick(PICK_KEYS, "*/*", true);
+        else if (!hasKeys()) pick(PICK_KEYS, "*/*", true);  // before the update: they tell if the file has it inside
+        else if (!updateInside() && !readable(gameUri(true))) pick(PICK_UPDATE, "*/*", false);
         else prepare();
     }
 
@@ -617,25 +646,37 @@ public class Launcher extends Activity {
                     "All-files access is needed to read the game data."));
             play.setText(t("Dar permiso", "Grant access"));
         } else if (!dataReady() && !readable(gameUri(false))) {
-            status.setText(t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci, .nsp o .nsz, juego base de "
-                            + "EE. UU.), luego la actualización 1.0.3 y tus claves. La app prepara el juego una sola vez "
+            status.setText(t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci, .nsp o .nsz), "
+                            + "luego tus claves, y la actualización 1.0.3 si ese archivo no la lleva dentro. La app prepara el juego una sola vez "
                             + "(unos 12 GB en el almacenamiento).",
-                    "Choose your NieR:Automata The End of YoRHa Edition base game (.xci, .nsp or .nsz, the US base game), then "
-                            + "update 1.0.3 and your keys. The app prepares the game once (about 12 GB of storage)."));
+                    "Choose your NieR:Automata The End of YoRHa Edition base game (.xci, .nsp or .nsz), then "
+                            + "your keys, and update 1.0.3 if that file does not have it inside. The app prepares the game once (about 12 GB of storage)."));
             play.setText(t("Elegir el juego base", "Choose the base game"));
-        } else if (!dataReady() && !readable(gameUri(true))) {
-            status.setText(Lang.f("Juego base: %s. Falta la actualización 1.0.3 (.nsp / .nsz, v131072).",
-                    "Base game: %s. Update 1.0.3 (.nsp / .nsz, v131072) is missing.", gameName(false)));
-            play.setText(t("Elegir la actualización 1.0.3", "Choose update 1.0.3"));
         } else if (!dataReady() && !hasKeys()) {
             status.setText(t("Falta tu prod.keys (y title.keys si tu volcado lo necesita).",
                     "Your prod.keys (and title.keys, if your dump needs it) is missing."));
             play.setText(t("Elegir prod.keys", "Choose prod.keys"));
+        } else if (!dataReady() && !updateInside() && !readable(gameUri(true))) {
+            String found;
+            if (contents == null)
+                found = Lang.f("No se pudo mirar dentro: %s", "It could not be looked into: %s", contentsError);
+            else if (contents[1] == 1)
+                found = Lang.f("Lleva dentro la actualización v%d, pero hace falta la 1.0.3 (v131072).",
+                        "It has update v%d inside, but 1.0.3 (v131072) is needed.", contents[2]);
+            else found = t("No lleva dentro ninguna actualización.", "It has no update inside.");
+            status.setText(Lang.f("Juego base: %s. Falta la actualización 1.0.3 (.nsp / .nsz, v131072).",
+                    "Base game: %s. Update 1.0.3 (.nsp / .nsz, v131072) is missing.", gameName(false)) + "\n" + found
+                    // each region's copy has its own title ID, and its update that one with 800 at the end
+                    + (contents == null || contents[4] == 0 ? "" : "\n" + Lang.f("El ID de título de su actualización es %016X.",
+                            "Its update's title ID is %016X.", contents[4] | 0x800)));
+            play.setText(t("Elegir la actualización 1.0.3", "Choose update 1.0.3"));
         } else if (!dataReady()) {
             status.setText(Lang.f("Listo para preparar: %s + %s. Copia el juego con su actualización a Almacenamiento "
                             + "interno/%s y traduce sus shaders, una sola vez.",
                     "Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and translates "
-                            + "its shaders, once.", gameName(false), gameName(true), DATA));
+                            + "its shaders, once.", gameName(false), updateInside()
+                            ? contents[2] == 131072 ? t("actualización 1.0.3 (dentro)", "update 1.0.3 (inside)")
+                            : t("actualización (dentro)", "update (inside)") : gameName(true), DATA));
             play.setText(t("Preparar el juego", "Prepare the game"));
         } else {
             status.setText(Lang.f("Datos listos: %s", "Data ready: %s", dataDir().getPath()));

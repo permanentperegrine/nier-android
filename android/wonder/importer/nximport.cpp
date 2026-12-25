@@ -663,6 +663,7 @@ struct Section {
 struct Nca {
     std::string name;
     std::string src;  // the NSP/XCI it came from
+    int64_t version = -1;  // of the title it belongs to (from the content metadata); -1: not known
     std::unique_ptr<Storage> unpacked;  // an NCZ's NCA, which `file` reads
     std::unique_ptr<SubStorage> file;
     uint8_t hdr[0xC00];
@@ -1068,6 +1069,53 @@ std::vector<ContEntry> read_xci(Storage* st, const std::string& label, std::stri
     return out;
 }
 
+// ---- content metadata (the .cnmt.nca of each title in a dump): its version and which NCAs are its own ----
+
+struct Meta {
+    uint32_t version = 0;
+    std::vector<std::string> ids;  // content ids, hex: the NCAs' file names
+};
+
+// An NCA's file name without its extension.
+std::string nca_id(const std::string& name) { return lower(name.substr(0, name.find('.'))); }
+
+bool read_meta(Nca& n, Meta& out) {
+    try {
+        for (int i = 0; i < 4; i++) {
+            if (!n.sec[i].present || n.sec[i].partition() != 1) continue;
+            SubStorage pfs(plain_section(n, i), rd64(n.sec[i].fs + 0x40), rd64(n.sec[i].fs + 0x48));
+            for (const ContEntry& e : read_pfs(&pfs, 0, false, n.name)) {
+                if (!ends_with(lower(e.name), ".cnmt") || e.size < 0x20 || e.size > (4u << 20)) continue;
+                std::vector<uint8_t> c(size_t(e.size));
+                pfs.read(e.off, c.data(), c.size());
+                out.version = rd32(c.data() + 8);
+                const size_t first = 0x20 + size_t(rd16(c.data() + 0xE)), count = rd16(c.data() + 0x10);
+                for (size_t k = 0; k < count && first + (k + 1) * 0x38 <= c.size(); k++)
+                    out.ids.push_back(hex(c.data() + first + k * 0x38 + 0x20, 16));
+                return true;
+            }
+        }
+    } catch (const Fail&) {  // the version is only told to the player: a dump without readable metadata still imports
+    }
+    return false;
+}
+
+void set_versions(std::vector<std::unique_ptr<Nca>>& programs, const std::vector<Meta>& metas) {
+    for (auto& n : programs)
+        for (const Meta& m : metas)
+            if (std::find(m.ids.begin(), m.ids.end(), nca_id(n->name)) != m.ids.end()) n->version = m.version;
+}
+
+// Two programs for the same place: true when `b` should replace `a`, false to keep `a`. The same NCA twice (a dump that
+// holds the update, and the update on its own) is one, and of two updates the newer counts; else `clash` is set.
+bool prefer(const Nca& a, const Nca& b, bool& clash) {
+    clash = false;
+    if (nca_id(a.name) == nca_id(b.name) && a.file->size == b.file->size) return false;
+    if (a.version >= 0 && b.version >= 0 && a.version != b.version) return b.version > a.version;
+    clash = true;
+    return false;
+}
+
 // ---- output ----
 
 void mkdirs(const std::string& path) {
@@ -1382,6 +1430,7 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
         run.report();
     }
     std::vector<std::unique_ptr<Nca>> ncas;
+    std::vector<Meta> metas;
     for (auto& e : entries) {
         std::string n = lower(e.name);
         if (!ends_with(n, ".nca") && !ends_with(n, ".ncz")) continue;
@@ -1410,8 +1459,12 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
                             nca->sec[i].crypt(), nca->sec[i].is_sparse() ? ", sparse" : "", nca->sec[i].is_patch() ? ", patch" : "",
                             double(nca->sec[i].size) / 1048576.0);
             ncas.push_back(std::move(nca));
+        } else if (nca && nca->content_type == 1) {
+            Meta m;
+            if (read_meta(*nca, m)) metas.push_back(std::move(m));
         }
     }
+    set_versions(ncas, metas);
     secure_zero(hk, sizeof hk);
 
     // choose the title: the base program and at most one update program
@@ -1442,10 +1495,14 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
                 is_patch |= n->sec[i].is_patch();
             }
         if (is_patch) {
-            if (patch) fail("two updates for the same game in the folder (%s, %s): keep only one update", (patch->src + "/" + patch->name).c_str(), (n->src + "/" + n->name).c_str());
+            bool clash = false;
+            if (patch && !prefer(*patch, *n, clash) && !clash) continue;
+            if (clash) fail("two updates for the same game in the folder (%s, %s): keep only one update", (patch->src + "/" + patch->name).c_str(), (n->src + "/" + n->name).c_str());
             patch = n.get(), patch_romfs = romfs;
         } else {
-            if (base) fail("two base programs for the same game in the folder (%s, %s): keep only one", (base->src + "/" + base->name).c_str(), (n->src + "/" + n->name).c_str());
+            bool clash = false;
+            if (base && !prefer(*base, *n, clash) && !clash) continue;
+            if (clash) fail("two base programs for the same game in the folder (%s, %s): keep only one", (base->src + "/" + base->name).c_str(), (n->src + "/" + n->name).c_str());
             base = n.get(), base_romfs = romfs;
         }
     }
@@ -1454,7 +1511,7 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
             base_romfs >= 0 && base->sec[base_romfs].is_sparse() ? " (sparse)" : "",
             patch ? (patch->name + " in " + patch->src).c_str() : "none");
     if (patch)
-        run.log("update program %s (title %s)", patch->name.c_str(), tid_str(patch->title_id).c_str());
+        run.log("update program %s (title %s, v%lld)", patch->name.c_str(), tid_str(patch->title_id).c_str(), (long long)patch->version);
     else
         run.log("no update found (a patch NSP/XCI of %s in the folder would be applied): importing the base game as dumped",
                 tid_str(app).c_str());
@@ -1700,6 +1757,59 @@ int run_import(const std::vector<InputFile>& inputs, const Options& opt, std::st
 }
 
 // ---- the game read in place (nxgame.h) ----
+
+bool inspect(const std::vector<InputFile>& inputs, Contents& out, std::string& error) {
+    out = Contents{};
+    try {
+        Keys keys;
+        std::vector<std::unique_ptr<Storage>> files;
+        struct Entry {
+            Storage* st;
+            ContEntry f;
+        };
+        std::vector<Entry> entries;
+        std::map<std::string, Ticket> tickets;
+        for (const InputFile& in : inputs) {
+            const std::string n = lower(in.name);
+            if (n == "prod.keys" || n == "title.keys") {
+                FdStorage s(in.fd, in.name);
+                if (n == "prod.keys") keys.load_prod(read_small(s, 1 << 20));
+                else keys.load_title(read_small(s, 4 << 20));
+                continue;
+            }
+            files.push_back(std::make_unique<FdStorage>(in.fd, in.name));
+            Storage* st = files.back().get();
+            const bool card = ends_with(n, ".xci") || ends_with(n, ".xcz");
+            for (const ContEntry& f : card ? read_xci(st, in.name, nullptr) : read_pfs(st, 0, false, in.name)) entries.push_back({st, f});
+        }
+        uint8_t hk[32];
+        if (!keys.header_key(hk)) fail("prod.keys has no header_key");
+        std::vector<std::unique_ptr<Nca>> programs;
+        std::vector<Meta> metas;
+        for (const Entry& e : entries) {
+            const std::string n = lower(e.f.name);
+            if (!ends_with(n, ".nca") && !ends_with(n, ".ncz")) continue;
+            auto nca = open_nca(e.st, e.f.off, e.f.size, e.f.name, keys, hk, tickets);  // an NCZ's header is stored as it is
+            if (!nca) continue;
+            Meta m;
+            if (nca->content_type == 0) programs.push_back(std::move(nca));
+            else if (nca->content_type == 1 && read_meta(*nca, m)) metas.push_back(std::move(m));
+        }
+        secure_zero(hk, sizeof hk);
+        set_versions(programs, metas);
+        for (const auto& n : programs) {
+            bool patch = false;
+            for (int i = 0; i < 4; i++) patch |= n->sec[i].present && n->sec[i].partition() == 0 && n->sec[i].is_patch();
+            (patch ? out.update_of : out.title_id) = n->title_id & ~0xFFFull;
+            (patch ? out.update : out.base) = true;
+            if (patch) out.update_version = std::max(out.update_version, n->version);
+        }
+        return true;
+    } catch (const std::exception& e) {
+        error = e.what();
+    }
+    return false;
+}
 
 struct GameImage::Impl {
     std::vector<std::unique_ptr<Storage>> files;

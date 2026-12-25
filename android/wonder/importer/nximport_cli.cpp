@@ -1,4 +1,5 @@
 // PC test harness of the on-device importer: the same code the APK runs, fed with files from the command line.
+//   nximport --inspect <prod.keys> [title.keys] <x.nsp|x.xci> ...    what they hold
 //   nximport --out <data folder> [--title 010015100B514000] [--verify] [--exefs] <prod.keys> [title.keys] <x.nsp|x.xci> ...
 // Prints progress and log lines (never key values).
 #include <fcntl.h>
@@ -17,6 +18,7 @@
 int main(int argc, char** argv) {
     nxi::Options opt;
     std::vector<nxi::InputFile> inputs;
+    bool inspect = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--out" && i + 1 < argc) {
@@ -25,6 +27,8 @@ int main(int argc, char** argv) {
             opt.title_id = strtoull(argv[++i], nullptr, 16);
         } else if (a == "--exefs") {
             opt.keep_exefs = true;
+        } else if (a == "--inspect") {
+            inspect = true;
         } else if (a == "--verify") {
             opt.verify_only = true;
         } else {
@@ -36,6 +40,16 @@ int main(int argc, char** argv) {
             const char* slash = strrchr(argv[i], '/');
             inputs.push_back({slash ? slash + 1 : argv[i], fd});
         }
+    }
+    if (inspect) {  // what the dumps hold, nothing written
+        nxi::Contents c;
+        std::string err;
+        if (!nxi::inspect(inputs, c, err)) {
+            fprintf(stderr, "%s\n", err.c_str());
+            return 1;
+        }
+        printf("base %d %016llX update %d %016llX v%lld\n", c.base, (unsigned long long)c.title_id, c.update, (unsigned long long)c.update_of, (long long)c.update_version);
+        return 0;
     }
     if (opt.out_dir.empty()) {
         fprintf(stderr, "usage: nximport --out <dir> [--title <id>] [--verify] [--exefs] <prod.keys> [title.keys] <nsp|xci>...\n");

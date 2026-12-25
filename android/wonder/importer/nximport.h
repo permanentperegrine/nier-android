@@ -40,4 +40,12 @@ struct Options {
 // 0 on success; else the error message is in `error` (no key material in it).
 int run_import(const std::vector<InputFile>& inputs, const Options& opt, std::string& error);
 
+// What one or more dumps hold, from their headers and metadata alone (a few KB read: a compressed dump is not unpacked).
+struct Contents {
+    uint64_t title_id = 0, update_of = 0;  // the base game's title, and the one the update is for (each region has its own)
+    bool base = false, update = false;  // the program of each
+    int64_t update_version = -1;        // the newest update's version number (v131072 = 1.0.3 for NieR); -1: not known
+};
+bool inspect(const std::vector<InputFile>& inputs, Contents& out, std::string& error);
+
 }  // namespace nxi

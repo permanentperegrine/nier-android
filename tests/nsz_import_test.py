@@ -17,6 +17,7 @@ from Crypto.Cipher import AES
 from Crypto.Util import Counter
 
 RIGHTS, TITLE_KEY, TITLE_ID = bytes(range(1, 17)), bytes(range(50, 66)), 0x0100000000AB0000
+AREA_KEY = bytes(range(90, 106))
 rng = random.Random(7)
 
 
@@ -84,7 +85,7 @@ def romfs(files):
     return (h + root + entries).ljust(data_off, b"\0") + data
 
 
-def make_nca(files):
+def make_nca(files, title=TITLE_ID):
     exe = pfs0([("main", nso(300_000)), ("main.npdm", b"META" + rng.randbytes(400))])
     bs = 0x10000
     table = b"".join(sha(exe[i:i + bs]) for i in range(0, len(exe), bs))
@@ -112,7 +113,7 @@ def make_nca(files):
 
     h = bytearray(0xC00)
     h[0x200:0x204] = b"NCA3"
-    struct.pack_into("<Q", h, 0x210, TITLE_ID)
+    struct.pack_into("<Q", h, 0x210, title)
     h[0x230:0x240] = RIGHTS
     pos, body, secs = 0xC00, b"", []
     for i, (fs, sec) in enumerate(((fs0, sec0), (fs1, sec1))):
@@ -126,6 +127,37 @@ def make_nca(files):
         pos += len(sec)
     struct.pack_into("<Q", h, 0x208, pos)
     return xts(bytes(h)) + body, secs
+
+
+def make_meta(title, version, kind, nca_id):
+    """A .cnmt.nca naming one program: its key is in the key area, as real ones have it."""
+    cnmt = struct.pack("<QIBBHHH", title, version, kind, 0, 0x10, 1, 1).ljust(0x20, b"\0") + bytes(0x10)
+    cnmt += bytes(32) + bytes.fromhex(nca_id) + bytes(8) + bytes(32)
+    sec = align(pfs0([("Application_x.cnmt", cnmt)]), 0x200)
+    fs = bytearray(0x200)
+    fs[2], fs[3], fs[4] = 1, 2, 3
+    struct.pack_into("<QQ", fs, 0x40, 0, len(sec))
+    h = bytearray(0xC00)
+    h[0x200:0x204], h[0x205] = b"NCA3", 1
+    struct.pack_into("<Q", h, 0x210, title)
+    struct.pack_into("<II", h, 0x240, 6, 6 + len(sec) // 0x200)
+    h[0x280:0x2A0], h[0x400:0x600] = sha(bytes(fs)), fs
+    h[0x320:0x330] = AES.new(AREA_KEY, AES.MODE_ECB).encrypt(TITLE_KEY)
+    return xts(bytes(h)) + ctr(TITLE_KEY, bytes(8), 0xC00, sec)
+
+
+def make_update(title, seed):
+    """An update program as far as its header tells (the tables of its patch are not made)."""
+    fs = bytearray(0x200)
+    fs[2], fs[3], fs[4] = 0, 3, 4
+    struct.pack_into("<4sIi", fs, 0x110, b"BKTR", 1, 1)
+    h = bytearray(0xC00)
+    h[0x200:0x204] = b"NCA3"
+    struct.pack_into("<Q", h, 0x210, title)
+    h[0x230:0x240] = RIGHTS
+    struct.pack_into("<II", h, 0x240, 6, 7)
+    h[0x280:0x2A0], h[0x400:0x600] = sha(bytes(fs)), fs
+    return xts(bytes(h)) + bytes([seed]) * 0x200
 
 
 def make_ncz(nca, secs, block_exp=None, threads=0):
@@ -178,7 +210,7 @@ def main():
         print("ok  " if ok else "FAIL", what, "" if ok else log)
 
     with tempfile.TemporaryDirectory() as tmp:
-        open(tmp + "/prod.keys", "w").write("header_key = " + "00" * 32 + "\n")
+        open(tmp + "/prod.keys", "w").write("header_key = " + "00" * 32 + f"\nkey_area_key_application_00 = {AREA_KEY.hex()}\n")
         open(tmp + "/title.keys", "w").write(f"{RIGHTS.hex()} = {TITLE_KEY.hex()}\n")
 
         def run(name, blob):
@@ -210,6 +242,34 @@ def main():
         check(rc != 0, "a damaged NSZ in blocks is refused", log)
         rc, _, log, _ = run("nosections.nsz", pfs0([("x.ncz", nca)]))
         check(rc != 0 and "not an NCZ" in log, "an NCA named .ncz is refused", log)
+
+        # What a dump holds, told from its headers: the update inside or not, and its version.
+        def inspect(**dumps):
+            paths = []
+            for name, files_ in dumps.items():
+                paths.append(f"{tmp}/{name}.nsz")
+                open(paths[-1], "wb").write(pfs0(files_))
+            r = subprocess.run([tool, "--inspect", tmp + "/prod.keys", tmp + "/title.keys", *paths], capture_output=True, text=True)
+            return r.stdout.strip() + r.stderr
+
+        def update(version, seed, title=TITLE_ID):
+            i = f"{seed:032x}"
+            return [(i + ".nca", make_update(title, seed)), (f"{seed + 99:032x}.cnmt.nca", make_meta(title | 0x800, version, 0x81, i))]
+
+        t, one = f"{TITLE_ID:016X}", "ab" * 16
+        base = [(one + ".ncz", ncz), ("cd" * 16 + ".cnmt.nca", make_meta(TITLE_ID, 0, 0x80, one))]
+        got = inspect(a=base)
+        check(got == f"base 1 {t} update 0 {0:016X} v-1", "a base game alone has no update", got)
+        got = inspect(a=base + update(131072, 1))
+        check(got == f"base 1 {t} update 1 {t} v131072", "base game and update in one NSZ, with its version", got)
+        got = inspect(a=base + update(65536, 1), b=update(131072, 2))
+        check(got.endswith("v131072"), "of two updates the newer one counts", got)
+        got = inspect(a=base, b=update(131072, 1, TITLE_ID + 0x10000))
+        check(got == f"base 1 {t} update 1 {TITLE_ID + 0x10000:016X} v131072", "another region's update is told apart", got)
+        for name, dump, want_log in (("same", base + update(65536, 1) + update(65536, 1), "v65536"),
+                                     ("newer", base + update(131072, 2) + update(65536, 1), "v131072")):
+            _, _, log, _ = run(name + ".nsz", pfs0(dump))  # stops later, at the update's made-up contents
+            check("two updates" not in log and f"title {t}, {want_log})" in log, f"import picks the update ({name})", log)
         if len(sys.argv) > 2:  # keep the made-up NCA and NCZs, to compare with another tool
             for n, b in {"x.nca": nca, "solid.ncz": ncz, "blocks.ncz": make_ncz(nca, secs, 20),
                          "pieces.ncz": make_ncz(nca, pieces)}.items():

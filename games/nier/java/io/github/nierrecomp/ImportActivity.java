@@ -22,7 +22,7 @@ import java.io.File;
  * Prepares the game once (its own process, ":import": the shader translator's runtime never shares the game's): writes
  * the base game the player picked with update 1.0.3 into Internal storage/NieR Automata (extract/romfs, exefs), then
  * extracts and translates its shaders into spirv (Importer, games/nier/import). Started by Launcher with the two
- * files' URIs and names.
+ * files' URIs and names (no update when the base game's file has it inside).
  */
 public class ImportActivity extends Activity {
     static final String EXTRA_BASE = "base", EXTRA_BASE_NAME = "base_name", EXTRA_UPDATE = "update",
@@ -93,7 +93,8 @@ public class ImportActivity extends Activity {
     }
 
     void start() {
-        final Uri base = Uri.parse(getIntent().getStringExtra(EXTRA_BASE)), update = Uri.parse(getIntent().getStringExtra(EXTRA_UPDATE));
+        final Uri base = Uri.parse(getIntent().getStringExtra(EXTRA_BASE)), update = getIntent().getStringExtra(EXTRA_UPDATE) == null
+                ? null : Uri.parse(getIntent().getStringExtra(EXTRA_UPDATE));
         final String baseName = getIntent().getStringExtra(EXTRA_BASE_NAME), updateName = getIntent().getStringExtra(EXTRA_UPDATE_NAME);
         final File keys = Launcher.keysFile(this, "prod.keys"), titleKeys = Launcher.keysFile(this, "title.keys");
         final File data = Launcher.dataDir(), work = new File(getCacheDir(), "import");
@@ -105,10 +106,10 @@ public class ImportActivity extends Activity {
                 int rc;
                 String error = "";
                 try (ParcelFileDescriptor b = getContentResolver().openFileDescriptor(base, "r");
-                     ParcelFileDescriptor u = getContentResolver().openFileDescriptor(update, "r")) {
+                     ParcelFileDescriptor u = update == null ? null : getContentResolver().openFileDescriptor(update, "r")) {
                     int jobs = Math.max(2, Runtime.getRuntime().availableProcessors());
                     data.mkdirs();
-                    rc = Importer.run(b.getFd(), baseName, u.getFd(), updateName, keys.getPath(),
+                    rc = Importer.run(b.getFd(), baseName, u == null ? -1 : u.getFd(), update == null ? "" : updateName, keys.getPath(),
                             titleKeys.exists() ? titleKeys.getPath() : "", data.getPath(), work.getPath(), jobs);
                     if (rc != 0) error = Importer.error();
                 } catch (Exception e) {

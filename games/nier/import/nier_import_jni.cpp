@@ -6,6 +6,10 @@
 //   3. translated to SPIR-V (libspirvharness.so: NieR's shader translator built with NativeAOT) into <data>/spirv
 //   Importer.run(baseFd, baseName, updateFd, updateName, keysPath, titleKeysPath, dataDir, workDir, jobs) -> 0, or an
 //   error (Importer.error())
+//   (updateFd -1: the update is in the base game's file)
+//   Importer.inspect(fd, name, keysPath, titleKeysPath) -> {base, update, update's version or -1, right update, title},
+//   null on
+//   an error
 //   Importer.progress() -> {phase, done, total}: 1 importing (MiB), 2 extracting, 3 translating, 4 finishing, 5 done,
 //   6 unpacking a compressed dump (MiB; before 1, only for a solid NSZ/XCZ)
 #include <dirent.h>
@@ -29,6 +33,7 @@ namespace {
 
 // NieR:Automata The End of YoRHa Edition (US) and the build ID of update 1.0.3's main (games/nier/game.cpp).
 constexpr uint64_t kTitle = 0x010056B015FE8000ull;
+constexpr int64_t kUpdate = 131072;  // update 1.0.3's version number
 constexpr const char* kBuild = "3C10EC35C5EF4C36";
 
 std::atomic<int> g_phase{0}, g_done{0}, g_total{0};
@@ -87,6 +92,11 @@ std::string build_id(const std::string& main) {
     return hex;
 }
 
+// Is this update the one the port is made for? The version number is known for the US/EU/JP title only.
+bool right_update(const nxi::Contents& c) {
+    return c.update && (c.update_of != kTitle || c.update_version < 0 || c.update_version == kUpdate);
+}
+
 int run(int base_fd, const std::string& base_name, int update_fd, const std::string& update_name, const std::string& keys,
         const std::string& title_keys, const std::string& data_dir, const std::string& work_dir, int jobs) {
     g_phase = 1, g_done = 0, g_total = 0, g_cancel = false;
@@ -94,12 +104,29 @@ int run(int base_fd, const std::string& base_name, int update_fd, const std::str
     // 1. the game with its update, written where the NCE build reads it
     std::vector<nxi::InputFile> in;
     in.push_back({base_name, base_fd});
-    in.push_back({update_name, update_fd});
+    if (update_fd >= 0) in.push_back({update_name, update_fd});
     int kfd = open(keys.c_str(), O_RDONLY | O_CLOEXEC);
     if (kfd < 0) return fail("cannot read prod.keys");
     in.push_back({"prod.keys", kfd});
     int tfd = title_keys.empty() ? -1 : open(title_keys.c_str(), O_RDONLY | O_CLOEXEC);
     if (tfd >= 0) in.push_back({"title.keys", tfd});
+    nxi::Contents found;
+    std::string why;
+    if (nxi::inspect(in, found, why)) {  // else the import itself says what is wrong
+        const bool other = found.base && found.update && found.title_id != found.update_of;
+        char ids[128];
+        std::snprintf(ids, sizeof ids, "%016llX, and this game needs %016llX", (unsigned long long)(found.update_of | 0x800),
+                      (unsigned long long)(found.title_id | 0x800));
+        if (other) why = std::string("the update is for another region's copy of the game: it is ") + ids;
+        else if (!found.update) why = "no update found: the port needs update 1.0.3 (v131072) with the base game";
+        else if (!right_update(found))
+            why = "the update is v" + std::to_string(found.update_version) + ", and the port needs 1.0.3 (v131072)";
+        if (other || !found.update || !right_update(found)) {
+            close(kfd);
+            if (tfd >= 0) close(tfd);
+            return fail(why);
+        }
+    }
     nxi::Options opt;
     opt.out_dir = data_dir;
     opt.title_id = 0;  // accept any regional base/update pair (010056B015FE8000 US/EU/JP, 0100B8E016F76000 Asia)
@@ -164,6 +191,25 @@ JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclas
                                                               jint jobs) {
     return run(base_fd, jstr(env, base_name), update_fd, jstr(env, update_name), jstr(env, keys), jstr(env, title_keys),
                jstr(env, data_dir), jstr(env, work_dir), jobs);
+}
+
+JNIEXPORT jlongArray JNICALL Java_io_github_nierrecomp_Importer_inspect(JNIEnv* env, jclass, jint fd, jstring name,
+                                                                        jstring keys, jstring title_keys) {
+    std::vector<nxi::InputFile> in{{jstr(env, name), fd}};
+    const int kfd = open(jstr(env, keys).c_str(), O_RDONLY | O_CLOEXEC), tfd = open(jstr(env, title_keys).c_str(), O_RDONLY | O_CLOEXEC);
+    if (kfd >= 0) in.push_back({"prod.keys", kfd});
+    if (tfd >= 0) in.push_back({"title.keys", tfd});
+    nxi::Contents c;
+    std::string err;
+    const bool ok = nxi::inspect(in, c, err);
+    if (kfd >= 0) close(kfd);
+    if (tfd >= 0) close(tfd);
+    set_error(err);
+    if (!ok) return nullptr;
+    const jlong v[5] = {c.base, c.update, c.update_version, right_update(c) && c.title_id == c.update_of, jlong(c.title_id)};
+    jlongArray a = env->NewLongArray(5);
+    env->SetLongArrayRegion(a, 0, 5, v);
+    return a;
 }
 
 JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Importer_progress(JNIEnv* env, jclass) {
