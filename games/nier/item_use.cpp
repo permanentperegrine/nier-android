@@ -1,5 +1,6 @@
 #include "item_use.h"
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 
@@ -14,15 +15,17 @@ namespace {
 
 using namespace nx;
 
+constexpr uint64_t kPausedFrames = 4;
 constexpr uint64_t kPatience = 1'500'000'000ull, kShown = 4'000'000'000ull;  // ns
 
-uint64_t g_tick = 0, g_use = 0, g_player = 0, g_manager = 0;
+uint64_t g_tick = 0, g_use = 0, g_can_use = 0, g_player = 0, g_manager = 0, g_flags = 0;
 
 std::mutex g_lock;  // the request
 uint32_t g_id = 0;
 Answer g_answer = kNone;
 uint64_t g_since = 0;
 std::atomic<bool> g_waiting{false};
+std::atomic<uint64_t> g_played{0};  // the last frame that was played, 0: none yet
 
 void answered(Answer a) {
     g_answer = a;
@@ -49,6 +52,7 @@ uint64_t run(CPU& c, uint64_t fn, uint64_t a = 0, uint64_t b = 0) {
 void tick_hook(CPU& c) {
     const uint64_t manager = c.x[0];
     call(c, g_tick);
+    g_played.store(std::max<uint64_t>(g_frame.load(std::memory_order_relaxed), 1), std::memory_order_relaxed);
     if (!g_waiting.load(std::memory_order_relaxed)) return;
     uint32_t id;
     {
@@ -60,7 +64,9 @@ void tick_hook(CPU& c) {
     const uint64_t result = c.x[0];
     const uint32_t before = manager == ld<uint64_t>(g_manager) ? count_of(manager, id) : 0;
     uint32_t after = before, said = 0;
-    if (before && run(c, g_player)) {
+    if (before && run(c, g_player) && uint32_t(run(c, g_can_use, 0, id))) {
+        c.v[0] = {};
+        c.v[0].f32[0] = 1.0f;
         said = uint32_t(run(c, g_use, manager, id));
         after = count_of(manager, id);
     }
@@ -78,20 +84,41 @@ void install() {
     const uint64_t from = m->info->text, to = from + m->info->text_size;
     Code code;
     const char* why = "";
-    if (!find_code([&](uint64_t at) { return at >= from && at + 4 <= to ? ld<uint32_t>(m->base + at) : 0; }, code, why))
-        return log("live: items cannot be used from the panel: %s is not as expected", why);
-    g_use = m->base + code.use, g_player = m->base + code.player, g_manager = m->base + code.manager;
+    const bool found = find_code([&](uint64_t at) { return at >= from && at + 4 <= to ? ld<uint32_t>(m->base + at) : 0; }, code, why);
+    if (!found) log("live: items cannot be used from the panel: %s is not as expected", why);
+    if (!code.tick) return;
+    g_manager = m->base + code.manager, g_flags = m->base + code.flags;
     g_tick = hook_function(m->base + code.tick, tick_hook);
-    log("live: items can be used from the panel: %d (use main+%llx, tick main+%llx)", int(g_tick != 0),
-        (unsigned long long)code.use, (unsigned long long)code.tick);
+    if (!g_tick) log("live: the pause cannot be seen, nor items used");
+    if (!found || !g_tick) return;
+    g_use = m->base + code.use, g_can_use = m->base + code.can_use, g_player = m->base + code.player;
+    log("live: items can be used from the panel (use main+%llx, tick main+%llx)", (unsigned long long)code.use, (unsigned long long)code.tick);
 }
 
-bool ready() { return g_tick != 0; }
+bool ready() { return g_use != 0; }
+
+// No tick for some frames, and the frame's flags name one of its shorter updates (main+58f1ac): the first bit is the
+// pause menu's (seen on a device), the others stop the play in the same way. Without a flag it is something else, such
+// as loading. Each change is in the log with its flags.
+bool paused() {
+    const uint64_t played = g_played.load(std::memory_order_relaxed), flags = played ? ld<uint64_t>(g_flags) : 0;
+    if (!flags) return false;
+    const uint32_t a = ld<uint32_t>(flags), b = ld<uint32_t>(flags + 4);
+    const bool stopped = g_frame.load(std::memory_order_relaxed) >= played + kPausedFrames;
+    const bool now = stopped && ((a & 0x80000018u) || (b & 0x40000000u));
+    static std::atomic<int> last{0};
+    const int state = now ? 2 : stopped ? 1 : 0;
+    if (last.exchange(state) != state)
+        log("live: %s at frame %llu, flags %08x %08x", now ? "paused" : stopped ? "stopped, not paused" : "playing",
+            (unsigned long long)g_frame.load(), a, b);
+    return now;
+}
 
 void request(uint32_t id) {
     if (!ready()) return;
     std::lock_guard lk(g_lock);
     if (g_answer == kWaiting) return;  // one at a time
+    if (paused()) return g_id = id, answered(kPaused);
     g_id = id, g_answer = kWaiting, g_since = plat::monotonic_ns();
     g_waiting = true;
 }

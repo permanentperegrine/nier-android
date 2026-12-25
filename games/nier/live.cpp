@@ -400,17 +400,6 @@ void report_code(Report& r, uint64_t a, uint64_t b) {
     }
 }
 
-// The game's functions around using an item that no recording holds yet: the start of the one item_use.cpp calls, the
-// menu's test of whether an item can be used now, and what those give back.
-void report_use_code(Report& r) {
-    static const uint64_t parts[][2] = {{0x64bf2c, 0x64c204}, {0x64d5c8, 0x64df2c}, {0x64e328, 0x64e400}, {0x64e890, 0x64eb00},
-                                        {0x654500, 0x654700}, {0x7208d4, 0x720c00}, {0x2b88a8, 0x2b8f7c}, {0x2afb60, 0x2afc60}};
-    const Range text = module_ranges().text;
-    r.line("-- item use: %s", nier::use::ready() ? "ready" : "not ready");
-    for (const auto& p : parts)
-        if (const uint64_t base = main_module()->base; text.has(base + p[0]) && text.has(base + p[1])) report_code(r, base + p[0], base + p[1]);
-}
-
 // Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
 // a quest shows as a few of those.
 void record_progress(const std::vector<TextTable>& texts) {
@@ -420,7 +409,6 @@ void record_progress(const std::vector<TextTable>& texts) {
     report_save_data(r);
     report_quests(r, texts);
     report_item_records(r);
-    report_use_code(r);
 }
 
 void watch_progress() {
