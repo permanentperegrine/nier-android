@@ -56,6 +56,7 @@ final class SecondScreen extends Presentation {
 
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
+        static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
         static final String[] BUTTONS = {null, "Record this screen", "Learn item use"};
         static final int[] COMMANDS = {0, Live.RECORD_SCREEN, Live.LEARN_USE};
@@ -104,7 +105,7 @@ final class SecondScreen extends Presentation {
         private final Runnable follow = new Runnable() {
             @Override
             public void run() {
-                if (tab == 0 && (own.update() || own.frame == null && minimap.update())) postInvalidate();
+                if (tab == 0 && (own.update() || !own.seen && minimap.update())) postInvalidate();
                 mapHandler.postDelayed(this, tab == 0 ? 16 : 200);
             }
         };
@@ -355,10 +356,14 @@ final class SecondScreen extends Presentation {
         private void map(Canvas c) {
             float u = u(), left = 6 * u, top = 24 * u, right = getWidth() - left, bottom = getHeight() - 10 * u;
             place.set(left, top, right, bottom);
+            Live.OwnMap.Quad[] quads = own.frame;
+            android.graphics.Bitmap picture = own.seen ? null : minimap.picture;
+            if (quads == null && picture == null) {
+                noMap(c);
+                return;
+            }
             fill.setColor(BAR);
             c.drawRect(place, fill);
-            android.graphics.Bitmap picture = minimap.picture;
-            Live.OwnMap.Quad[] quads = own.frame;
             if (quads != null) {
                 fill.setColor(GROUND);
                 c.drawRect(place, fill);
@@ -386,9 +391,20 @@ final class SecondScreen extends Presentation {
                 float x = k % 2 == 0 ? left - m : right + m, y = k < 2 ? top - m : bottom + m;
                 c.drawRect(x - s, y - s, x + s, y + s, fill);
             }
-            text.setColor(INK);
-            String none = "The map starts when the game first shows its minimap.";
-            if (picture == null && quads == null) c.drawText(none, place.centerX() - text.measureText(none) / 2, place.centerY(), text);
+        }
+
+        /** What the game has for a save without a picture: crossed out, one of the lines broken where they meet. */
+        private void noMap(Canvas c) {
+            float m = 1.6f * u(), l = place.left - m, t = place.top - m, r = place.right + m, b = place.bottom + m;
+            fill.setColor(CROSSED);
+            c.drawRect(l, t, r, b, fill);
+            line.setColor(CROSS);
+            line.setStrokeWidth(0.3f * u());
+            c.drawRect(l, t, r, b, line);
+            c.drawLine(l, b, r, t, line);
+            float x = (r - l) * 0.46f, y = (b - t) * 0.46f;
+            c.drawLine(l, t, l + x, t + y, line);
+            c.drawLine(r - x, b - y, r, b, line);
         }
 
         private void items(Canvas c) {

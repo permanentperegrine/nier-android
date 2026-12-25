@@ -55,6 +55,22 @@ void OwnMap::learn(float map, float camera, bool elsewhere) {
     anchor_map_ = map, anchor_camera_ = camera;
 }
 
+// The camera's way since the game's last map. Jumps are cuts, of a film or to another place, and count from there anew.
+void OwnMap::travel(const float* view) {
+    float at[3];
+    for (int k = 0; k < 3; k++) at[k] = -(view[k] * view[3] + view[4 + k] * view[7] + view[8 + k] * view[11]);
+    const auto apart = [&](const float* from) { return std::hypot(at[0] - from[0], at[1] - from[1], at[2] - from[2]); };
+    if (live_ || !tracked_ || apart(last_) > 5) std::copy(at, at + 3, from_);
+    tracked_ = true;
+    std::copy(at, at + 3, last_);
+    if (!live_ && !maps_.empty() && apart(from_) > kAway) leave();
+}
+
+void OwnMap::leave() {
+    maps_.clear(), marks_.clear();
+    decided_ = anchored_ = false;
+}
+
 void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns) {
     if (view) camera_ = camera_angle(view);
     const bool camera = view || has_camera_;
@@ -73,6 +89,7 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
         else marks.push_back(q);
     }
     live_ = !maps.empty();
+    if (view) travel(view);
     if (live_) {
         // None of the pieces from before: another place. (0: its picture is not made yet.)
         const bool elsewhere = std::none_of(maps.begin(), maps.end(), [&](const MapQuad& q) {
@@ -91,9 +108,7 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
     } else if (!bare_since_) {
         bare_since_ = now_ns;
     } else if (now_ns - bare_since_ > 1500 * kMs) {
-        maps_.clear(), marks_ = std::move(marks), decided_ = anchored_ = false;
-        taken_camera_ = camera_;
-        if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;
+        leave();
     }
 }
 

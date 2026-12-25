@@ -828,8 +828,8 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
 }
 
 // The panel's own map (own_map.h). `quads`: 11 floats each, the six of the matrix, left, top, width, height, alpha, in
-// the order to draw them, around 0, 0 in the minimap's units; `ids`: their pictures. How many there are, 0 before the
-// first map, or -1 when no frame was drawn since the last call.
+// the order to draw them, around 0, 0 in the minimap's units; `ids`: their pictures. How many there are, 0 while there
+// is no map, or -1 when no frame was drawn since the last call.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env, jclass, jfloatArray quads, jlongArray ids) {
     static uint64_t last = 0;
     nx::g_own_until = nx::plat::monotonic_ns() + 2000 * nx::kMs;

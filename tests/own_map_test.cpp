@@ -90,7 +90,24 @@ int main() {
     plain.fade = 1;
     for (int k = 0; k < 100; k++) map.take({plain, seen[3]}, view, t += 33 * ms);
     now = map.now();
-    check(now.size() == 1 && now[0].picture == 4, "a place without a map");
+    check(now.empty(), "a place without a map");
+
+    // No minimap at all: kept while the camera circles the player, not when it goes on, and a cut is no way.
+    auto from = [&](float x, float turn, float* v) {  // the camera at x, 0, 0
+        const float r[9] = {std::cos(turn), 0, std::sin(turn), 0, 1, 0, -std::sin(turn), 0, std::cos(turn)};
+        for (int k = 0; k < 3; k++) v[4 * k] = r[3 * k], v[4 * k + 1] = r[3 * k + 1], v[4 * k + 2] = r[3 * k + 2], v[4 * k + 3] = -r[3 * k] * x;
+    };
+    float eye[12];
+    from(500, 0.3f, eye), map.take(seen, eye, t += 33 * ms);
+    for (int k = 0; k < 600; k++) from(500 + 8 * std::sin(0.05f * float(k)), 0.05f * float(k), eye), map.take({}, eye, t += 33 * ms);
+    check(map.now().size() == 5, "kept while the camera circles");
+    from(-900, 0, eye), map.take({}, eye, t += 33 * ms);
+    for (int k = 0; k < 100; k++) from(-900 + 0.3f * float(k), 0, eye), map.take({}, eye, t += 33 * ms);
+    check(map.now().size() == 5, "and after a cut");
+    for (int k = 100; k < 150; k++) from(-900 + 0.3f * float(k), 0, eye), map.take({}, eye, t += 33 * ms);
+    check(map.now().empty(), "not when the player walks on without one");
+    map.take(seen, eye, t += 33 * ms);
+    check(map.now().size() == 5, "back with the game's");
 
     // The open world, frame 20255: pieces around their own middle, some without a picture yet, a right angle from the camera.
     auto piece = [](uint64_t id, float x, float y, int size) {

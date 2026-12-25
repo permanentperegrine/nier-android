@@ -94,7 +94,8 @@ final class Live {
                         return t;
                     }
                 });
-        volatile Quad[] frame;  // null until the game has shown a map
+        volatile Quad[] frame;  // null while there is no map
+        volatile boolean seen;  // there has been one
 
         /** Whether there is a new one since the last call. */
         boolean update() {
@@ -119,6 +120,7 @@ final class Live {
             }
             if (out.isEmpty()) return false;  // their pictures are on the way
             frame = out.toArray(new Quad[0]);
+            seen = true;
             return true;
         }
 

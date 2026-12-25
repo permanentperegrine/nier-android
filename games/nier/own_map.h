@@ -13,6 +13,8 @@ namespace nier::live {
 
 constexpr float kMapX = 1440, kMapY = 760, kMapSide = 228;
 
+constexpr float kAway = 40;  // of the game's units (metres); the camera circles the player within some 8 of them
+
 struct MapQuad {
     uint64_t picture = 0;
     float m[6] = {};  // x = m0 u + m1 v + m2, y = m3 u + m4 v + m5
@@ -28,7 +30,9 @@ public:
     // matrix (three rows of four; null when no 3D was drawn).
     void take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns);
 
-    // What to draw, in order, around 0, 0. Empty until the game has shown a map.
+    // What to draw, in order, around 0, 0. Empty until the game has shown a map, and in a place without one: the minimap
+    // is there with nothing in it, or the camera goes on for some way (kAway) while there is none. A map that is hidden
+    // because the player stands still comes back as soon as they walk.
     std::vector<MapQuad> now() const;
 
     bool live() const { return live_; }        // the last frame's own, not kept ones
@@ -39,10 +43,14 @@ public:
 
 private:
     void learn(float map, float camera, bool elsewhere);
+    void travel(const float* view);
+    void leave();
 
     std::vector<MapQuad> maps_, marks_;
     bool live_ = false, follows_ = false, has_camera_ = false;
     float camera_ = 0, taken_camera_ = 0;  // now, and with the last own map
+    bool tracked_ = false;  // travel(): where the camera was with the last map, or after its last jump, and just now
+    float from_[3] = {}, last_[3] = {};
     float player_x_ = kMapX, player_y_ = kMapY;
     uint64_t bare_since_ = 0;  // the minimap is there, without a map
     bool decided_ = false, anchored_ = false;  // learn()
