@@ -299,8 +299,9 @@ void record_draws(const char* what, const char* frames = "1") {
 
 // The player's data around their items has the layout of a save (the items at 0x30570 of it, and the next copy in the
 // game's globals starts 0x39ed0 after), so the quests' states should be in it: all of it, and what differs in the copies.
+constexpr uint64_t kItems = 0x30570, kSize = 0x39ed0;
+
 void report_save_data(Report& r) {
-    constexpr uint64_t kItems = 0x30570, kSize = 0x39ed0;
     if (!g_players) return r.line("-- player's data: not found");
     std::vector<uint32_t> own(kSize / 4), other(kSize / 4);
     read_memory(g_players - kItems, own.data(), kSize);
@@ -341,6 +342,31 @@ void report_quests(Report& r, const std::vector<TextTable>& tables) {
         r.line("list %s: %u of %u bytes, %s", where(l.address).c_str(), l.count, l.stride, l.hex ? "hex" : "decimal");
         report_words(r, l.address, int(std::min<uint32_t>(l.count * l.stride / 4, 2048)));
     }
+}
+
+// Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
+// a quest shows as a few of those.
+void record_progress(const std::vector<TextTable>& texts) {
+    Report r;
+    log("live: recording the player's data");
+    report_header(r, "progress");
+    report_save_data(r);
+    report_quests(r, texts);
+}
+
+void watch_progress() {
+    static WordWatch watch;
+    static uint64_t of = 0;
+    static int lines = 0;
+    if (!g_players || lines > 6000) return;
+    if (of != g_players) watch = WordWatch(), of = g_players;
+    std::vector<uint32_t> now(kSize / 4);
+    if (!read_memory(g_players - kItems, now.data(), kSize)) return;
+    const auto changes = watch.look(now);
+    if (changes.empty()) return;
+    Report r;
+    r.line("progress at frame %llu:", (unsigned long long)g_frame.load());
+    for (const WordWatch::Change& c : changes) r.line("%05x %x -> %x", c.index * 4, c.before, c.after), lines++;
 }
 
 void record_screen() {
@@ -558,7 +584,8 @@ void run() {
     while (g_frame.load() < 300 || heap_ranges().empty() || !main_module()) plat::sleep_ns(500'000'000ll);
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
     int turn = 0, pickups = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
-    bool named = false, map_recorded = false;
+    bool named = false, map_recorded = false, progress_recorded = false;
+    std::vector<TextTable> texts_seen;
     uint64_t items = 0;
     for (;;) {
         int command = 0;
@@ -584,8 +611,13 @@ void run() {
         items = now;
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.
-        const bool sure = std::any_of(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return c.changes > 0; });
-        if (!sure && turn % (g_tables.empty() ? 15 : 75) == 1) find_items(false);
+        const auto globals = std::count_if(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return module_ranges().data.has(c.table.address); });
+        const bool sure = globals >= 2;  // the save's and the player's
+        if (sure) {
+            watch_progress();
+            if (!progress_recorded && !texts_seen.empty()) progress_recorded = true, record_progress(texts_seen), texts_seen.clear();
+        }
+        if (!sure && turn % (g_tables.empty() ? 15 : 30) == 1) find_items(false);
         if (!sure && turn >= next_scan) {
             find_items(true);
             if (g_names.empty()) named = false;  // the names may have been loaded since
@@ -594,7 +626,9 @@ void run() {
         if (!g_tables.empty() && !named) {
             named = true;
             std::string how = "the game's texts";
-            auto names = item_titles(find_text_tables(everything(), 60000));
+            auto texts = find_text_tables(everything(), 60000);
+            auto names = item_titles(texts);
+            if (!progress_recorded) texts_seen = std::move(texts);
             if (names.size() < 50) names = find_item_names(everything(), how);
             log("live: %zu item names: %s", names.size(), how.c_str());
             std::lock_guard lk(g_lock);

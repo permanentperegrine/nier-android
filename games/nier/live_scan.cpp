@@ -118,6 +118,9 @@ std::vector<ItemTable> find_item_tables(const std::vector<Range>& ranges) {
 
 int players_table(const std::vector<TableState>& tables) {
     int best = -1;
+    if (std::count_if(tables.begin(), tables.end(), [](const TableState& t) { return t.global; }) >= 2)
+        for (size_t k = tables.size(); k-- > 0;)
+            if (tables[k].global) return int(k);
     auto rank = [&](const TableState& t) {
         const auto same = std::count_if(tables.begin(), tables.end(), [&](const TableState& o) { return o.money == t.money; });
         return std::tuple(t.changes, t.global, same == 1, t.used);
@@ -200,6 +203,20 @@ std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges
     how += ", pointers " + std::to_string(pointers[0].size()) + "/" + std::to_string(pointers[1].size()) + "/" +
            std::to_string(pointers[2].size());
     from(pointers, true);
+    return out;
+}
+
+std::vector<WordWatch::Change> WordWatch::look(const std::vector<uint32_t>& now) {
+    std::vector<Change> out;
+    if (now.size() != last_.size()) {
+        last_ = now, times_.assign(now.size(), 0);
+        return out;
+    }
+    for (size_t k = 0; k < now.size(); k++)
+        if (now[k] != last_[k] && times_[k] < kNoisy) out.push_back({uint32_t(k), last_[k], now[k]});
+    last_ = now;
+    if (out.size() > kLoad) out.clear();
+    for (const Change& c : out) times_[c.index]++;
     return out;
 }
 
