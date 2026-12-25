@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <utility>
 
 #include "nvn_draw_state.h"
 #include "nvn_readback.h"
@@ -42,6 +43,7 @@ UiFrame g_quads;
 std::map<uint64_t, Part> g_parts;  // by texture contents and place in it
 size_t g_pictures = 0;
 Pending g_pending[4];
+UiQuadCounts g_counts;
 GpuImage g_canvas, g_white;
 VkImageView g_canvas_view = VK_NULL_HANDLE;
 bool g_failed = false;
@@ -235,6 +237,12 @@ void set_ui_quad_watch(UiQuadWatch watch) {
     g_watched = true;  // from here on the replay reads g_watch
 }
 
+UiQuadCounts take_ui_quad_counts() {
+    UiQuadCounts c = std::exchange(g_counts, {});
+    c.pictures = g_pictures, c.failed = g_failed;
+    return c;
+}
+
 void forget_ui_picture(uint64_t id) {
     std::lock_guard lk(g_lock);
     g_forget.push_back(id);
@@ -254,26 +262,37 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
     const bool icons = fs->hash == w.icons_fs;
     if ((!icons && fs->hash != w.fs) || vs->hash != w.vs || mode != 4 || !w.wanted()) return;
     const int count = indexed ? c.i[0] : c.i[1];
-    if (count < 6 || count % 6 != 0 || (!icons && count != 6)) return;
+    g_counts.draws++;
+    if (count < 6 || count % 6 != 0 || (!icons && count != 6)) return void(g_counts.other_shape++);
     float space[40], block[28];
     if (!block_floats(0, space, 40) || !block_floats(1, block, 28)) return;
     // Block 0: two matrices (none here), then 1600x900 units to the screen.
     if (space[0] != 1 || space[3] != 0 || space[5] != 1 || space[7] != 0 || std::fabs(space[32] * kWide - 2) > 0.01f) {
+        g_counts.other_space++;
         static bool said = false;
         if (!said) said = true, log("nvn: ui quads: another space than expected, left out");
         return;
     }
+    // The picture and then the mask, which the GPU draws. A picture the GPU has copied into place counts as drawn too.
     uint64_t texture = 0, mask = 0;
     for (const ResolvedTexture& r : g_textures.resolved) {
         const Texture* x = r.texture ? get<Texture>(r.texture) : nullptr;
         if (!x || !x->image) continue;
-        (x->image->rendered ? mask : texture) = r.texture;
+        if (!texture) texture = r.texture;
+        else if (r.texture == texture) continue;
+        else if (x->image->rendered) mask = r.texture;
+        else mask = texture, texture = r.texture;
     }
-    if (!texture) return;
+    if (!texture) return void(g_counts.no_texture++);
+    if (get<Texture>(texture)->image->rendered) g_counts.gpu_texture++;
     const Texture& x = *get<Texture>(texture);
 
     const uint64_t key = texture_key(texture, x);
-    for (int quad = 0; quad * 6 < count && g_quads.quads.size() < 256; quad++) {
+    for (int quad = 0; quad * 6 < count; quad++) {
+        if (g_quads.quads.size() >= 256) {
+            g_counts.full++;
+            break;
+        }
         float uv0[2], uv1[2], lo[2], hi[2], colour[4], most[4];
         if (!corners(0, 2, indexed, c, quad, lo, hi) || !corners(1, 2, indexed, c, quad, uv0, uv1) ||
             !corners(3, 4, indexed, c, quad, colour, most) || hi[0] - lo[0] < 0.01f || hi[1] - lo[1] < 0.01f)
@@ -281,6 +300,11 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         UiQuad q;
         q.m[0] = block[0], q.m[1] = block[1], q.m[2] = block[3], q.m[3] = block[4], q.m[4] = block[5], q.m[5] = block[7];
         q.icon = icons;
+        if (icons) {  // the shader draws other things than the map's as well
+            const float u = (lo[0] + hi[0]) / 2, v = (lo[1] + hi[1]) / 2;
+            const float px = q.m[0] * u + q.m[1] * v + q.m[2], py = q.m[3] * u + q.m[4] * v + q.m[5];
+            if (!(px >= w.icons_area[0] && py >= w.icons_area[1] && px <= w.icons_area[2] && py <= w.icons_area[3])) continue;
+        }
         q.left = lo[0], q.top = lo[1], q.right = hi[0], q.bottom = hi[1];
         q.texture_width = int(x.width), q.texture_height = int(x.height);
         q.fade = block[23];
@@ -312,6 +336,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
                     (unsigned long long)texture, x.width, x.height);
             }
         }
+        g_counts.quads++, g_counts.no_picture += !q.picture;
         g_quads.quads.push_back(q);
     }
 }

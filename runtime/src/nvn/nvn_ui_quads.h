@@ -36,12 +36,20 @@ struct UiPicture {
 };
 struct UiQuadWatch {
     std::string vs, fs, icons_fs;  // the quads' shaders (ShaderInfo::hash)
+    float icons_area[4] = {0, 0, 1600, 900};  // left, top, right, bottom: icons with their middle elsewhere are left out
     std::string view_vs, view_fs;  // a draw of every 3D frame whose vertex uniform block 0 starts with the view matrix
     std::function<bool()> wanted;  // false costs nothing
     // On the thread that replays the game's commands.
     std::function<void(const UiFrame&)> frame;
     std::function<void(UiPicture&&)> picture;
 };
+// What became of the watched draws since the last call, for a log line.
+struct UiQuadCounts {
+    uint32_t draws = 0, quads = 0, other_shape = 0, other_space = 0, no_texture = 0, gpu_texture = 0, no_picture = 0, full = 0;
+    size_t pictures = 0;
+    bool failed = false;
+};
+UiQuadCounts take_ui_quad_counts();  // on the replay's thread
 void set_ui_quad_watch(UiQuadWatch watch);  // once, from any thread
 void forget_ui_picture(uint64_t id);        // made again when it is drawn again
 

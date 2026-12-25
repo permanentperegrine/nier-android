@@ -109,12 +109,14 @@ final class Live {
             ArrayList<Quad> out = new ArrayList<>(n);
             for (int k = 0; k < n; k++) {
                 int f = k * FLOATS;
-                Picture p = find(ids[k], quads[f + 6] >= 0 && quads[f + 7] >= 0, now);
+                Picture p = find(ids[k], quads[f + 8] >= 256 && quads[f + 9] >= 256, now);  // OwnMap::is_map
                 if (p != null) out.add(quad(p.bitmap, quads, f));
             }
-            if (pictures.size() > 40)
-                for (java.util.Iterator<Picture> i = pictures.values().iterator(); i.hasNext();)
-                    if (now - i.next().used > 60000) i.remove();
+            // A large map takes 20 MB, and the open world has many.
+            for (java.util.Iterator<Picture> i = pictures.values().iterator(); i.hasNext();) {
+                Picture p = i.next();
+                if (now - p.used > (p.map ? 10000 : 60000)) i.remove();
+            }
             if (out.isEmpty()) return false;  // their pictures are on the way
             frame = out.toArray(new Quad[0]);
             return true;
@@ -142,7 +144,7 @@ final class Live {
             }
             p.used = now;
             // The maps are small pictures of plain areas: larger ones with sharp edges replace them when they are done.
-            if (p.map && !p.sharp) {
+            if (p.map && !p.sharp && maps() <= 16) {
                 p.sharp = true;
                 final Picture q = p;
                 final int times = p.bitmap.getWidth() > 512 ? 2 : 3;
@@ -155,6 +157,12 @@ final class Live {
                 });
             }
             return p;
+        }
+
+        private int maps() {
+            int n = 0;
+            for (Picture p : pictures.values()) if (p.map) n++;
+            return n;
         }
 
         private static android.graphics.Bitmap load(long id, int times) {

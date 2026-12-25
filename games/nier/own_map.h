@@ -7,7 +7,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <vector>
 
 namespace nier::live {
@@ -34,21 +33,20 @@ public:
 
     bool live() const { return live_; }        // the last frame's own, not kept ones
     bool turns() const { return follows_; }    // the map is known to turn with the camera
-    static bool is_map(const MapQuad& q) { return q.left >= 0 && q.top >= 0; }  // else a mark, around its own middle
+    // Else a mark, around its own middle. The open world's map is of many pieces that are around theirs too, so the size
+    // tells: marks are up to some 190 wide.
+    static bool is_map(const MapQuad& q) { return !q.icon && q.right - q.left >= 256 && q.bottom - q.top >= 256; }
 
 private:
-    struct Angles {
-        uint64_t at;
-        float map, camera;
-    };
-    void learn(float map, float camera, uint64_t now_ns);
+    void learn(float map, float camera, bool elsewhere);
 
     std::vector<MapQuad> maps_, marks_;
     bool live_ = false, follows_ = false, has_camera_ = false;
     float camera_ = 0, taken_camera_ = 0;  // now, and with the last own map
     float player_x_ = kMapX, player_y_ = kMapY;
     uint64_t bare_since_ = 0;  // the minimap is there, without a map
-    std::deque<Angles> angles_;
+    bool decided_ = false, anchored_ = false;  // learn()
+    float anchor_map_ = 0, anchor_camera_ = 0;
 };
 
 }  // namespace nier::live

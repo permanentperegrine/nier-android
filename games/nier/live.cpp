@@ -645,6 +645,20 @@ void take_quads(const nvn::UiFrame& frame) {
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
     if (g_own.live()) g_own_seen = true;
+    static uint64_t frames = 0, live = 0, reported = now;  // a line every 20 s, for the exported logs
+    frames++, live += g_own.live();
+    if (now - reported > 20'000 * kMs) {
+        const nvn::UiQuadCounts c = nvn::take_ui_quad_counts();
+        size_t maps = 0;
+        const auto shown = g_own.now();
+        for (const MapQuad& q : shown) maps += OwnMap::is_map(q);
+        log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
+            "out %u %u %u %u, from the GPU %u, without a picture %u, pictures %zu and %zu%s",
+            (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
+            shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full, c.gpu_texture,
+            c.no_picture, c.pictures, g_own_pictures.size(), c.failed ? ", FAILED" : "");
+        frames = live = 0, reported = now;
+    }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
         logged++;
         log("live: own map at frame %llu: %s, %zu quads, camera %s, %s", (unsigned long long)g_frame.load(),
@@ -672,6 +686,8 @@ void watch_quads() {
     nvn::UiQuadWatch w;
     w.vs = "ab24a4dfd53a980a", w.fs = "8eef74323465ece6";            // what is inside the minimap, and nothing else
     w.icons_fs = "c6c2e21bcb763c56";                                 // the objective, save points, ...
+    const float side = kMapSide / 2 + 12, area[4] = {kMapX - side, kMapY - side, kMapX + side, kMapY + side};
+    std::copy(area, area + 4, w.icons_area);
     w.view_vs = "833624c03e17b4ae", w.view_fs = "089e6f0adee3a387";  // a full-screen pass of the 3D
     w.wanted = [] { return plat::monotonic_ns() < g_own_until.load(); };
     w.frame = take_quads;
@@ -813,6 +829,7 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
 // first map, or -1 when no frame was drawn since the last call.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env, jclass, jfloatArray quads, jlongArray ids) {
     static uint64_t last = 0;
+    nx::g_own_until = nx::plat::monotonic_ns() + 2000 * nx::kMs;
     std::vector<nier::live::MapQuad> now;
     {
         std::lock_guard lk(nx::g_own_lock);

@@ -83,7 +83,7 @@ final class SecondScreen extends Presentation {
         final Live.OwnMap own = new Live.OwnMap();
         final Live.Minimap minimap = new Live.Minimap();  // until there is one of our own
         private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final android.graphics.RectF square = new android.graphics.RectF();
+        private final android.graphics.RectF place = new android.graphics.RectF();
 
         Panel(Context c) {
             super(c);
@@ -146,7 +146,7 @@ final class SecondScreen extends Presentation {
             invalidate();
         }
 
-        // Sizes follow the shorter side, so one layout fits a nearly square lower screen and a wide external one.
+        // Sizes follow the shorter side, so one layout fits a nearly place lower screen and a wide external one.
         private float u() { return Math.min(getWidth(), getHeight()) / 100f; }
 
         private float tabLeft(int k) { return 4 * u() + k * (getWidth() - 8 * u()) / TABS.length; }
@@ -257,7 +257,7 @@ final class SecondScreen extends Presentation {
                         fillRows();
                         invalidate();
                     }
-            } else if (tab == 0 && square.contains(x, y)) {
+            } else if (tab == 0 && place.contains(x, y)) {
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - tapped < 350) {
                     across = ACROSS;
@@ -305,12 +305,14 @@ final class SecondScreen extends Presentation {
             ornament(c, 18 * u, 1);
             ornament(c, h - 6 * u, 1);
 
-            text.setTextSize(9 * u);
-            text.setLetterSpacing(0.12f);
-            text.setColor(BAR);
-            c.drawText(TABS[tab], 4.8f * u, 33.8f * u, text);
-            text.setColor(INK);
-            c.drawText(TABS[tab], 4 * u, 33 * u, text);
+            if (tab != 0) {  // the map takes the title's place
+                text.setTextSize(9 * u);
+                text.setLetterSpacing(0.12f);
+                text.setColor(BAR);
+                c.drawText(TABS[tab], 4.8f * u, 33.8f * u, text);
+                text.setColor(INK);
+                c.drawText(TABS[tab], 4 * u, 33 * u, text);
+            }
 
             text.setTextSize(4 * u);
             text.setLetterSpacing(0.04f);
@@ -328,24 +330,17 @@ final class SecondScreen extends Presentation {
             text.setColor(INK);
             text.setTextSize(3.2f * u);
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
-            if (tab == 0) narrow(c, s);
+            if (tab == 0) label(c, s);
             else c.drawText(s, w - 4 * u - text.measureText(s), 33 * u, text);
         }
 
-        /** The status above the button, in the column that the map leaves free. */
-        private void narrow(Canvas c, String s) {
-            java.util.ArrayList<String> rows = new java.util.ArrayList<>();
-            while (!s.isEmpty()) {
-                int n = text.breakText(s, true, 34 * u(), null);
-                if (n < s.length() && s.lastIndexOf(' ', n) > 0) n = s.lastIndexOf(' ', n);
-                rows.add(s.substring(0, n));
-                s = s.substring(n).trim();
-            }
-            float y = buttonTop() - 3 * u() - (rows.size() - 1) * 4.6f * u();
-            for (String row : rows) {
-                c.drawText(row, 4 * u(), y, text);
-                y += 4.6f * u();
-            }
+        /** The status in a corner of the map. */
+        private void label(Canvas c, String s) {
+            if (s.isEmpty()) return;
+            float u = u(), bottom = place.bottom - 2 * u, left = place.left + 2 * u;
+            fill.setColor(PAPER);
+            c.drawRect(left, bottom - 6 * u, left + text.measureText(s) + 4 * u, bottom, fill);
+            c.drawText(s, left + 2 * u, bottom - 1.9f * u, text);
         }
 
         private void lines(Canvas c, String... rows) {
@@ -356,22 +351,21 @@ final class SecondScreen extends Presentation {
             }
         }
 
-        // The map in a frame like the game's, as large as it fits beside the title and the button.
+        // The map in a frame like the game's, over the whole width.
         private void map(Canvas c) {
-            float u = u(), top = 24 * u, side = Math.min(getHeight() - 10 * u - top, getWidth() - 48 * u);
-            float left = 42 * u + (getWidth() - 48 * u - side) / 2;
-            square.set(left, top, left + side, top + side);
+            float u = u(), left = 6 * u, top = 24 * u, right = getWidth() - left, bottom = getHeight() - 10 * u;
+            place.set(left, top, right, bottom);
             fill.setColor(BAR);
-            c.drawRect(square, fill);
+            c.drawRect(place, fill);
             android.graphics.Bitmap picture = minimap.picture;
             Live.OwnMap.Quad[] quads = own.frame;
             if (quads != null) {
                 fill.setColor(GROUND);
-                c.drawRect(square, fill);
+                c.drawRect(place, fill);
                 c.save();
-                c.clipRect(square);
-                c.translate(square.centerX(), square.centerY());
-                float scale = side / (228 * across);
+                c.clipRect(place);
+                c.translate(place.centerX(), place.centerY());
+                float scale = Math.min(place.width(), place.height()) / (228 * across);
                 c.scale(scale, scale);
                 for (Live.OwnMap.Quad q : quads) {
                     smooth.setAlpha(q.alpha);
@@ -380,18 +374,21 @@ final class SecondScreen extends Presentation {
                 smooth.setAlpha(255);
                 c.restore();
             } else if (picture != null) {
-                c.drawBitmap(picture, null, square, smooth);
+                float side = Math.min(place.width(), place.height()) / 2, x = place.centerX(), y = place.centerY();
+                c.drawBitmap(picture, null, new android.graphics.RectF(x - side, y - side, x + side, y + side), smooth);
             }
             float m = 1.6f * u, s = 0.8f * u;
             line.setColor(INK);
             line.setStrokeWidth(0.4f * u);
-            c.drawRect(left - m, top - m, left + side + m, top + side + m, line);
+            c.drawRect(left - m, top - m, right + m, bottom + m, line);
             fill.setColor(INK);
             for (int k = 0; k < 4; k++) {
-                float x = k % 2 == 0 ? left - m : left + side + m, y = k < 2 ? top - m : top + side + m;
+                float x = k % 2 == 0 ? left - m : right + m, y = k < 2 ? top - m : bottom + m;
                 c.drawRect(x - s, y - s, x + s, y + s, fill);
             }
-            if (picture == null && quads == null) lines(c, "It starts when", "the game first", "shows its", "minimap.");
+            text.setColor(INK);
+            String none = "The map starts when the game first shows its minimap.";
+            if (picture == null && quads == null) c.drawText(none, place.centerX() - text.measureText(none) / 2, place.centerY(), text);
         }
 
         private void items(Canvas c) {

@@ -37,21 +37,22 @@ bool player_of(const std::vector<MapQuad>& marks, float& x, float& y) {
 
 }  // namespace
 
-// Whether the map turns with the camera: they agree, or have kept the same angle between them while the camera turned.
-void OwnMap::learn(float map, float camera, uint64_t now_ns) {
-    if (!angles_.empty() && now_ns - angles_.back().at < 100 * kMs) return;
-    angles_.push_back({now_ns, map, camera});
-    while (angles_.size() > 60) angles_.pop_front();
-    if (std::fabs(difference(map, camera)) < 3 * kDegree) {
-        follows_ = true;
+// Whether the map turns with the camera. Known once the camera has turned some way: the map has by as much, or not.
+// Until then: they are a number of right angles apart (none in the city, one in the open world). The map can be a frame
+// behind the camera, some degrees in a quick turn, so what is in between changes nothing.
+void OwnMap::learn(float map, float camera, bool elsewhere) {
+    if (elsewhere) decided_ = anchored_ = false;
+    if (!decided_) follows_ = std::fabs(std::remainder(map - camera, kTurn / 4)) < 3 * kDegree;
+    if (!anchored_) {
+        anchored_ = true, anchor_map_ = map, anchor_camera_ = camera;
         return;
     }
-    float turned = 0, off = 0;
-    for (const Angles& a : angles_) {
-        turned = std::max(turned, std::fabs(difference(a.camera, camera)));
-        off = std::max(off, std::fabs(difference(a.map - a.camera, map - camera)));
-    }
-    follows_ = turned > 15 * kDegree && off < 3 * kDegree;
+    const float turned = difference(camera, anchor_camera_), with = difference(map, anchor_map_);
+    if (std::fabs(turned) < 25 * kDegree) return;
+    const float off = std::fabs(difference(with, turned));
+    if (off < 10 * kDegree) decided_ = follows_ = true;
+    else if (off > 0.6f * std::fabs(turned)) decided_ = true, follows_ = false;
+    anchor_map_ = map, anchor_camera_ = camera;
 }
 
 void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns) {
@@ -68,15 +69,19 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
         }
         // Without a map the game fills the window with a plain picture: also as soon as its minimap begins to go.
         if (q.texture_width <= 16 && q.texture_height <= 16) bare = true;
-        else if (is_map(q)) maps.push_back(q);
+        else if (is_map(q)) maps.push_back(q);  // the open world's pieces without a picture are bare as well
         else marks.push_back(q);
     }
     live_ = !maps.empty();
     if (live_) {
+        // None of the pieces from before: another place. (0: its picture is not made yet.)
+        const bool elsewhere = std::none_of(maps.begin(), maps.end(), [&](const MapQuad& q) {
+            return !q.picture || std::any_of(maps_.begin(), maps_.end(), [&](const MapQuad& o) { return o.picture == q.picture; });
+        });
         maps_ = std::move(maps), marks_ = std::move(marks);
         if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;
         taken_camera_ = camera_, bare_since_ = 0;
-        if (camera) learn(map_angle(maps_.front()), camera_, now_ns);
+        if (camera) learn(map_angle(maps_.front()), camera_, elsewhere);
         return;
     }
     // There for a while without one, and not going: a place that has no map.
@@ -86,7 +91,7 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
     } else if (!bare_since_) {
         bare_since_ = now_ns;
     } else if (now_ns - bare_since_ > 1500 * kMs) {
-        maps_.clear(), marks_ = std::move(marks), angles_.clear();
+        maps_.clear(), marks_ = std::move(marks), decided_ = anchored_ = false;
         taken_camera_ = camera_;
         if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;
     }

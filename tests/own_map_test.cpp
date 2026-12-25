@@ -92,6 +92,36 @@ int main() {
     now = map.now();
     check(now.size() == 1 && now[0].picture == 4, "a place without a map");
 
+    // The open world, frame 20255: pieces around their own middle, some without a picture yet, a right angle from the camera.
+    auto piece = [](uint64_t id, float x, float y, int size) {
+        return quad(id, -0.327f, 0.211f, x, y, 512, 512, size);
+    };
+    const std::vector<MapQuad> open = {piece(20, 1217.36f, 2305.53f, 8), piece(21, 1529.86f, 1088.34f, 1024),
+                                       piece(22, 1195.95f, 872.88f, 1024), piece(23, 1745.32f, 754.44f, 1024),
+                                       piece(24, 1411.42f, 538.97f, 1024), quad(4, 0.05f, 0.698f, 1440.4f, 754.42f, 25, 17, 1024)};
+    const float open_view[12] = {-0.84f, 0, 0.542f, 0, 0.036f, 0.998f, 0.057f, 0, -0.541f, 0.067f, -0.838f, 0};
+    map.take(open, open_view, t += 33 * ms);
+    now = map.now();
+    check(map.live() && map.turns() && now.size() == 5 && now[0].picture == 21 && now[4].picture == 4, "the open world's pieces are a map");
+    auto moved = open;
+    for (MapQuad& q : moved)
+        if (q.right > 500) q.m[2] += 30;
+    map.take(moved, open_view, t += 33 * ms);
+    check(std::fabs(map.now()[0].m[2] - now[0].m[2] - 30) < 0.01f, "it moves on with the player");
+    for (int k = 0; k < 600; k++) map.take(moved, open_view, t += 33 * ms);  // straight on for long
+    check(map.turns(), "still known to turn");
+    for (int k = 0; k < 10; k++) map.take({}, later, t += 33 * ms);
+    const float open_angle = std::atan2(map.now()[0].m[1], map.now()[0].m[0]) * 57.29578f;
+    check(std::fabs(std::remainder(open_angle - (147.2f + 155.9f + 122.8f), 360.0f)) < 1.5f, "and turned with the camera when kept");
+
+    // A quick turn with the map a frame behind.
+    OwnMap quick;
+    for (int k = 0; k < 40; k++) {
+        const float a = 0.09f * float(k), v[12] = {std::sin(a), 0, -std::cos(a)}, b = a - 0.09f;
+        quick.take({quad(1, std::cos(b), std::sin(b), 900, 300, 0, 0, 1024)}, v, t += 16 * ms);
+    }
+    check(quick.turns(), "a map one frame behind the camera turns with it");
+
     // The prologue's map is at another angle than the camera, whatever that does: it is not turned.
     OwnMap other;
     std::vector<MapQuad> fixed = {quad(6, 0.46f, 0.196f, 1272.03f, 692.5f, 0, 0, 512)};
