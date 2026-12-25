@@ -1099,9 +1099,11 @@ public class Launcher extends Activity {
                 sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last MB)" : "").append(" ===\n");
                 sb.append(tail(nxLogPrev, LOG_TAIL));
             }
-            File probe = new File(dl, "nier-probe.txt");  // the second screen's recordings (live.cpp)
-            if (probe.canRead()) {
-                sb.append("\n=== nier-probe.txt").append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");
+            // The second screen's recordings (live.cpp).
+            for (String name : new String[] {"nier-progress.txt", "nier-probe.txt"}) {
+                File probe = new File(dl, name);
+                if (!probe.canRead()) continue;
+                sb.append("\n=== ").append(name).append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");
                 sb.append(tail(probe, PROBE_TAIL));
             }
             try (FileWriter w = new FileWriter(out)) {

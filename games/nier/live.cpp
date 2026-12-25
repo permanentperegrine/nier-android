@@ -182,12 +182,20 @@ void poll_items() {
 
 // ---- recordings ----
 
+constexpr const char* kProgress = "nier-progress.txt";
+
 class Report {
 public:
-    Report() {
-        const std::string dir = plat::data_root() + "/../Download";
-        file_ = plat::fopen_utf8(dir + "/nier-probe.txt", "ab");
-        if (!file_) log("live: cannot write Download/nier-probe.txt");
+    // Both in Download: "nier-probe.txt" with the draws, several MB each, and "nier-progress.txt" for what they would push
+    // out of the exported logs (the end of each file), begun anew when it is that large.
+    explicit Report(const char* name = "nier-probe.txt") {
+        const std::string path = plat::data_root() + "/../Download/" + name;
+        file_ = plat::fopen_utf8(path, "ab");
+        if (file_ && std::fseek(file_, 0, SEEK_END) == 0 && std::ftell(file_) > (6 << 20) && std::strcmp(name, kProgress) == 0) {
+            std::fclose(file_);
+            file_ = plat::fopen_utf8(path, "wb");
+        }
+        if (!file_) log("live: cannot write Download/%s", name);
     }
     ~Report() {
         if (file_) std::fclose(file_);
@@ -287,7 +295,7 @@ void report_draws(Report& r, const char* frames = "1") {
     }
 }
 
-// What the picture is drawn from, quickly: when the minimap shows for the first time, after a pickup, and on request.
+// What the picture is drawn from, quickly: when the minimap shows for the first time and on request.
 void record_draws(const char* what, const char* frames = "1") {
     Report r;
     if (!r.ok()) return status("Could not write to the Download folder");
@@ -378,7 +386,7 @@ void report_item_records(Report& r) {
 // Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
 // a quest shows as a few of those.
 void record_progress(const std::vector<TextTable>& texts) {
-    Report r;
+    Report r(kProgress);
     log("live: recording the player's data");
     report_header(r, "progress");
     report_save_data(r);
@@ -396,7 +404,7 @@ void watch_progress() {
     if (!read_memory(g_players - kItems, now.data(), kSize)) return;
     const auto changes = watch.look(now);
     if (changes.empty()) return;
-    Report r;
+    Report r(kProgress);
     r.line("progress at frame %llu:", (unsigned long long)g_frame.load());
     for (const WordWatch::Change& c : changes) r.line("%05x %x -> %x", c.index * 4, c.before, c.after), lines++;
 }
@@ -405,7 +413,7 @@ void watch_progress() {
 // needed to have the game use one that is tapped on the panel; writing the count would be no use of the item.
 void learn_use() {
     if (!g_players) return status("Load a save first");
-    Report r;
+    Report r(kProgress);
     if (!r.ok()) return status("Could not write to the Download folder");
     const uint64_t from = g_players, to = std::min<uint64_t>(from + kItemSlots * sizeof(Slot), (from & ~4095ull) + 4096);
     auto counts = [&] {
@@ -695,15 +703,6 @@ void watch_quads() {
     nvn::set_ui_quad_watch(std::move(w));
 }
 
-// How many items the player has in all.
-uint64_t item_count() {
-    std::lock_guard lk(g_lock);
-    uint64_t n = 0;
-    for (const Slot& s : g_items)
-        if (slot_used(s)) n += s.count;
-    return n;
-}
-
 void run() {
     plat::set_thread_name("nier-live");
     setpriority(PRIO_PROCESS, gettid(), 10);  // the game's threads go first
@@ -712,10 +711,9 @@ void run() {
     // The first seconds load the most; there is nothing to show before the game is up.
     while (g_frame.load() < 300 || heap_ranges().empty() || !main_module()) plat::sleep_ns(500'000'000ll);
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
-    int turn = 0, pickups = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
+    int turn = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
     bool named = false, map_recorded = false, progress_recorded = false;
     std::vector<TextTable> texts_seen;
-    uint64_t items = 0;
     for (;;) {
         int command = 0;
         {
@@ -735,10 +733,6 @@ void run() {
         if (g_map_seen && !g_own_seen && !map_recorded) map_recorded = true, record_draws("minimap");
         if (turn++ % 3) continue;
         poll_items();
-        // The first pickups: their text at the bottom right was missing. More at once is a save being loaded.
-        const uint64_t now = item_count();
-        if (items && now > items && now - items <= 10 && pickups < 3) pickups++, record_draws("pickup", "3 20");  // the text types itself in
-        items = now;
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.
         const auto globals = std::count_if(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return module_ranges().data.has(c.table.address); });
