@@ -92,6 +92,18 @@ uint64_t hash_memory(const uint8_t* p, uint64_t size) {
     return r;
 }
 
+// A block-linear texture the CPU may keep writing without a flush: one level, a single 2D image of 512 KB to 4 MB. NieR
+// keeps the glyphs of its texts in a 2048x2048 ASTC one and adds them as they are needed; uploaded once, it lacked the
+// ones of the item pickup log, which showed its cursor alone. NX_ATLAS_CHECK=0: uploaded once, as before.
+bool atlas_like(const Texture& t) {
+    static const bool on = [] {
+        const char* e = std::getenv("NX_ATLAS_CHECK");
+        return !(e && e[0] == '0');
+    }();
+    return on && !t.stride && t.levels <= 1 && t.depth <= 1 && t.samples <= 1 && !(t.flags & 0x8) &&  // 0x8: a target
+           t.storage_size >= (512u << 10) && t.storage_size <= kUploadHashMax;
+}
+
 // A pitch-linear texture the GPU does not write: did the CPU change it since the last upload?
 // NX_TRACE_VIDEO: what the film's planes (pitch-linear, 640x360 and more) went through.
 bool film_plane(const Texture& t) { return t.stride && uint64_t(t.width) * t.height >= 640 * 360; }
@@ -114,6 +126,21 @@ void check_linear_content(Texture& t) {
         const char* e = std::getenv("NX_HASH_SMALL");
         return e ? std::strtoull(e, nullptr, 10) : 0;
     }();
+    if (t.memory && t.image && t.image->upload_hash && !t.image->rendered && !t.image->texels && !t.image->hud &&
+        atlas_like(t)) {
+        // Compared with what the image holds, not with this texture's last check: textures may share an image.
+        // About 1 ms for 2 MB: each texture every 8th frame, and one of them per frame unless it has waited for 30.
+        static uint64_t last = 0;
+        if (t.hashed_submit && t.hashed_submit + (last == frame ? 30 : 8) > frame) return;
+        t.hashed_submit = last = frame;
+        if (hash_memory(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size) == t.image->upload_hash) return;
+        t.mark_dirty(0, UINT64_MAX);
+        static uint64_t n = 0;
+        if (++n <= 20 || n % 100 == 0)
+            log("nvn: block-linear texture %ux%u f%x at %llx changed by the CPU, uploaded again (%llu times in all)",
+                t.width, t.height, t.format, (unsigned long long)t.memory, (unsigned long long)n);
+        return;
+    }
     bool small = hash_small && t.storage_size <= hash_small;
     // Film-sized pitch-linear planes (P5R's NV12 chroma, under 1 MB) every frame: a new picture each frame.
     if ((!t.stride && !small) || !t.memory || !t.image || t.image->rendered ||

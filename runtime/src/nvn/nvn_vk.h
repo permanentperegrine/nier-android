@@ -12,12 +12,15 @@ namespace nx::nvn {
 
 constexpr uint64_t kUploadHashMax = 4ull << 20;
 uint64_t hash_memory(const uint8_t* p, uint64_t size);  // nvn_sampler.cpp
+bool atlas_like(const Texture& t);                      // nvn_sampler.cpp
 
 struct GpuImage {
     // NX_TEX_AUDIT (nvn_pipeline.cpp tex_audit): a hash of the guest memory its last upload read, and when it was
     // checked. On the image, so textures that share it (same memory) are compared with what it holds.
     uint64_t audit_hash = 0, audit_frame = 0;
-    uint64_t upload_hash = 0;  // of the guest memory at the last upload (block-linear, up to kUploadHashMax), 0: none
+    // Of the guest memory at the last upload: atlas_like textures, and in diagnostic builds every block-linear one up to
+    // kUploadHashMax. 0: none.
+    uint64_t upload_hash = 0;
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;  // every level and layer
