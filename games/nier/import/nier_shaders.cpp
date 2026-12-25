@@ -460,4 +460,32 @@ std::vector<std::string> list_cpk(const std::string& path, std::string& error) {
     return out;
 }
 
+std::vector<uint8_t> read_cpk(const std::string& path, const std::string& name, std::string& error) {
+    const auto low = [](std::string t) {
+        for (char& c : t) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return t;
+    };
+    try {
+        File cpk(path);
+        for (const CpkFile& f : cpk_files(cpk)) {
+            if (low(f.path) != low(name)) continue;
+            if (f.size > (256u << 20)) throw Fail("CPK: " + name + " is too large");
+            std::vector<uint8_t> raw(size_t(f.size));
+            cpk.read(f.offset, raw.data(), raw.size());
+            return f.extract != f.size ? crilayla(raw) : raw;
+        }
+    } catch (const Fail& e) {
+        error = e.what();
+    } catch (const std::bad_alloc&) {
+        error = "out of memory";
+    }
+    return {};
+}
+
+std::vector<std::pair<std::string, std::vector<uint8_t>>> read_dat(const std::vector<uint8_t>& data) {
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> out;
+    for (const Member& m : dat_members(data)) out.emplace_back(m.name, std::vector<uint8_t>(m.data, m.data + m.size));
+    return out;
+}
+
 }  // namespace nier
