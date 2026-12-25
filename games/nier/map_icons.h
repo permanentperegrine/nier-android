@@ -26,6 +26,7 @@ public:
     int held() const { return held_; }    // in the last frame
     int found() const { return found_; }  // those of them with a known place
     int areas() const { return areas_; }  // shown as such
+    int near() const { return near_; }    // those of them without an icon of the game's: it draws them in another way
 
 private:
     struct Place { double x = 0, y = 0; };
@@ -46,7 +47,7 @@ private:
     std::map<uint64_t, Place> pieces_;
     std::vector<Icon> icons_;
     int frames_ = 0;  // in this area
-    int held_ = 0, found_ = 0, areas_ = 0;
+    int held_ = 0, found_ = 0, areas_ = 0, near_ = 0;
 };
 
 }  // namespace nier::live

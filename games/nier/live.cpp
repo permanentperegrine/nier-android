@@ -684,7 +684,7 @@ void take_quads(const nvn::UiFrame& frame) {
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
     if (g_own.live()) g_own_seen = true;
-    g_area_near = g_own.live() && g_own.icons().areas() > g_own.icons().held();
+    g_area_near = g_own.live() && g_own.icons().near() > 0;
     static uint64_t frames = 0, live = 0, reported = now;  // a line every 20 s, for the exported logs
     frames++, live += g_own.live();
     if (now - reported > 20'000 * kMs) {
@@ -754,7 +754,9 @@ void run() {
     while (g_frame.load() < 300 || heap_ranges().empty() || !main_module()) plat::sleep_ns(500'000'000ll);
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
     int turn = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
-    bool named = false, map_recorded = false, area_recorded = false, progress_recorded = false;
+    bool named = false, map_recorded = false, progress_recorded = false;
+    int areas_recorded = 0;
+    uint64_t next_area = 0;
     std::vector<TextTable> texts_seen;
     for (;;) {
         int command = 0;
@@ -774,7 +776,12 @@ void run() {
         }
         if (g_map_seen && !g_own_seen && !map_recorded) map_recorded = true, record_draws("minimap");
         // How the game draws an objective's area in its minimap, which map_icons.h has to do without.
-        if (g_area_near && !area_recorded) area_recorded = true, record_draws("area");
+        // Twice, a minute apart: the first can be of one that is only near the edge.
+        if (g_area_near && areas_recorded < 2 && plat::monotonic_ns() > next_area) {
+            areas_recorded++;
+            record_draws("area", "2 20");
+            next_area = plat::monotonic_ns() + 60'000 * kMs;
+        }
         if (turn++ % 3) continue;
         poll_items();
         poll_quests();
