@@ -139,8 +139,8 @@ uint64_t mix(uint64_t h, float v, float steps) { return mix(h, uint64_t(int64_t(
 
 // The texture's name and a sample of its contents: another area's map takes the memory of the last one's.
 uint64_t texture_key(uint64_t texture, const Texture& t) {
-    uint64_t h = mix(mix(1, texture), uint64_t(t.width) << 32 | t.height);
-    if (!t.memory || !t.storage_size) return h;
+    uint64_t h = mix(1, uint64_t(t.width) << 32 | t.height);
+    if (!t.memory || !t.storage_size) return mix(h, texture);
     const auto* p = reinterpret_cast<const uint8_t*>(t.memory);
     for (uint64_t k = 0; k < 128; k++) {
         uint64_t w = 0;
@@ -428,6 +428,10 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
     if ((!icons && fs->hash != w.fs) || vs->hash != w.vs || mode != 4 || !w.wanted()) return;
     const int count = indexed ? c.i[0] : c.i[1];
     g_counts.draws++;
+    struct Clock {
+        uint64_t from = plat::monotonic_ns();
+        ~Clock() { g_counts.spent_ns += plat::monotonic_ns() - from; }
+    } clock;
     if (count < 6 || count % 6 != 0 || (!icons && count != 6)) return void(g_counts.other_shape++);
     float space[40], block[28];
     if (!block_floats(0, space, 40) || !block_floats(1, block, 28)) return;

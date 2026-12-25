@@ -171,7 +171,7 @@ final class SecondScreen extends Presentation {
 
     /** Over the panel while the game is paused: dimmed, a fine grid, dark edges and the word, as on the game's screen. */
     static final class Veil extends View {
-        private static final int DIM = 0xA8343C3A, WORD = 0xFFD8D3BD;
+        private static final int DIM = 0xA83D3934, WORD = 0xFFD8D3BD;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), grid = new Paint(), edges = new Paint();
 
         private final android.graphics.Path word = word();
@@ -197,7 +197,7 @@ final class SecondScreen extends Presentation {
                 for (int x = 0; x < cell; x++) tile.setPixel(x, y, x < gap || y < gap ? 0x16000000 : 0);
             grid.setShader(new android.graphics.BitmapShader(tile, android.graphics.Shader.TileMode.REPEAT,
                     android.graphics.Shader.TileMode.REPEAT));
-            android.graphics.RadialGradient round = new android.graphics.RadialGradient(0, 0, 1, new int[] {0, 0, 0x8C14181C},
+            android.graphics.RadialGradient round = new android.graphics.RadialGradient(0, 0, 1, new int[] {0, 0, 0x8C1A1713},
                     new float[] {0, 0.5f, 1}, android.graphics.Shader.TileMode.CLAMP);
             android.graphics.Matrix m = new android.graphics.Matrix();
             m.setScale(w * 0.72f, h * 0.72f);
@@ -609,6 +609,14 @@ final class SecondScreen extends Presentation {
 
         @Override
         protected void onDraw(Canvas c) {
+            long from = System.nanoTime();
+            panel(c);
+            if (tab != 0) return;
+            own.drawNanos.addAndGet(System.nanoTime() - from);
+            own.draws.incrementAndGet();
+        }
+
+        private void panel(Canvas c) {
             float u = u(), w = getWidth(), h = getHeight();
             c.drawColor(PAPER);
             line.setColor(FAINT);
@@ -694,6 +702,8 @@ final class SecondScreen extends Presentation {
                     boolean far = q.show == Live.OwnMap.FAR || q.show == Live.OwnMap.FAR_AREA;
                     float in = far ? inside(q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
                     if (q.show == Live.OwnMap.FAR_AREA && in == 1) continue;  // its circle is in view
+                    if (q.show == Live.OwnMap.PLAIN && Math.max(q.halfWidth, q.halfHeight) < 32
+                            && (Math.abs(q.x) > place.width() / 2 / scale + 32 || Math.abs(q.y) > place.height() / 2 / scale + 32)) continue;
                     smooth.setAlpha(q.alpha);
                     if (in < 1) {
                         c.save();

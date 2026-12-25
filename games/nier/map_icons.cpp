@@ -20,10 +20,14 @@ constexpr float kCircle = 71;        // an area's quads reach this far from thei
 constexpr float kRing = 0.89f;       // of that: its outline
 constexpr double kAt = 10;           // an area is that of the last frame when it is this near to it
 constexpr double kInside = 55;       // an icon this near to the window's middle would be drawn, and not faint, if it were there
+constexpr double kSure = 1;          // an icon at the edge is held when its place is this far from there
 constexpr double kNear = 12;         // as kSame, for the icons that are not held
 constexpr double kStray = 8;         // one that is this far from where it was first seen moves
 constexpr double kWander = 40;       // and can be this far from where it was when it comes back
-constexpr size_t kMostIcons = 160;
+constexpr double kSamePlace = 8;     // a piece this near to another one of its size has taken its place
+constexpr size_t kMostPieces = 40, kMostRest = 24;  // 4 MB each
+constexpr size_t kMostInAll = 64;    // with the maps from before
+constexpr size_t kMostIcons = 1200;  // quads: the game draws an icon as up to 6
 constexpr int kSettled = 30, kGone = 30, kDone = 5, kSeen = 45;  // frames
 constexpr int kForget = 90;          // frames
 
@@ -36,7 +40,9 @@ bool is_circle(const MapQuad& q) {
 
 void MapIcons::clear() {
     if (!icons_.empty()) clears_++;
-    pieces_.clear(), icons_.clear(), frames_ = 0;
+    if (!pieces_.empty()) before_.push_back({std::move(pieces_), std::move(looks_), std::move(icons_)});
+    while (!before_.empty() && pictures().size() > kMostInAll) before_.erase(before_.begin());
+    pieces_.clear(), looks_.clear(), icons_.clear(), frames_ = 0;
 }
 
 // The point nearest to all lines of sight. False when they are too much alike, or do not meet in one point ahead.
@@ -70,6 +76,33 @@ bool MapIcons::cross(Icon& icon) const {
     return true;
 }
 
+std::vector<uint64_t> MapIcons::pictures() const {
+    std::vector<uint64_t> out;
+    for (const auto& [k, q] : looks_) out.push_back(q.picture);
+    for (const Area& a : before_)
+        for (const auto& [k, q] : a.looks) out.push_back(q.picture);
+    return out;
+}
+
+std::vector<MapQuad> MapIcons::rest(const std::vector<MapQuad>& maps) const {
+    std::vector<std::pair<double, MapQuad>> found;
+    for (const auto& [k, look] : looks_) {
+        const uint64_t part = k;
+        if (maps.empty() || std::any_of(maps.begin(), maps.end(), [&](const MapQuad& q) { return key(q) == part && q.picture; })) continue;
+        MapQuad q = look;
+        const float* m = maps.front().m;
+        const Place at = pieces_.at(k);
+        const double x = at.x - player_.x, y = at.y - player_.y;
+        q.m[0] = m[0], q.m[1] = m[1], q.m[3] = m[3], q.m[4] = m[4];
+        q.m[2] = float(kMapX + m[0] * x + m[1] * y), q.m[5] = float(kMapY + m[3] * x + m[4] * y);
+        found.push_back({std::hypot(x + (q.left + q.right) / 2, y + (q.top + q.bottom) / 2), q});
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<MapQuad> out;
+    for (size_t n = 0; n < found.size() && n < kMostRest; n++) out.push_back(found[n].second);
+    return out;
+}
+
 std::vector<MapIcons::Known> MapIcons::known() const {
     std::vector<Known> out;
     for (const Icon& i : icons_)
@@ -97,7 +130,16 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         clear();
         if (first == maps.end()) return;
         known = &*first;
-        pieces_[key(*known)] = {};
+        for (size_t n = before_.size(); n-- > 0 && pieces_.empty();)  // one from before?
+            for (const MapQuad& q : maps) {
+                if (!usable(q) || !before_[n].pieces.count(key(q))) continue;
+                Area area = std::move(before_[n]);
+                before_.erase(before_.begin() + ptrdiff_t(n));
+                pieces_ = std::move(area.pieces), looks_ = std::move(area.looks), icons_ = std::move(area.icons);
+                known = &q;
+                break;
+            }
+        pieces_.try_emplace(key(*known));
     }
     const Place base = pieces_[key(*known)];
     for (const MapQuad& q : maps) {
@@ -108,6 +150,21 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
     Place player = on_plane(kMapX - double(known->m[2]), kMapY - double(known->m[5]));
     player.x += base.x, player.y += base.y;
     player_ = player;
+    for (const MapQuad& q : maps) {
+        if (!usable(q) || !q.picture) continue;
+        const Place at = pieces_[key(q)];
+        std::erase_if(looks_, [&](const auto& l) {  // the same ground with another picture
+            const Place p = pieces_[l.first];
+            return l.first != key(q) && std::hypot(p.x + l.second.left - at.x - q.left, p.y + l.second.top - at.y - q.top) < kSamePlace &&
+                   std::hypot(p.x + l.second.right - at.x - q.right, p.y + l.second.bottom - at.y - q.bottom) < kSamePlace;
+        });
+        looks_[key(q)] = q;
+    }
+    while (looks_.size() > kMostPieces)
+        looks_.erase(std::max_element(looks_.begin(), looks_.end(), [&](const auto& a, const auto& b) {
+            const Place p = pieces_[a.first], o = pieces_[b.first];
+            return std::hypot(p.x - player.x, p.y - player.y) < std::hypot(o.x - player.x, o.y - player.y);
+        }));
 
     // The icons of the frames before, where the game would have them now.
     const auto from_player = [&](const Place& at) { return on_screen(at.x - player.x, at.y - player.y); };
@@ -179,7 +236,7 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         icon.missing = 0, icon.way = way, icon.half = half, icon.held = held, icon.seen++;
         if (!held) {
             icon.at = {player.x + way.x, player.y + way.y}, icon.known = true;
-            icon.sights.clear();
+            icon.sights.clear(), icon.pins &= icon.sure;
             if (icon.seen == 1) icon.first = icon.at;
             const Place moved = on_screen(icon.at.x - icon.first.x, icon.at.y - icon.first.y);
             icon.moves |= std::hypot(moved.x, moved.y) > kStray;
@@ -187,9 +244,14 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
             icon.look.assign(1, q);
             continue;
         }
-        held_++, icon.pins = true;
+        held_++;
         // One that begins at the square while the minimap was there without it: an area that the player has just left.
         if (fresh && !replaces && frames_ > kSettled) icon.at = {player.x + way.x, player.y + way.y}, icon.known = true;
+        if (icon.known) {  // held when its place is not at the edge
+            const Place s = from_player(icon.at);
+            const double there = std::max(std::fabs(s.x) + (q.right - q.left) / 2, std::fabs(s.y) + (q.bottom - q.top) / 2);
+            icon.sure |= std::fabs(there - kReach) > kSure;
+        }
         const double norm = std::hypot(way.x, way.y);
         const Sight sight{player, {way.x / norm, way.y / norm}};
         const auto off = [&](const Place& at) {
@@ -211,6 +273,8 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
             if (cross(icon)) icon.known = true;
             else if (icon.sights.size() == kSights) icon.sights.erase(icon.sights.begin(), icon.sights.begin() + kSights / 2);
         }
+        icon.sure |= icon.sights.size() >= 3;  // or when it stays there while the player walks
+        icon.pins = icon.sure || !icon.known;
         // In the first frames it may be one that is only passing the square's edge.
         if (!icon.known && icon.seen < 4) continue;
         double distance = kUnknown;
@@ -245,8 +309,10 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         gone_ += !i.area && !i.pins && i.missing > kSeen;
         return i.missing > (i.area ? kGone : i.pins ? kForget : kSeen);
     });
-    if (icons_.size() > kMostIcons)
-        std::erase_if(icons_, [](const Icon& i) { return i.missing && !i.area && !i.pins; });
+    for (size_t k = 0; icons_.size() > kMostIcons && k < icons_.size();) {  // the oldest that are not there now
+        if (icons_[k].missing && !icons_[k].area && !icons_[k].pins) icons_.erase(icons_.begin() + ptrdiff_t(k)), dropped_++;
+        else k++;
+    }
 
     std::vector<MapQuad> more;
     for (const Icon& i : icons_) {

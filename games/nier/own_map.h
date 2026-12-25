@@ -17,17 +17,6 @@ constexpr float kMapX = 1440, kMapY = 760, kMapSide = 228;
 
 constexpr float kAway = 40;  // of the game's units (metres); the camera circles the player within some 8 of them
 
-struct MapQuad {
-    uint64_t picture = 0;
-    uint64_t part = 0;  // of which texture, whatever its colours
-    float m[6] = {};  // x = m0 u + m1 v + m2, y = m3 u + m4 v + m5
-    float left = 0, top = 0, right = 0, bottom = 0;
-    float alpha = 1, fade = 1;
-    int texture_width = 0, texture_height = 0;
-    bool icon = false;  // the objective, a save point, ...: always upright
-    enum Show { kPlain, kFar, kFarArea, kArea } show = kPlain;  // map_icons.h
-};
-
 class OwnMap {
 public:
     // A frame of the game: the quads its minimap drew, in order (none while it is hidden), and the 3D camera's view

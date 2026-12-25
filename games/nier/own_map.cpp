@@ -102,6 +102,8 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
             if (fade > 0.01f) q.alpha = std::min(1.0f, q.alpha * q.fade / fade);
         maps_ = std::move(maps), marks_ = std::move(marks);
         icons_.place(maps_, marks_);
+        auto rest = icons_.rest(maps_);  // below the game's
+        maps_.insert(maps_.begin(), rest.begin(), rest.end());
         if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;
         taken_camera_ = camera_, bare_since_ = 0;
         if (camera) learn(map_angle(maps_.front()), camera_, elsewhere);

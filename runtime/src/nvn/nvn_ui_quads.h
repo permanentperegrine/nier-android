@@ -63,6 +63,7 @@ struct UiQuadWatch {
 struct UiQuadCounts {
     uint32_t draws = 0, quads = 0, other_shape = 0, other_space = 0, no_texture = 0, no_picture = 0, full = 0;
     size_t pictures = 0;
+    uint64_t spent_ns = 0;  // on the watched element's draws, by the thread that replays them
     bool failed = false;
 };
 UiQuadCounts take_ui_quad_counts();  // on the replay's thread

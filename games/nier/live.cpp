@@ -426,32 +426,6 @@ void report_code(Report& r, uint64_t a, uint64_t b) {
     }
 }
 
-// Without a tap: the player's data once they play, then each word of it that changes seldom, as it changes. Accepting
-// a quest shows as a few of those.
-void record_progress(const std::vector<TextTable>& texts) {
-    Report r(kProgress);
-    log("live: recording the player's data");
-    report_header(r, "progress");
-    report_save_data(r);
-    report_quests(r, texts);
-    report_item_records(r);
-}
-
-void watch_progress() {
-    static WordWatch watch;
-    static uint64_t of = 0;
-    static int lines = 0;
-    if (!g_players || lines > 6000) return;
-    if (of != g_players) watch = WordWatch(), of = g_players;
-    std::vector<uint32_t> now(kSize / 4);
-    if (!read_memory(g_players - kItems, now.data(), kSize)) return;
-    const auto changes = watch.look(now);
-    if (changes.empty()) return;
-    Report r(kProgress);
-    r.line("progress at frame %llu:", (unsigned long long)g_frame.load());
-    for (const WordWatch::Change& c : changes) r.line("%05x %x -> %x", c.index * 4, c.before, c.after), lines++;
-}
-
 // What the game itself does when the player uses an item: who stores the new count, called by whom, with what. It is
 // needed to have the game use one that is tapped on the panel; writing the count would be no use of the item.
 void learn_use() {
@@ -694,8 +668,8 @@ void take_quads(const nvn::UiFrame& frame) {
         const auto eye = [&](int k) { return -(double(v[k]) * v[3] + double(v[4 + k]) * v[7] + double(v[8 + k]) * v[11]); };
         g_fit.add(eye(0), eye(2), -v[8], -v[10], g_own.icons().player_x(), g_own.icons().player_y());
     }
-    static uint64_t frames = 0, live = 0, reported = now;  // a line every 20 s, for the exported logs
-    frames++, live += g_own.live();
+    static uint64_t frames = 0, live = 0, reported = now, spent = 0;  // a line every 20 s, for the exported logs
+    frames++, live += g_own.live(), spent += plat::monotonic_ns() - now;
     if (now - reported > 20'000 * kMs) {
         const nvn::UiQuadCounts c = nvn::take_ui_quad_counts();
         size_t maps = 0;
@@ -704,11 +678,15 @@ void take_quads(const nvn::UiFrame& frame) {
         for (const MapQuad& q : shown)
             if (q.show) log("live: own map: %s at %.0f %.0f", q.show == MapQuad::kArea ? "an area" : "an icon beyond the game's window", double(q.m[2]), double(q.m[5]));
         log("live: own map: %llu frames, the game drew it in %llu, %s; now %zu maps and %zu marks; draws %u, quads %u, left "
-            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d, %d near, kept %d, gone %d, maps left %d%s",
+            "out %u %u %u %u, without a picture %u, pictures %zu and %zu, far icons %d of %d, areas %d, %d near, kept %d, gone %d, dropped %d, maps left %d, %zu pieces kept%s",
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
             shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
-            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), g_own.icons().kept(), g_own.icons().gone(), g_own.icons().clears(), c.failed ? ", FAILED" : "");
-        frames = live = 0, reported = now;
+            c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), g_own.icons().kept(), g_own.icons().gone(), g_own.icons().dropped(), g_own.icons().clears(), g_own.icons().pictures().size(), c.failed ? ", FAILED" : "");
+        size_t bytes = 0;
+        for (const auto& [id, p] : g_own_pictures) bytes += p.texels.size() * 4;
+        log("live: own map: cost in each of the game's frames: %.3f ms to note its quads, %.3f ms to place them; %zu MB of pictures",
+            double(c.spent_ns) / 1e6 / double(frames), double(spent) / 1e6 / double(frames), bytes >> 20);
+        frames = live = spent = 0, reported = now;
     }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
         logged++;
@@ -814,6 +792,7 @@ void take_picture(nvn::UiPicture&& picture) {
     // Those of areas left long ago; asked for again when the game draws them again.
     std::vector<uint64_t> shown;
     for (const MapQuad& q : g_own.now()) shown.push_back(q.picture);
+    for (uint64_t id : g_own.icons().pictures()) shown.push_back(id);
     std::erase_if(g_own_pictures, [&](const auto& p) {
         if (now - p.second.used < kPictureAge || std::find(shown.begin(), shown.end(), p.first) != shown.end()) return false;
         nvn::forget_ui_picture(p.first);
@@ -959,6 +938,42 @@ void record_markers() {
         report_code(r, a, b);
         past = b, words += int((b - a) / 4);
     }
+    // What fills the map's lists, found from the first recording of these: the functions that use the icons' names and the
+    // lists, all of the map's code around them, and what the lists hold. For the version that the offsets are of.
+    const uint64_t base = main_module()->base;
+    std::vector<uint64_t> slots;
+    for (uint64_t at : {0x12c3b30, 0x12c3a10, 0x12b8990, 0x12b7940, 0x12c39e0}) slots.push_back(base + at);
+    std::vector<uint64_t> uses = find_code_refs(m.text, slots, {});
+    std::sort(uses.begin(), uses.end());
+    r.line("-- code around the lists: %zu places", uses.size());
+    std::vector<std::pair<uint64_t, uint64_t>> spans = {{base + 0x6be000, base + 0x6d0000}, {base + 0x7c9000, base + 0x7d0000}};
+    for (uint64_t u : uses) spans.push_back({u - 0x600, u + 0xc00});
+    std::sort(spans.begin(), spans.end());
+    past = m.text.from, words = 0;
+    for (const auto& [from, to] : spans) {
+        const uint64_t a = std::max(past, from), b = std::min(m.text.to, to);
+        if (a >= b || words > 200000) continue;
+        report_code(r, a, b);
+        past = b, words += int((b - a) / 4);
+    }
+    for (uint64_t slot : slots) {
+        uint64_t to = 0;
+        if (!read_memory(slot, &to, sizeof to) || !to) continue;
+        r.line("-- slot %s -> %s", where(slot).c_str(), where(to).c_str());
+        report_words(r, to, 0x1000 / 4);
+        // Its lists: a table of functions, the entries, how many there are and could be.
+        uint64_t w[0x1000 / 8] = {};
+        read_memory(to, w, sizeof w);
+        for (int k = 0; k + 3 < 0x1000 / 8; k++) {
+            if (!m.ro.has(w[k]) && !m.data.has(w[k])) continue;
+            if (w[k + 1] < 0x10000 || w[k + 2] == 0 || w[k + 2] > w[k + 3] || w[k + 3] > 4096) continue;
+            r.line("-- list at +%x: %llu of %llu at %s", k * 8, (unsigned long long)w[k + 2], (unsigned long long)w[k + 3], where(w[k + 1]).c_str());
+            report_words(r, w[k + 1], int(std::min<uint64_t>(w[k + 2] * 0xd0, 0x5000) / 4));
+        }
+    }
+    r.line("-- the lists of objectives");
+    report_words(r, base + 0x166e000, 0x3000 / 4);
+
     log("live: the map's markers: world %s, %zu known, %d places in memory, %zu in the code", solved ? "known" : "not known", places.size(), found, code.size());
     status(solved && places.size() > 1 ? "Recorded" : "Recorded, but walk past some icons first and try again");
 }
@@ -972,8 +987,7 @@ void run() {
     while (g_frame.load() < 300 || heap_ranges().empty() || !main_module()) plat::sleep_ns(500'000'000ll);
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
     int turn = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
-    bool named = false, map_recorded = false, progress_recorded = false;
-    std::vector<TextTable> texts_seen;
+    bool named = false;
     for (;;) {
         int command = 0;
         {
@@ -996,7 +1010,6 @@ void run() {
             named = false;
             status(g_tables.empty() ? "No items found. Load a save first" : "");
         }
-        if (g_map_seen && !g_own_seen && !map_recorded) map_recorded = true, record_draws("minimap");
         if (turn++ % 3) continue;
         poll_items();
         poll_quests();
@@ -1004,10 +1017,6 @@ void run() {
         // changes, because the first one can be a save's copy and not the player's.
         const auto globals = std::count_if(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return module_ranges().data.has(c.table.address); });
         const bool sure = globals >= 2;  // the save's and the player's
-        if (sure) {
-            watch_progress();
-            if (!progress_recorded && !texts_seen.empty()) progress_recorded = true, record_progress(texts_seen), texts_seen.clear();
-        }
         if (!sure && turn % (g_tables.empty() ? 15 : 30) == 1) find_items(false);
         if (!sure && turn >= next_scan) {
             find_items(true);
@@ -1020,7 +1029,6 @@ void run() {
             auto texts = find_text_tables(everything(), 200000);
             auto names = item_titles(texts);
             auto quests = quest_texts(texts);
-            if (!progress_recorded) texts_seen = std::move(texts);
             if (names.size() < 50) names = find_item_names(everything(), how);
             log("live: %zu item names: %s; %zu texts of quests", names.size(), how.c_str(), quests.size());
             std::lock_guard lk(g_lock);
