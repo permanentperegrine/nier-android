@@ -43,5 +43,44 @@ int main(int argc, char** argv) {
         for (uint32_t t : in) std::fputc(t >> 16 & 255, o), std::fputc(t >> 8 & 255, o), std::fputc(t & 255, o);
         std::fclose(o);
     }
-    return found && !wrong ? 0 : 1;
+
+    // Fades: the map goes (all at once, or from the left), then its frame; the scene is the picture at the left.
+    const auto scene = grab(300 * w / 1920, 400 * h / 1080), wall = std::vector<uint32_t>(here.size(), 0xff505a60);
+    int bad = 0;
+    for (int kind = 0; kind < 6; kind++) {
+        const std::vector<uint32_t>& behind = kind < 4 ? scene : wall;
+        const bool unknown = kind == 2 || kind == 3;  // a map in colours never seen before
+        auto map = here;
+        if (unknown)
+            for (int y = gh / 10; y < gh * 9 / 10; y++)
+                for (int x = gw / 10; x < gw * 9 / 10; x++) map[y * gw + x] ^= 0x00102030;
+        MapKeeper keeper;
+        uint64_t now = 0;
+        for (int k = 0; k < 40; k++) keeper.take(map.data(), gw, gh, now += 33'000'000);
+        const auto whole = keeper.picture();
+        int s = 0;
+        const bool right = whole == minimap_inside(map.data(), gw, gh, s);
+        for (int step = 0; step < 60; step++) {
+            auto t = map;
+            const double a = std::max(0.0, 1 - step / 14.0);
+            for (int y = gh / 20; y < gh * 19 / 20; y++)
+                for (int x = gw / 20; x < gw * 19 / 20; x++) {
+                    uint32_t& p = t[y * gw + x];
+                    const uint32_t b = behind[y * gw + x];
+                    if (kind % 2) {
+                        if (x < gw * (1 - a)) p = b;
+                    } else {
+                        uint32_t mixed = 0xff000000u;
+                        for (int c = 0; c < 24; c += 8) mixed |= uint32_t((p >> c & 255) * a + (b >> c & 255) * (1 - a)) << c;
+                        p = mixed;
+                    }
+                }
+            if (step > 25) t = behind;
+            keeper.take(t.data(), gw, gh, now += 33'000'000);
+        }
+        const bool kept = keeper.picture() == whole;
+        std::printf("fade %d: map taken %s, kept %s\n", kind, right ? "yes" : "no", kept ? "yes" : "no");
+        bad += !right || !kept;
+    }
+    return found && !wrong && !bad ? 0 : 1;
 }

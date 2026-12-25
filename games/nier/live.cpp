@@ -359,12 +359,19 @@ std::atomic<bool> g_map_seen{false};
 
 // On the thread that presents, every other frame at most.
 void take_minimap(const uint32_t* texels, int width, int height) {
-    if (!minimap_shown(texels, width, height)) return;
-    int side = 0;
-    std::vector<uint32_t> now = minimap_inside(texels, width, height, side);
+    static MapKeeper keeper;
+    static int logged = 0, state = 0;
+    const bool changed = keeper.take(texels, width, height, plat::monotonic_ns());
+    const int now = keeper.whole() ? 2 : keeper.framed() ? 1 : 0;
+    if (now != state && logged < 60) {
+        logged++;
+        log("live: minimap %s at frame %llu, %d%% known colours", now == 2 ? "whole" : now ? "going or unknown" : "hidden",
+            (unsigned long long)g_frame.load(), keeper.known_percent());
+    }
+    state = now;
+    if (!changed) return;
     std::lock_guard lk(g_map_lock);
-    if (now == g_map.texels) return;
-    g_map.texels = std::move(now), g_map.side = side, g_map.seq++;
+    g_map.texels = keeper.picture(), g_map.side = keeper.side(), g_map.seq++;
     g_map_seen = true;
 }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <unordered_map>
 
 namespace nier::live {
 
@@ -69,6 +70,99 @@ std::vector<uint32_t> minimap_inside(const uint32_t* texels, int width, int heig
             out[size_t(y) * side + x] = 0xff000000u | (t & 0xff) << 16 | (t & 0xff00) | (t >> 16 & 0xff);
         }
     return out;
+}
+
+namespace {
+
+constexpr uint64_t kMs = 1'000'000;
+
+bool near(uint32_t a, uint32_t b) {
+    for (int k = 0; k < 3; k++)
+        if (std::abs(channel(a, k) - channel(b, k)) > 2) return false;
+    return true;
+}
+
+// Whether there is an edge between the map and the gap around it, where the scene shows: without one, all of it is.
+bool opaque(const uint32_t* texels, int width, int height) {
+    const Picture p{texels, width, height};
+    int seen = 0, total = 0;
+    for (double k = 20; k < 240; k += 6, total += 4) {
+        const double x = 1597.5 + k, y = 783.5 + k;
+        seen += std::abs(light(p.at(p.column(1609.5), p.row(y))) - light(p.at(p.column(1603.8), p.row(y)))) >= 12;
+        seen += std::abs(light(p.at(p.column(1846.5), p.row(y))) - light(p.at(p.column(1851.2), p.row(y)))) >= 12;
+        seen += std::abs(light(p.at(p.column(x), p.row(794.5))) - light(p.at(p.column(x), p.row(789.2)))) >= 12;
+        seen += std::abs(light(p.at(p.column(x), p.row(1031.5))) - light(p.at(p.column(x), p.row(1036.8)))) >= 12;
+    }
+    return seen * 2 >= total;
+}
+
+}  // namespace
+
+int MapKeeper::known(const std::vector<uint32_t>& inside) const {
+    // 0xAARRGGBB: of the prologue's factory and of the round hall in it.
+    static const uint32_t kKnown[] = {0x8b8675, 0x514d43, 0x6a6554, 0xa49e8e, 0x4e4c43, 0xb7b19e, 0x676458};
+    size_t n = 0;
+    uint32_t last = 0;
+    bool last_known = false;
+    for (uint32_t t : inside) {
+        if (t != last) {
+            last = t, last_known = false;
+            for (uint32_t c : kKnown) last_known |= near(t, c);
+            for (uint32_t c : learned_) last_known |= near(t, c);
+        }
+        n += last_known;
+    }
+    return inside.empty() ? 0 : int(n * 100 / inside.size());
+}
+
+void MapKeeper::learn(const std::vector<uint32_t>& inside, bool is_opaque, uint64_t now_ns) {
+    std::vector<Candidate> next;
+    if (is_opaque) {
+        std::unordered_map<uint32_t, size_t> count;
+        for (uint32_t t : inside) count[t]++;
+        for (const auto& [colour, n] : count) {
+            if (n * 100 < inside.size() * 8) continue;
+            uint64_t since = now_ns;
+            for (const Candidate& c : candidates_)
+                if (near(c.colour, colour)) since = std::min(since, c.since);
+            if (now_ns - since < 700 * kMs) next.push_back({colour, since});
+            else if (learned_.size() < 64) learned_.push_back(colour);
+        }
+    }
+    candidates_ = std::move(next);
+}
+
+bool MapKeeper::take(const uint32_t* texels, int width, int height, uint64_t now_ns) {
+    framed_ = minimap_shown(texels, width, height);
+    percent_ = 0;
+    if (framed_) {
+        int side = 0;
+        auto inside = std::make_shared<std::vector<uint32_t>>(minimap_inside(texels, width, height, side));
+        percent_ = known(*inside);
+        if (percent_ < 25) learn(*inside, opaque(texels, width, height), now_ns);
+        else candidates_.clear();
+        if (percent_ >= 25) {
+            // A mixed colour can pass for a known one, but not for long.
+            if (misses_ && ++hits_ < 5) return false;
+            misses_ = 0;
+            const bool same = side == side_ && *inside == *shown_;
+            recent_.push_back({now_ns, same ? shown_ : inside});
+            while (recent_.size() > 1 && recent_[1].at + 800 * kMs <= now_ns) recent_.pop_front();
+            if (same) return false;
+            shown_ = recent_.back().texels, side_ = side;
+            return true;
+        }
+    } else {
+        candidates_.clear();
+    }
+    // Gone, and not for a flash: what was taken just before may have been going already.
+    hits_ = 0;
+    if (++misses_ != 3 || recent_.empty()) return false;
+    const Texels before = recent_.front().texels;
+    recent_.clear();
+    if (before == shown_ || before->size() != shown_->size()) return false;
+    shown_ = before;
+    return true;
 }
 
 std::vector<uint32_t> enlarge(const std::vector<uint32_t>& texels, int side, int times) {
