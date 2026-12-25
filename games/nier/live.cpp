@@ -240,15 +240,15 @@ void report_files(Report& r) {
     }
 }
 
-// One frame's draws go to nx.log (nvn_draw_trace.cpp), and from there into the report.
-void report_draws(Report& r) {
+// The draws of `frames` go to nx.log (nvn_draw_trace.cpp), and from there into the report.
+void report_draws(Report& r, const char* frames = "1") {
     const std::string log_path = plat::data_root() + "/nx.log";
     long log_from = 0;
     if (FILE* f = plat::fopen_utf8(log_path, "rb")) {
         std::fseek(f, 0, SEEK_END), log_from = std::ftell(f);
         std::fclose(f);
     }
-    if (FILE* f = plat::fopen_utf8(plat::data_root() + "/trace_draws", "wb")) std::fputs("1", f), std::fclose(f);
+    if (FILE* f = plat::fopen_utf8(plat::data_root() + "/trace_draws", "wb")) std::fputs(frames, f), std::fclose(f);
     plat::sleep_ns(3'500'000'000ll);
     if (FILE* f = plat::fopen_utf8(log_path, "rb")) {
         std::fseek(f, log_from, SEEK_SET);
@@ -261,13 +261,13 @@ void report_draws(Report& r) {
 }
 
 // What the picture is drawn from, quickly: when the minimap shows for the first time, after a pickup, and on request.
-void record_draws(const char* what) {
+void record_draws(const char* what, const char* frames = "1") {
     Report r;
     if (!r.ok()) return status("Could not write to the Download folder");
     status("Recording...");
     log("live: recording the draws (%s)", what);
     report_header(r, what);
-    report_draws(r);
+    report_draws(r, frames);
     status("Recorded. You can go on playing");
 }
 
@@ -413,7 +413,7 @@ void run() {
             if (!g_commands.empty()) command = g_commands.front(), g_commands.pop_front();
         }
         if (command == kRecordScreen) record_screen();
-        if (command == kRecordDraws) record_draws("request");
+        if (command == kRecordDraws) record_draws("request", "3 20");
         if (command == kFindItems) {
             status("Looking for your items");
             find_items(true);
@@ -425,7 +425,7 @@ void run() {
         poll_items();
         // The first pickups: their text at the bottom right was missing. More at once is a save being loaded.
         const uint64_t now = item_count();
-        if (items && now > items && now - items <= 10 && pickups < 3) pickups++, record_draws("pickup");
+        if (items && now > items && now - items <= 10 && pickups < 3) pickups++, record_draws("pickup", "3 20");  // the text types itself in
         items = now;
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.

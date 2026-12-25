@@ -3,6 +3,7 @@
 // uniform blocks and glyph records. Moved out of nvn_draw.cpp, which calls trace_draw() after every draw.
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -320,25 +321,27 @@ namespace nx::nvn::replay {
 
 namespace {
 
-// On demand while playing: a file named trace_draws in the data folder (optionally holding "<frames>", default 1)
-// logs every draw of the next frames (draw_trace_line), then is deleted. Checked about once a second; for HUD and
-// texture glitches that only show deep in the game (the battle portrait, pixelated during the player's turn).
+// On demand while playing: a file named trace_draws in the data folder (optionally holding "<frames> <every>", default
+// 1 1) logs every draw of that many frames, one in every so many (draw_trace_line), then is deleted. Checked about
+// once a second; for HUD and texture glitches that only show deep in the game (the battle portrait, pixelated during
+// the player's turn).
 bool draws_trace_due() {
-    static uint64_t next_check = 0, from = 0, until = 0;
+    static uint64_t next_check = 0, from = 0, until = 0, every = 1;
     const uint64_t f = g_frame.load();
     if (plat::kDiagnostics && f >= next_check) {  // not in NX_RELEASE builds
         next_check = f + 30;
         std::string path = plat::data_root() + "/trace_draws";
         if (FILE* file = plat::fopen_utf8(path, "rb")) {
-            unsigned long long n = 1;
-            if (std::fscanf(file, "%llu", &n) != 1 || !n) n = 1;
+            unsigned long long n = 1, step = 1;
+            if (std::fscanf(file, "%llu %llu", &n, &step) < 1 || !n) n = 1;
+            if (!step) step = 1;
             std::fclose(file);
             std::remove(path.c_str());
-            from = f + 1, until = f + 1 + n;
-            log("trace_draws: frames %llu..%llu", (unsigned long long)from, (unsigned long long)(until - 1));
+            from = f + 1, every = step, until = from + (n - 1) * step + 1;
+            log("trace_draws: frames %llu..%llu, one in %llu", (unsigned long long)from, (unsigned long long)(until - 1), step);
         }
     }
-    return f >= from && f < until;
+    return f >= from && f < until && (f - from) % every == 0;
 }
 
 // dump_hud (nvn_vk.h): the next frame after the file appears.
@@ -356,6 +359,108 @@ bool hud_dump_due() {
         }
     }
     return f == armed;
+}
+
+std::string words(const uint8_t* p, uint32_t count) {
+    std::string s;
+    for (uint32_t k = 0; k < count; k++) {
+        uint32_t w;
+        std::memcpy(&w, p + 4 * k, 4);
+        char b[12];
+        std::snprintf(b, sizeof b, " %08x", w);
+        s += b;
+    }
+    return s;
+}
+
+// "tu:" lines after the "td:" one of a draw without depth test (the UI, and full-screen passes): why text that is
+// drawn could be invisible, or whether it is drawn at all (NieR's item pickup log showed its cursor without text).
+// - where its vertices are (attribute 0, over all of them) and every attribute of the first four, as raw words;
+// - the start of each uniform block its shaders read;
+// - per sampled texture, whether the image holds what the guest memory holds now, and how much of that is not zero.
+void trace_flat_draw(bool indexed, const Cmd& c, const ShaderInfo* vs, const ShaderInfo* fs,
+                     const std::vector<uint64_t>& handles) {
+    const uint32_t count = uint32_t(std::max(0, indexed ? c.i[0] : c.i[1]));
+    const uint8_t* ib = indexed ? guest_bytes(c.a[0]) : nullptr;
+    const uint32_t isz = indexed ? index_size(c.mask) : 0;
+    auto vertex = [&](uint32_t k) -> int64_t {
+        if (!indexed) return int64_t(c.i[0]) + k;
+        uint32_t v = 0;
+        if (ib) std::memcpy(&v, ib + uint64_t(k) * isz, isz);
+        return int64_t(v) + c.i[1];
+    };
+    // `bytes` of an attribute of a vertex, null past the bound buffer.
+    auto fetch = [&](const VertexAttrib& va, int64_t v, uint32_t bytes) -> const uint8_t* {
+        if (v < 0 || va.stream >= g_state.streams.size() || va.stream >= 16) return nullptr;
+        const Range& vb = g_state.vertex_buffers[va.stream];
+        const VertexStream& st = g_state.streams[va.stream];
+        const uint64_t at = (st.divisor ? uint64_t(uint32_t(c.i[2])) : uint64_t(v)) * st.stride + va.offset;
+        if (!vb.address || at + bytes > vb.size) return nullptr;
+        return guest_bytes(vb.address + at);
+    };
+    if (!g_state.attribs.empty() && vk_block_bytes(vk_vertex_format(g_state.attribs[0].format)) >= 8) {
+        float lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+        uint32_t missing = 0;
+        const uint32_t n = std::min(count, 65536u);
+        for (uint32_t k = 0; k < n; k++) {
+            const uint8_t* p = fetch(g_state.attribs[0], vertex(k), 8);
+            if (!p) {
+                missing++;
+                continue;
+            }
+            float f[2];
+            std::memcpy(f, p, 8);
+            for (int j = 0; j < 2; j++) lo[j] = std::min(lo[j], f[j]), hi[j] = std::max(hi[j], f[j]);
+        }
+        log("tu: a0 x %g..%g y %g..%g, %u of %u vertices outside their buffer, base %d instances %d+%d", double(lo[0]),
+            double(hi[0]), double(lo[1]), double(hi[1]), missing, n, indexed ? c.i[1] : 0, c.i[2], c.i[3]);
+    }
+    for (const ShaderIo& in : vs->refl.inputs) {
+        if (in.location >= g_state.attribs.size()) continue;
+        const VertexAttrib& va = g_state.attribs[in.location];
+        const uint32_t bytes = (vk_block_bytes(vk_vertex_format(va.format)) + 3) & ~3u;
+        std::string s;
+        for (uint32_t k = 0; k < std::min(count, 4u); k++) {
+            const uint8_t* p = fetch(va, vertex(k), bytes);
+            s += p ? words(p, bytes / 4) + "," : " -,";
+        }
+        log("tu: a%u f%x s%u+%u:%s", in.location, va.format, va.stream, va.offset, s.c_str());
+    }
+    for (const ShaderInfo* s : {vs, fs}) {
+        if (!s) continue;
+        const int st = s == fs ? 1 : 0;
+        for (const DescriptorBinding& b : s->refl.bindings) {
+            if (b.nvn.source != NvnSource::UniformBlock || b.nvn.index < 0 || b.nvn.index >= 18) continue;
+            const Range& r = g_state.uniforms[st][b.nvn.index];
+            const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
+            log("tu: %s %s, %llu bytes:%s", st ? "fs" : "vs", b.name.c_str(), (unsigned long long)r.size,
+                p ? words(p, uint32_t(std::min<uint64_t>(r.size, 160) / 4)).c_str() : " unbound");
+        }
+    }
+    for (size_t k = 0; k < handles.size(); k++) {
+        uint64_t texture = 0;
+        SamplerInfo si;
+        texture_for(handles[k], texture, si);
+        const Texture* t = texture ? get<Texture>(texture) : nullptr;
+        const GpuImage* img = t ? t->image.get() : nullptr;
+        if (!img) {
+            log("tu: t%zu handle %llx: %s", k, (unsigned long long)handles[k], t ? "no image" : "no texture");
+            continue;
+        }
+        const char* state = img->rendered ? "drawn by the GPU" : img->texels ? "given texels" : "not compared";
+        std::string memory;
+        if (!img->rendered && t->memory && t->storage_size && t->storage_size <= kUploadHashMax) {
+            const auto* p = reinterpret_cast<const uint8_t*>(t->memory);
+            uint64_t used = 0;
+            for (uint64_t j = 0; j < t->storage_size; j++) used += p[j] != 0;
+            if (img->upload_hash)
+                state = img->upload_hash == hash_memory(p, t->storage_size) ? "as uploaded" : "CHANGED SINCE ITS UPLOAD";
+            memory = ", memory " + std::to_string(used) + " of " + std::to_string(t->storage_size) + " bytes not zero";
+        }
+        log("tu: t%zu %llx @%llx: %s%s, uploaded %d dirty %d format %d alpha_from_r %d", k, (unsigned long long)texture,
+            (unsigned long long)t->memory, state, memory.c_str(), img->uploaded, t->dirty.load(), int(img->format),
+            img->alpha_from_r);
+    }
 }
 
 // One draw: its target 0, depth test and write, viewport, shaders and count, and per sampled texture its size,
@@ -452,6 +557,7 @@ void draw_trace_line(const Targets& t, bool indexed, const Cmd& c, const ShaderI
         g_state.scissor[2], g_state.scissor[3], g_state.color.alpha_test, g_state.viewport[0], g_state.viewport[1], g_state.viewport[2], g_state.viewport[3],
         vs->hash.c_str(), fs ? fs->hash.c_str() : "-", indexed ? "idx" : "arr", indexed ? c.i[0] : c.i[1], tex.c_str(),
         verts.c_str());
+    if (!d.depth_test) trace_flat_draw(indexed, c, vs, fs, handles);
 }
 
 }  // namespace
