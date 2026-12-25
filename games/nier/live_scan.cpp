@@ -517,6 +517,47 @@ std::vector<PhraseHit> find_phrases(const std::vector<Range>& ranges, const std:
     return out;
 }
 
+std::vector<CodeRef> code_refs(uint64_t address, const uint32_t* code, size_t count) {
+    std::vector<CodeRef> out;
+    for (size_t k = 0; k < count; k++) {
+        const uint32_t w = code[k];
+        if ((w & 0x9f000000u) != 0x90000000u) continue;
+        const uint64_t at = address + 4 * k, raw = uint64_t((w >> 5 & 0x7ffff) << 2 | (w >> 29 & 3)) << 43;
+        const uint64_t page = (at & ~0xfffull) + (uint64_t(int64_t(raw) >> 43) << 12);
+        for (size_t j = k + 1; j < std::min(k + 9, count); j++) {
+            const uint32_t v = code[j];
+            if ((v >> 5 & 31) == (w & 31) && (v & 0xffc00000u) == 0x91000000u) out.push_back({address + 4 * j, page + (v >> 10 & 0xfff), false});
+            else if ((v >> 5 & 31) == (w & 31) && (v & 0xffc00000u) == 0xf9400000u) out.push_back({address + 4 * j, page + (v >> 10 & 0xfff) * 8, true});
+            else if ((v & 0x9f00001fu) != (0x90000000u | (w & 31))) continue;
+            break;
+        }
+    }
+    return out;
+}
+
+std::vector<uint64_t> find_code_refs(Range text, const std::vector<uint64_t>& addresses, Range numbers) {
+    std::vector<uint64_t> out;
+    each_block(text, 64, [&](uint64_t base, const uint8_t* p, size_t n) {
+        std::vector<uint32_t> w(n / 4);
+        std::memcpy(w.data(), p, w.size() * 4);
+        const uint64_t end = base + std::min(n, kBlock);
+        for (const CodeRef& c : code_refs(base, w.data(), w.size()))
+            if (!c.loaded && std::find(addresses.begin(), addresses.end(), c.to) != addresses.end()) out.push_back(c.at);
+        for (size_t k = 0; k < w.size() && base + 4 * k < end; k++) {
+            if ((w[k] & 0x7fe00000u) != 0x52800000u) continue;  // movz, its low half
+            for (size_t j = k + 1; j < std::min(k + 9, w.size()); j++) {
+                if ((w[j] & 0x7fe0001fu) != (0x72a00000u | (w[k] & 31))) continue;  // movk, its high half
+                if (numbers.has(uint64_t(w[j] >> 5 & 0xffff) << 16 | (w[k] >> 5 & 0xffff))) out.push_back(base + 4 * k);
+                break;
+            }
+        }
+        return true;
+    });
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 // ---- the player ----
 
 namespace {
