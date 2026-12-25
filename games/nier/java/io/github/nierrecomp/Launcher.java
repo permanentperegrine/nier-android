@@ -1114,8 +1114,9 @@ public class Launcher extends Activity {
             try (FileWriter w = new FileWriter(out)) {
                 w.write(sb.toString());
             }
-            // Listed at once by the file pickers and the Files app, as the saves' export.
-            android.media.MediaScannerConnection.scanFile(this, new String[] {out.getPath()}, null, null);
+            // Listed at once by the file pickers and the Files app, as the saves' export; the recordings with their new date.
+            android.media.MediaScannerConnection.scanFile(this, new String[] {out.getPath(),
+                    new File(dl, "nier-progress.txt").getPath(), new File(dl, "nier-probe.txt").getPath()}, null, null);
             Toast.makeText(this, Lang.f("Registros exportados a Descargas/%s", "Logs exported to Download/%s",
                     out.getName()), Toast.LENGTH_SHORT).show();
             Uri logUri = Uri.parse("content://" + getPackageName() + ".logprovider" + out.getAbsolutePath());
