@@ -52,4 +52,10 @@ struct Contents {
 };
 bool inspect(const std::vector<InputFile>& inputs, Contents& out, std::string& error);
 
+// An NSZ as the NSP it was made from, written to `path` (needs no keys: an NCZ carries its own). Each NCA is checked
+// against its name, which is the start of its SHA-256; those that differ are listed in `mismatched` and still written.
+// opt: cancel and on_progress (phase "convert") only. 0 on success, else `error`, and nothing is left at `path`.
+int nsz_to_nsp(const InputFile& nsz, const std::string& path, const Options& opt, std::vector<std::string>& mismatched,
+               std::string& error);
+
 }  // namespace nxi

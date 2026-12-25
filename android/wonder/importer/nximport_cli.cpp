@@ -1,5 +1,6 @@
 // PC test harness of the on-device importer: the same code the APK runs, fed with files from the command line.
 //   nximport --inspect <prod.keys> [title.keys] <x.nsp|x.xci> ...    what they hold
+//   nximport --to-nsp <x.nsp> <x.nsz>                                an NSZ as the NSP it was made from
 //   nximport --out <data folder> [--title 010015100B514000] [--verify] [--exefs] <prod.keys> [title.keys] <x.nsp|x.xci> ...
 // Prints progress and log lines (never key values).
 #include <fcntl.h>
@@ -19,6 +20,7 @@ int main(int argc, char** argv) {
     nxi::Options opt;
     std::vector<nxi::InputFile> inputs;
     bool inspect = false;
+    std::string nsp;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--out" && i + 1 < argc) {
@@ -27,6 +29,8 @@ int main(int argc, char** argv) {
             opt.title_id = strtoull(argv[++i], nullptr, 16);
         } else if (a == "--exefs") {
             opt.keep_exefs = true;
+        } else if (a == "--to-nsp" && i + 1 < argc) {
+            nsp = argv[++i];
         } else if (a == "--inspect") {
             inspect = true;
         } else if (a == "--verify") {
@@ -40,6 +44,14 @@ int main(int argc, char** argv) {
             const char* slash = strrchr(argv[i], '/');
             inputs.push_back({slash ? slash + 1 : argv[i], fd});
         }
+    }
+    if (!nsp.empty() && inputs.size() == 1) {
+        std::vector<std::string> bad;
+        std::string err;
+        const int rc = nxi::nsz_to_nsp(inputs[0], nsp, opt, bad, err);
+        for (auto& b : bad) printf("mismatch %s\n", b.c_str());
+        if (rc) fprintf(stderr, "%s\n", err.c_str());
+        return rc;
     }
     if (inspect) {  // what the dumps hold, nothing written
         nxi::Contents c;

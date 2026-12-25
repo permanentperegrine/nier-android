@@ -10,6 +10,8 @@
 //   Importer.inspect(fd, name, keysPath, titleKeysPath) -> {base, update, update's version or -1, right update, title,
 //   signs of an update that could not be read}, null on
 //   an error
+//   Importer.toNsp(fd, name, path) -> an NSZ written as an NSP (phase 7, MiB): 0, 1 on an error, 2 when it was written
+//   but some of its NCAs differ from their names (error() lists them)
 //   Importer.report(the same) -> what the file holds, as text
 //   Importer.progress() -> {phase, done, total}: 1 importing (MiB), 2 extracting, 3 translating, 4 finishing, 5 done,
 //   6 unpacking a compressed dump (MiB; before 1, only for a solid NSZ/XCZ)
@@ -193,6 +195,19 @@ JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclas
                                                               jint jobs) {
     return run(base_fd, jstr(env, base_name), update_fd, jstr(env, update_name), jstr(env, keys), jstr(env, title_keys),
                jstr(env, data_dir), jstr(env, work_dir), jobs);
+}
+
+JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_toNsp(JNIEnv* env, jclass, jint fd, jstring name, jstring path) {
+    g_phase = 7, g_done = 0, g_total = 0, g_cancel = false;
+    nxi::Options opt;
+    opt.cancel = &g_cancel;
+    opt.on_progress = [](const nxi::Progress& p) { g_done = int(p.done >> 20), g_total = int(p.total >> 20); };
+    std::vector<std::string> bad;
+    std::string err;
+    const int rc = nxi::nsz_to_nsp({jstr(env, name), fd}, jstr(env, path), opt, bad, err);
+    for (auto& b : bad) err += (err.empty() ? "" : ", ") + b;
+    set_error(err);
+    return rc ? 1 : bad.empty() ? 0 : 2;
 }
 
 static bool look(JNIEnv* env, jint fd, jstring name, jstring keys, jstring title_keys, nxi::Contents& c) {

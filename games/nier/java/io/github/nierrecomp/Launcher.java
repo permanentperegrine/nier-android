@@ -107,7 +107,7 @@ public class Launcher extends Activity {
     Button play;
     TextView driverName;
     static final int PICK_ZIP = 1, PICK_FOLDER = 2, PICK_ICON = 3, PICK_MOD = 4, PICK_DRIVER = 5, PICK_BASE = 6, PICK_UPDATE = 7,
-            PICK_KEYS = 8, PREPARE = 9;
+            PICK_KEYS = 8, PREPARE = 9, PICK_CONVERT = 10;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -236,6 +236,20 @@ public class Launcher extends Activity {
         } catch (Exception | LinkageError e) {
             contentsError = String.valueOf(e.getMessage());
         }
+    }
+
+    // A .nsz as the .nsp it was made from, in Download, for other programs (ImportActivity shows the progress).
+    void convert(Uri uri) {
+        String name = displayName(uri);
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".nsz")) {
+            tell(t("Archivo no válido", "Not the right file"), t("Elige un archivo .nsz.", "Choose a .nsz file."));
+            return;
+        }
+        Intent i = new Intent(this, ImportActivity.class);
+        i.putExtra(ImportActivity.EXTRA_CONVERT, uri.toString());
+        i.putExtra(ImportActivity.EXTRA_CONVERT_NAME, name);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(i);
     }
 
     // The chosen files' titles and file names, to check with one's own eyes (or in a screenshot).
@@ -479,6 +493,14 @@ public class Launcher extends Activity {
             @Override
             public void onClick(View v) {
                 showInside();
+            }
+        });
+
+        addRow(root, t("Convertir un .nsz a .nsp", "Convert a .nsz to .nsp"), t("Elegir", "Choose"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (hasAccess()) pick(PICK_CONVERT, "*/*", false);
+                else askAccess();
             }
         });
 
@@ -1068,7 +1090,9 @@ public class Launcher extends Activity {
             return;
         }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
-        if (request == PICK_BASE || request == PICK_UPDATE) {
+        if (request == PICK_CONVERT) {
+            convert(data.getData());
+        } else if (request == PICK_BASE || request == PICK_UPDATE) {
             onGamePicked(data.getData(), request == PICK_UPDATE);
             refresh();
         } else if (request == PICK_DRIVER && data.getData() != null) importDriver(data.getData());

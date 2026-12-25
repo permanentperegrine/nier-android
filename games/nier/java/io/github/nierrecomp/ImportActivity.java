@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -27,6 +28,8 @@ import java.io.File;
 public class ImportActivity extends Activity {
     static final String EXTRA_BASE = "base", EXTRA_BASE_NAME = "base_name", EXTRA_UPDATE = "update",
             EXTRA_UPDATE_NAME = "update_name";
+    /** With this extra (and no others) the screen converts that .nsz to a .nsp in Download instead; its name goes with it. */
+    static final String EXTRA_CONVERT = "convert", EXTRA_CONVERT_NAME = "convert_name";
 
     TextView status;
     ProgressBar bar;
@@ -49,13 +52,15 @@ public class ImportActivity extends Activity {
         int pad = dp(32);
         root.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText(t("Preparando el juego", "Preparing the game"));
+        final boolean convert = getIntent().hasExtra(EXTRA_CONVERT);
+        title.setText(convert ? t("Convirtiendo a .nsp", "Converting to .nsp") : t("Preparando el juego", "Preparing the game"));
         title.setTextColor(Launcher.PARCHMENT);
         title.setTextSize(28);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView note = new TextView(this);
-        note.setText(t("Solo hace falta una vez. Deja la app abierta hasta que termine: copia el juego con su "
+        note.setText(convert ? t("Deja la app abierta hasta que termine. El .nsp queda en la carpeta Download; tu .nsz no cambia.",
+                "Keep the app open until it ends. The .nsp goes to the Download folder; your .nsz is not changed.") : t("Solo hace falta una vez. Deja la app abierta hasta que termine: copia el juego con su "
                         + "actualización (unos 12 GB) y traduce sus shaders, unos minutos.",
                 "This is needed only once. Keep the app open until it ends: it writes the game with its update (about "
                         + "12 GB) and translates its shaders, a few minutes."));
@@ -84,12 +89,70 @@ public class ImportActivity extends Activity {
         });
         root.addView(back);
         setContentView(root);
-        start();
+        if (convert) convert();
+        else start();
     }
 
     @Override
     public void onBackPressed() {
         if (!running) super.onBackPressed();
+    }
+
+    void convert() {
+        final Uri source = Uri.parse(getIntent().getStringExtra(EXTRA_CONVERT));
+        final String name = getIntent().getStringExtra(EXTRA_CONVERT_NAME);
+        final File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        final String stem = name.replaceAll("(?i)\\.nsz$", "").replaceAll("[/\\\\:*?\"<>|]", "_");
+        File free = new File(dir, stem + ".nsp");
+        for (int k = 1; free.exists(); k++) free = new File(dir, stem + " (" + k + ").nsp");
+        final File out = free;
+        running = true;
+        status.setText(t("Abriendo el archivo…", "Opening the file…"));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int rc;
+                String error = "";
+                try (ParcelFileDescriptor f = getContentResolver().openFileDescriptor(source, "r")) {
+                    dir.mkdirs();
+                    rc = Importer.toNsp(f.getFd(), name, out.getPath());
+                    if (rc != 0) error = Importer.error();
+                } catch (Exception e) {
+                    rc = 1;
+                    error = String.valueOf(e.getMessage());
+                }
+                final int result = rc;
+                final String message = error;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        running = false;
+                        back.setVisibility(View.VISIBLE);
+                        if (result == 1) {
+                            status.setText(t("No se pudo convertir: ", "It could not be converted: ") + message);
+                            return;
+                        }
+                        bar.setProgress(1000);
+                        status.setText(Lang.f("Listo: Download/%s", "Done: Download/%s", out.getName()) + "\n" + (result == 0
+                                ? t("Comprobado: el juego coincide con el original.", "Checked: the game matches the original.")
+                                : t("Aviso: estas partes no coinciden con el original y puede que no funcione: ",
+                                        "Warning: these parts do not match the original, so it may not work: ") + message));
+                    }
+                });
+            }
+        }).start();
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!running) return;
+                int[] p = Importer.progress();
+                if (p[2] > 0) {
+                    bar.setProgress((int) (1000L * p[1] / p[2]));
+                    status.setText(Lang.f("Convirtiendo (%d de %d MB)…", "Converting (%d of %d MB)…", p[1], p[2]));
+                }
+                ui.postDelayed(this, 500);
+            }
+        }, 500);
     }
 
     void start() {

@@ -20,7 +20,10 @@ final class Importer {
     static native int run(int baseFd, String baseName, int updateFd, String updateName, String keysPath,
                           String titleKeysPath, String dataDir, String workDir, int jobs);
 
-    /** {phase, done, total}: 1 importing the game (MiB), 2 extracting the shaders, 3 translating them, 4 finishing, 5 done, 6 unpacking. */
+    /** Blocking: an NSZ written as an NSP to path. 0, 1 on an error, 2 written but not identical to the original (error()). */
+    static native int toNsp(int fd, String name, String path);
+
+    /** {phase, done, total}: 1 importing the game (MiB), 2 extracting the shaders, 3 translating them, 4 finishing, 5 done, 6 unpacking, 7 converting. */
     static native int[] progress();
 
     static native String error();

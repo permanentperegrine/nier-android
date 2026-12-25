@@ -243,6 +243,30 @@ def main():
         rc, _, log, _ = run("nosections.nsz", pfs0([("x.ncz", nca)]))
         check(rc != 0 and "not an NCZ" in log, "an NCA named .ncz is refused", log)
 
+        # An NSZ back to its NSP: the same bytes, checked against the NCAs' names.
+        def convert(blob):
+            open(tmp + "/c.nsz", "wb").write(blob)
+            out = tmp + "/c.nsp"
+            r = subprocess.run([tool, "--to-nsp", out, tmp + "/c.nsz"], capture_output=True, text=True, errors="replace")
+            left = [f for f in os.listdir(tmp) if f.startswith("c.nsp")]
+            data = open(out, "rb").read() if left == ["c.nsp"] else None
+            for f in left:
+                os.remove(f"{tmp}/{f}")
+            return r.returncode, data, left, r.stdout + r.stderr
+
+        good = sha(nca)[:16].hex()
+        other = [("readme.txt", b"not an NCA"), ("t.tik", rng.randbytes(0x2C0))]
+        nsp = pfs0([other[0], (good + ".nca", nca), other[1]])
+        for name, z in (("solid", ncz), ("blocks", make_ncz(nca, secs, 17)), ("pieces", make_ncz(nca, pieces))):
+            rc, got, _, log = convert(pfs0([other[0], (good + ".ncz", z), other[1]]))
+            check(rc == 0 and got == nsp and "mismatch" not in log, f"NSZ ({name}) converts to the very same NSP", log)
+        rc, got, _, log = convert(pfs0([("ab" * 16 + ".ncz", ncz)]))
+        check(rc == 0 and got and "mismatch " + "ab" * 16 in log, "an NCA that is not what its name says is told", log)
+        rc, _, left, log = convert(pfs0([(good + ".ncz", ncz[:-200_000])]))
+        check(rc != 0 and not left, "a truncated NSZ leaves no NSP", log)
+        rc, _, left, log = convert(nsp)
+        check(rc != 0 and not left and "nothing compressed" in log, "an NSP is not converted", log)
+
         # What a dump holds, told from its headers: the update inside or not, and its version.
         report = [""]
 

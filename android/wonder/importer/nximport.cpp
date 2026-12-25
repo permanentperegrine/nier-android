@@ -363,6 +363,19 @@ struct NczStorage : Storage {
         fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
         if (fd < 0) fail("cannot write %s (%s)", path.c_str(), strerror(errno));
         tmp = path;
+        stream([&](uint64_t pos, const uint8_t* p, size_t n) {
+            for (size_t done = 0; done < n;) {
+                const ssize_t w = pwrite(fd, p + done, n - done, off_t(pos + done));
+                if (w < 0 && errno == EINTR) continue;
+                if (w <= 0) fail("write error on %s (%s)", path.c_str(), w < 0 ? strerror(errno) : "disk full?");
+                done += size_t(w);
+            }
+            step(pos + n);
+        });
+    }
+
+    // Solid only: the NCA from 0x4000 on, in order. sink(offset, bytes, count) may throw to stop.
+    void stream(const std::function<void(uint64_t, const uint8_t*, size_t)>& sink) {
         ZSTD_DCtx_reset(ctx, ZSTD_reset_session_and_parameters);
         ZSTD_DCtx_setParameter(ctx, ZSTD_d_windowLogMax, 30);  // nsz --long
         std::vector<uint8_t> in(1u << 20), out(kChunk);
@@ -384,14 +397,8 @@ struct NczStorage : Storage {
                 if (ib.pos == in0 && ob.pos == out0 && src >= file.size) fail("%s: truncated NCZ", name.c_str());
             }
             encrypt(pos, out.data(), cap);
-            for (size_t done = 0; done < cap;) {
-                const ssize_t w = pwrite(fd, out.data() + done, cap - done, off_t(pos + done));
-                if (w < 0 && errno == EINTR) continue;
-                if (w <= 0) fail("write error on %s (%s)", path.c_str(), w < 0 ? strerror(errno) : "disk full?");
-                done += size_t(w);
-            }
+            sink(pos, out.data(), cap);
             pos += cap;
-            step(pos);
         }
     }
 };
@@ -1761,6 +1768,86 @@ int run_import(const std::vector<InputFile>& inputs, const Options& opt, std::st
         error = "out of memory";
         return 1;
     }
+}
+
+int nsz_to_nsp(const InputFile& nsz, const std::string& path, const Options& opt, std::vector<std::string>& mismatched,
+               std::string& error) {
+    mismatched.clear();
+#ifdef NXI_HAVE_ZSTD
+    Run run(opt);
+    try {
+        FdStorage in(nsz.fd, nsz.name);
+        const std::vector<ContEntry> files = read_pfs(&in, 0, false, nsz.name);
+        // The same header with the new offsets, sizes and names (.ncz and .nca are as long).
+        uint8_t h[16];
+        in.read(0, h, 16);
+        const size_t strings = 16 + files.size() * 0x18;
+        std::vector<uint8_t> head(strings + rd32(h + 8));
+        in.read(0, head.data(), head.size());
+        std::vector<std::unique_ptr<NczStorage>> ncz(files.size());
+        uint64_t total = 0;
+        bool any = false;
+        for (size_t i = 0; i < files.size(); i++) {
+            const ContEntry& f = files[i];
+            uint8_t* e = head.data() + 16 + i * 0x18;
+            uint64_t size = f.size;
+            if (ends_with(lower(f.name), ".ncz")) {
+                any = true;
+                ncz[i] = std::make_unique<NczStorage>(&in, f.off, f.size, f.name);
+                size = ncz[i]->size;
+                head[strings + rd32(e + 16) + f.name.size() - 1] = 'a';
+            }
+            for (int b = 0; b < 8; b++) e[b] = uint8_t(total >> (8 * b)), e[8 + b] = uint8_t(size >> (8 * b));
+            total += size;
+        }
+        if (!any) fail("%s has nothing compressed in it", nsz.name.c_str());
+        const size_t slash = path.rfind('/');
+        check_space(slash == std::string::npos ? "." : path.substr(0, slash + 1), head.size() + total);
+        Writer w(path);
+        w.write(head.data(), head.size());
+        run.pr = {"convert", 0, total, ""};
+        std::vector<uint8_t> buf(kChunk);
+        for (size_t i = 0; i < files.size(); i++) {
+            const ContEntry& f = files[i];
+            run.pr.item = f.name;
+            run.report(true);
+            Sha256 sha;
+            auto put = [&](uint64_t, const uint8_t* p, size_t n) {
+                sha.update(p, n);
+                w.write(p, n);
+                run.pr.done += n;
+                run.report();
+            };
+            SubStorage plain(&in, f.off, f.size);
+            Storage* st = ncz[i] ? static_cast<Storage*>(ncz[i].get()) : &plain;
+            const bool solid = ncz[i] && !ncz[i]->blocks;
+            const uint64_t direct = solid ? NczStorage::kRaw : st->size;
+            for (uint64_t pos = 0; pos < direct;) {
+                const size_t m = size_t(std::min<uint64_t>(buf.size(), direct - pos));
+                st->read(pos, buf.data(), m);
+                put(pos, buf.data(), m);
+                pos += m;
+            }
+            if (solid) ncz[i]->stream(put);
+            uint8_t d[32];
+            sha.final(d);
+            const std::string id = nca_id(f.name), ext = lower(f.name);
+            if ((ncz[i] || ends_with(ext, ".nca")) && id.size() == 32 && id != hex(d, 16)) mismatched.push_back(f.name);
+            ncz[i].reset();
+        }
+        w.commit();
+        run.report(true);
+        return 0;
+    } catch (const Cancelled&) {
+        error = "cancelled";
+        return 4;
+    } catch (const std::exception& e) {
+        error = e.what();
+    }
+#else
+    error = nsz.name + ": compressed dumps are not supported in this build";
+#endif
+    return 1;
 }
 
 // ---- the game read in place (nxgame.h) ----
