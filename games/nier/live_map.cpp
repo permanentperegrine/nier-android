@@ -29,7 +29,7 @@ bool corner(const Picture& p, double x, double y) {
         for (int dx = -1; dx <= 1; dx++) {
             const uint32_t t = p.at(p.column(x) + dx, p.row(y) + dy);
             bool same = true;
-            for (int k = 0; k < 3; k++) same &= std::abs(channel(t, k) - kColour[k]) <= 12;
+            for (int k = 0; k < 3; k++) same &= std::abs(channel(t, k) - kColour[k]) <= 5;
             if (same) return true;
         }
     return false;
@@ -68,6 +68,87 @@ std::vector<uint32_t> minimap_inside(const uint32_t* texels, int width, int heig
             const uint32_t t = texels[(y0 + y) * width + x0 + x];
             out[size_t(y) * side + x] = 0xff000000u | (t & 0xff) << 16 | (t & 0xff00) | (t >> 16 & 0xff);
         }
+    return out;
+}
+
+std::vector<uint32_t> enlarge(const std::vector<uint32_t>& texels, int side, int times) {
+    const int size = side * times;
+    std::vector<uint32_t> out(size_t(size) * size);
+    if (side < 4 || times < 1) return out;
+    // Per output column (and row): the first of its four source texels, their Catmull-Rom weights, the nearest texel.
+    struct Step {
+        int at[4], nearest;
+        float weight[4];
+    };
+    std::vector<Step> steps(size);
+    for (int k = 0; k < size; k++) {
+        const float p = (float(k) + 0.5f) / float(times) - 0.5f;
+        const int i = int(std::floor(p));
+        const float t = p - float(i);
+        Step& s = steps[k];
+        for (int j = 0; j < 4; j++) s.at[j] = std::clamp(i - 1 + j, 0, side - 1);
+        s.nearest = std::clamp(int(std::lround(p)), 0, side - 1);
+        s.weight[0] = t * (-0.5f + t * (1.0f - 0.5f * t));
+        s.weight[1] = 1.0f + t * t * (-2.5f + 1.5f * t);
+        s.weight[2] = t * (0.5f + t * (2.0f - 1.5f * t));
+        s.weight[3] = t * t * (-0.5f + 0.5f * t);
+    }
+    struct Colour {
+        float c[3], light;
+    };
+    std::vector<Colour> in(texels.size());
+    for (size_t k = 0; k < in.size(); k++) {
+        for (int j = 0; j < 3; j++) in[k].c[j] = float(texels[k] >> (8 * j) & 0xff);
+        in[k].light = 0.11f * in[k].c[0] + 0.59f * in[k].c[1] + 0.3f * in[k].c[2];
+    }
+    // The darkest and the lightest texel around each one: the two colours an edge there is between.
+    std::vector<int> dark(in.size()), bright(in.size());
+    for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++) {
+            int lo = y * side + x, hi = lo;
+            for (int j = std::max(0, y - 1); j <= std::min(side - 1, y + 1); j++)
+                for (int i = std::max(0, x - 1); i <= std::min(side - 1, x + 1); i++) {
+                    const int k = j * side + i;
+                    if (in[k].light < in[lo].light) lo = k;
+                    if (in[k].light > in[hi].light) hi = k;
+                }
+            dark[y * side + x] = lo, bright[y * side + x] = hi;
+        }
+    std::vector<Colour> row(side);
+    for (int y = 0; y < size; y++) {
+        const Step& v = steps[y];
+        for (int x = 0; x < side; x++)
+            for (int j = 0; j < 3; j++) {
+                float sum = 0;
+                for (int k = 0; k < 4; k++) sum += v.weight[k] * in[v.at[k] * side + x].c[j];
+                row[x].c[j] = sum;
+            }
+        for (int x = 0; x < size; x++) {
+            const Step& h = steps[x];
+            const int here = v.nearest * side + h.nearest;
+            const Colour &lo = in[dark[here]], &hi = in[bright[here]];
+            const float range = hi.light - lo.light;
+            if (range < 1) {
+                out[size_t(y) * size + x] = texels[here];
+                continue;
+            }
+            float c[3];
+            for (int j = 0; j < 3; j++) {
+                c[j] = 0;
+                for (int k = 0; k < 4; k++) c[j] += h.weight[k] * row[h.at[k]].c[j];
+            }
+            const float light = 0.11f * c[0] + 0.59f * c[1] + 0.3f * c[2];
+            float t = std::clamp(((light - lo.light) / range - 0.5f) * 1.7f + 0.5f, 0.0f, 1.0f);
+            t = t * t * (3 - 2 * t);
+            const float edge = std::clamp((range - 6) / 20, 0.0f, 1.0f);  // faint differences stay smooth
+            uint32_t texel = 0xff000000u;
+            for (int j = 0; j < 3; j++) {
+                const float sharp = lo.c[j] + (hi.c[j] - lo.c[j]) * t;
+                texel |= uint32_t(std::clamp(c[j] + (sharp - c[j]) * edge, 0.0f, 255.0f) + 0.5f) << (8 * j);
+            }
+            out[size_t(y) * size + x] = texel;
+        }
+    }
     return out;
 }
 

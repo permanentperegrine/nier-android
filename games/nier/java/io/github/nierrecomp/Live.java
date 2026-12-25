@@ -36,23 +36,24 @@ final class Live {
     /** A line for nx.log, which the exported logs hold. */
     static void log(String line) { if (loaded) note(line); }
 
-    /** The game's minimap as it last drew it. */
+    /** The game's minimap as it last drew it. Updated on a thread of its own, drawn on the activity's. */
     static final class Minimap {
-        private final int[] pixels = new int[300 * 300], size = new int[1];
-        private int last;
-        android.graphics.Bitmap picture;  // null until the game has shown one
-        boolean shown;                    // now
+        private final int[] pixels = new int[800 * 800], size = new int[1];
+        private final android.graphics.Bitmap[] turns = new android.graphics.Bitmap[3];  // never the one being drawn
+        private int last, turn;
+        volatile android.graphics.Bitmap picture;  // null until the game has shown one
 
-        /** Whether anything changed since the last call. */
+        /** Whether there is a new one since the last call. */
         boolean update() {
             int now = loaded ? minimap(last, pixels, size) : 0;
             if (now == 0) return false;
             last = now;
-            shown = (now & 1) != 0;
             int side = size[0];
-            if (picture == null || picture.getWidth() != side)
-                picture = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888);
-            picture.setPixels(pixels, 0, side, 0, 0, side, side);
+            turn = (turn + 1) % turns.length;
+            if (turns[turn] == null || turns[turn].getWidth() != side)
+                turns[turn] = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888);
+            turns[turn].setPixels(pixels, 0, side, 0, 0, side, side);
+            picture = turns[turn];
             return true;
         }
     }

@@ -2,6 +2,7 @@
 //   g++ -std=c++20 -O2 -Igames/nier tests/live_map_test.cpp games/nier/live_map.cpp -o /tmp/live_map_test
 //   ffmpeg -i shot.png -f rawvideo -pix_fmt rgba shot.rgba; /tmp/live_map_test shot.rgba 1920 1080 [inside.ppm]
 // Prints whether the minimap was found, then the same for the picture with other things there instead (all "no").
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -32,7 +33,10 @@ int main(int argc, char** argv) {
     wrong += minimap_shown(paper.data(), gw, gh) + minimap_shown(white.data(), gw, gh);
     std::printf("minimap: %s, wrong elsewhere: %d\n", found ? "yes" : "no", wrong);
     int side = 0;
-    const auto in = minimap_inside(here.data(), gw, gh, side);
+    auto in = minimap_inside(here.data(), gw, gh, side);
+    const auto t0 = std::chrono::steady_clock::now();
+    in = enlarge(in, side, 4), side *= 4;
+    std::printf("enlarged to %d in %.1f ms\n", side, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     if (argc > 4) {
         FILE* o = std::fopen(argv[4], "wb");
         std::fprintf(o, "P6\n%d %d\n255\n", side, side);

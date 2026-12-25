@@ -62,7 +62,10 @@ final class SecondScreen extends Presentation {
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int tab, stolen;
+        private volatile int tab;
+        private int stolen;
+        private android.os.HandlerThread mapThread;
+        private android.os.Handler mapHandler;
         private String state = "";
         private final Live.State live = new Live.State();
         private float scroll, downY, lastY;
@@ -88,8 +91,8 @@ final class SecondScreen extends Presentation {
         private final Runnable follow = new Runnable() {
             @Override
             public void run() {
-                if (tab == 0 && minimap.update()) invalidate();
-                postDelayed(this, tab == 0 ? 25 : 200);
+                if (tab == 0 && minimap.update()) postInvalidate();
+                mapHandler.postDelayed(this, tab == 0 ? 25 : 200);
             }
         };
 
@@ -97,13 +100,17 @@ final class SecondScreen extends Presentation {
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             post(poll);
-            post(follow);
+            mapThread = new android.os.HandlerThread("nier-map");
+            mapThread.start();
+            mapHandler = new android.os.Handler(mapThread.getLooper());
+            mapHandler.post(follow);
         }
 
         @Override
         protected void onDetachedFromWindow() {
             removeCallbacks(poll);
-            removeCallbacks(follow);
+            mapHandler.removeCallbacks(follow);
+            mapThread.quit();
             super.onDetachedFromWindow();
         }
 
@@ -277,10 +284,8 @@ final class SecondScreen extends Presentation {
             square.set(left, top, left + side, top + side);
             fill.setColor(BAR);
             c.drawRect(square, fill);
-            if (minimap.picture != null) {
-                smooth.setAlpha(minimap.shown ? 255 : 110);
-                c.drawBitmap(minimap.picture, null, square, smooth);
-            }
+            android.graphics.Bitmap picture = minimap.picture;
+            if (picture != null) c.drawBitmap(picture, null, square, smooth);
             float m = 1.6f * u, s = 0.8f * u;
             line.setColor(INK);
             line.setStrokeWidth(0.4f * u);
@@ -290,7 +295,7 @@ final class SecondScreen extends Presentation {
                 float x = k % 2 == 0 ? left - m : left + side + m, y = k < 2 ? top - m : top + side + m;
                 c.drawRect(x - s, y - s, x + s, y + s, fill);
             }
-            if (!minimap.shown) lines(c, "Shown while", "the game has", "its minimap on", "the screen.");
+            if (picture == null) lines(c, "It starts when", "the game first", "shows its", "minimap.");
         }
 
         private void items(Canvas c) {

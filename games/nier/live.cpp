@@ -348,10 +348,9 @@ void record_screen() {
 
 // ---- the minimap ----
 
-struct Minimap {
-    std::vector<uint32_t> texels;  // the last one seen
+struct Minimap {  // the last one seen: it stays when the game's fades (the player stands still) or a menu hides it
+    std::vector<uint32_t> texels;
     int side = 0, seq = 0;
-    bool shown = false;
 };
 std::mutex g_map_lock;
 Minimap g_map;
@@ -360,19 +359,13 @@ std::atomic<bool> g_map_seen{false};
 
 // On the thread that presents, every other frame at most.
 void take_minimap(const uint32_t* texels, int width, int height) {
-    static int without = 0;
-    const bool shown = minimap_shown(texels, width, height);
-    without = shown ? 0 : without + 1;
+    if (!minimap_shown(texels, width, height)) return;
+    int side = 0;
+    std::vector<uint32_t> now = minimap_inside(texels, width, height, side);
     std::lock_guard lk(g_map_lock);
-    if (shown) {
-        int side = 0;
-        std::vector<uint32_t> now = minimap_inside(texels, width, height, side);
-        if (g_map.shown && now == g_map.texels) return;
-        g_map.texels = std::move(now), g_map.side = side, g_map.shown = true, g_map.seq++;
-        g_map_seen = true;
-    } else if (g_map.shown && without > 10) {  // not for a picture with a flash or a glitch over it
-        g_map.shown = false, g_map.seq++;
-    }
+    if (now == g_map.texels) return;
+    g_map.texels = std::move(now), g_map.side = side, g_map.seq++;
+    g_map_seen = true;
 }
 
 void watch_minimap() {
@@ -476,19 +469,24 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_command(JNIEnv*
     nx::g_wake.notify_one();
 }
 
-// The minimap: 0 when it is what the panel has (`last`, an earlier answer), else its number * 2, + 1 while the game shows
-// it. size[0] is its side; the pixels are ARGB, row by row.
+// The minimap, enlarged for the panel: 0 when it is what the panel has (`last`, an earlier answer), else its number.
+// size[0] is its side; the pixels are ARGB, row by row. A few ms: not for the activity's own thread.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv* env, jclass, jint last, jintArray pixels,
                                                                          jintArray size) {
     nx::g_map_asked = nx::plat::monotonic_ns();
-    std::lock_guard lk(nx::g_map_lock);
-    const nx::Minimap& m = nx::g_map;
-    const jint now = m.seq * 2 + (m.shown ? 1 : 0);
-    if (now == last || !m.seq || env->GetArrayLength(pixels) < jsize(m.texels.size())) return 0;
-    const jint side = m.side;
+    nx::Minimap m;
+    {
+        std::lock_guard lk(nx::g_map_lock);
+        if (nx::g_map.seq == last) return 0;
+        m = nx::g_map;
+    }
+    const int times = m.side > 200 ? 3 : 4;  // about the panel's size, from a 1080p or a 720p picture
+    const std::vector<uint32_t> large = nier::live::enlarge(m.texels, m.side, times);
+    if (env->GetArrayLength(pixels) < jsize(large.size())) return 0;
+    const jint side = m.side * times;
     env->SetIntArrayRegion(size, 0, 1, &side);
-    env->SetIntArrayRegion(pixels, 0, jsize(m.texels.size()), reinterpret_cast<const jint*>(m.texels.data()));
-    return now;
+    env->SetIntArrayRegion(pixels, 0, jsize(large.size()), reinterpret_cast<const jint*>(large.data()));
+    return m.seq;
 }
 
 // A line of the panel's for nx.log: logcat has often dropped it when the logs are exported.
