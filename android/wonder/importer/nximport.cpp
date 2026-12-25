@@ -1072,6 +1072,8 @@ std::vector<ContEntry> read_xci(Storage* st, const std::string& label, std::stri
 // ---- content metadata (the .cnmt.nca of each title in a dump): its version and which NCAs are its own ----
 
 struct Meta {
+    uint64_t title_id = 0;  // the update's own (…800), not the application's
+    uint8_t type = 0;       // 0x80 application, 0x81 patch, 0x82 add-on content
     uint32_t version = 0;
     std::vector<std::string> ids;  // content ids, hex: the NCAs' file names
 };
@@ -1079,7 +1081,8 @@ struct Meta {
 // An NCA's file name without its extension.
 std::string nca_id(const std::string& name) { return lower(name.substr(0, name.find('.'))); }
 
-bool read_meta(Nca& n, Meta& out) {
+bool read_meta(Nca& n, Meta& out, std::string* why = nullptr) {
+    if (why) *why = "no metadata file in it";
     try {
         for (int i = 0; i < 4; i++) {
             if (!n.sec[i].present || n.sec[i].partition() != 1) continue;
@@ -1088,14 +1091,18 @@ bool read_meta(Nca& n, Meta& out) {
                 if (!ends_with(lower(e.name), ".cnmt") || e.size < 0x20 || e.size > (4u << 20)) continue;
                 std::vector<uint8_t> c(size_t(e.size));
                 pfs.read(e.off, c.data(), c.size());
+                out.title_id = rd64(c.data());
                 out.version = rd32(c.data() + 8);
+                out.type = c[0xC];
                 const size_t first = 0x20 + size_t(rd16(c.data() + 0xE)), count = rd16(c.data() + 0x10);
                 for (size_t k = 0; k < count && first + (k + 1) * 0x38 <= c.size(); k++)
                     out.ids.push_back(hex(c.data() + first + k * 0x38 + 0x20, 16));
                 return true;
             }
         }
-    } catch (const Fail&) {  // the version is only told to the player: a dump without readable metadata still imports
+    } catch (const Fail& e) {
+        if (why) *why = e.what();
+        // the version is only told to the player: a dump without readable metadata still imports
     }
     return false;
 }
@@ -1786,24 +1793,67 @@ bool inspect(const std::vector<InputFile>& inputs, Contents& out, std::string& e
         if (!keys.header_key(hk)) fail("prod.keys has no header_key");
         std::vector<std::unique_ptr<Nca>> programs;
         std::vector<Meta> metas;
+        std::string titles, problems, names, first_problem;
+        size_t opened = 0;
+        // The title in a rights id (its first 8 bytes) is the update's own, readable without that title's key.
+        auto update_rights = [](const std::string& hex_id) { return hex_id.size() == 32 && hex_id.compare(13, 3, "800") == 0; };
         for (const Entry& e : entries) {
             const std::string n = lower(e.f.name);
-            if (!ends_with(n, ".nca") && !ends_with(n, ".ncz")) continue;
-            auto nca = open_nca(e.st, e.f.off, e.f.size, e.f.name, keys, hk, tickets);  // an NCZ's header is stored as it is
-            if (!nca) continue;
-            Meta m;
-            if (nca->content_type == 0) programs.push_back(std::move(nca));
-            else if (nca->content_type == 1 && read_meta(*nca, m)) metas.push_back(std::move(m));
+            const bool ncz = ends_with(n, ".ncz");
+            std::string note;
+            auto problem = [&](const std::string& why) {
+                if (first_problem.empty()) first_problem = why;
+                problems += "  " + e.f.name + ": " + why + "\n";
+                out.maybe_update = true;
+                note = "NOT READABLE";
+            };
+            if (ends_with(n, ".tik") && update_rights(nca_id(n))) {
+                note = "ticket of an update";
+                out.maybe_update = true;
+            } else if (ends_with(n, ".nca") || ncz) {
+                try {
+                    auto nca = open_nca(e.st, e.f.off, e.f.size, e.f.name, keys, hk, tickets);  // an NCZ's header is stored as it is
+                    if (!nca) fail("too small to be an NCA");
+                    opened++;
+                    static const char* kinds[] = {"program", "metadata", "control", "manual", "data", "public data"};
+                    note = nca->content_type < 6 ? kinds[nca->content_type] : "other";
+                    Meta m;
+                    std::string why;
+                    if (nca->content_type == 0) {
+                        programs.push_back(std::move(nca));
+                    } else if (nca->content_type == 1) {
+                        if (read_meta(*nca, m, &why)) metas.push_back(std::move(m));
+                        else problem(why);
+                    }
+                } catch (const Fail& f) {
+                    problem(f.what());
+                }
+            }
+            char size[32];
+            if (e.f.size >= 1000000) std::snprintf(size, sizeof size, "%.1f MB", double(e.f.size) / 1e6);
+            else std::snprintf(size, sizeof size, "%.1f KB", double(e.f.size) / 1e3);
+            names += "  " + e.f.name + "\n    " + size + (note.empty() ? "" : ", " + note) + "\n";
         }
         secure_zero(hk, sizeof hk);
         set_versions(programs, metas);
+        for (const Meta& m : metas) {
+            const char* kind = m.type == 0x80 ? "base game" : m.type == 0x81 ? "UPDATE" : m.type == 0x82 ? "DLC" : "other";
+            titles += "  " + tid_str(m.title_id) + "  " + kind + "  v" + std::to_string(m.version) + "\n";
+            out.maybe_update |= m.type == 0x81;
+        }
         for (const auto& n : programs) {
             bool patch = false;
             for (int i = 0; i < 4; i++) patch |= n->sec[i].present && n->sec[i].partition() == 0 && n->sec[i].is_patch();
+            patch |= n->has_rights && update_rights(hex(n->rights, 16));
+            if (n->version < 0) titles += "  " + tid_str(n->title_id) + (patch ? "  UPDATE" : "  base game") + "  version not known\n";
             (patch ? out.update_of : out.title_id) = n->title_id & ~0xFFFull;
             (patch ? out.update : out.base) = true;
             if (patch) out.update_version = std::max(out.update_version, n->version);
         }
+        if (out.update) out.maybe_update = false;
+        out.report = "Titles:\n" + (titles.empty() ? "  none\n" : titles) + (problems.empty() ? "" : "\nNot readable:\n" + problems) +
+                     "\nFiles (" + std::to_string(entries.size()) + "):\n" + names;
+        if (!opened && !first_problem.empty()) fail("%s", first_problem.c_str());  // nothing decrypts: the keys, not the dump
         return true;
     } catch (const std::exception& e) {
         error = e.what();

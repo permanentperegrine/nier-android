@@ -129,7 +129,7 @@ def make_nca(files, title=TITLE_ID):
     return xts(bytes(h)) + body, secs
 
 
-def make_meta(title, version, kind, nca_id):
+def make_meta(title, version, kind, nca_id, gen=0):
     """A .cnmt.nca naming one program: its key is in the key area, as real ones have it."""
     cnmt = struct.pack("<QIBBHHH", title, version, kind, 0, 0x10, 1, 1).ljust(0x20, b"\0") + bytes(0x10)
     cnmt += bytes(32) + bytes.fromhex(nca_id) + bytes(8) + bytes(32)
@@ -138,7 +138,7 @@ def make_meta(title, version, kind, nca_id):
     fs[2], fs[3], fs[4] = 1, 2, 3
     struct.pack_into("<QQ", fs, 0x40, 0, len(sec))
     h = bytearray(0xC00)
-    h[0x200:0x204], h[0x205] = b"NCA3", 1
+    h[0x200:0x204], h[0x205], h[0x220] = b"NCA3", 1, gen
     struct.pack_into("<Q", h, 0x210, title)
     struct.pack_into("<II", h, 0x240, 6, 6 + len(sec) // 0x200)
     h[0x280:0x2A0], h[0x400:0x600] = sha(bytes(fs)), fs
@@ -244,13 +244,16 @@ def main():
         check(rc != 0 and "not an NCZ" in log, "an NCA named .ncz is refused", log)
 
         # What a dump holds, told from its headers: the update inside or not, and its version.
+        report = [""]
+
         def inspect(**dumps):
             paths = []
             for name, files_ in dumps.items():
                 paths.append(f"{tmp}/{name}.nsz")
                 open(paths[-1], "wb").write(pfs0(files_))
             r = subprocess.run([tool, "--inspect", tmp + "/prod.keys", tmp + "/title.keys", *paths], capture_output=True, text=True)
-            return r.stdout.strip() + r.stderr
+            report[0] = r.stdout
+            return r.stdout.split("\n")[0] + r.stderr
 
         def update(version, seed, title=TITLE_ID):
             i = f"{seed:032x}"
@@ -259,13 +262,29 @@ def main():
         t, one = f"{TITLE_ID:016X}", "ab" * 16
         base = [(one + ".ncz", ncz), ("cd" * 16 + ".cnmt.nca", make_meta(TITLE_ID, 0, 0x80, one))]
         got = inspect(a=base)
-        check(got == f"base 1 {t} update 0 {0:016X} v-1", "a base game alone has no update", got)
+        check(got == f"base 1 {t} update 0 {0:016X} v-1 maybe 0", "a base game alone has no update", got)
         got = inspect(a=base + update(131072, 1))
-        check(got == f"base 1 {t} update 1 {t} v131072", "base game and update in one NSZ, with its version", got)
+        check(got == f"base 1 {t} update 1 {t} v131072 maybe 0", "base game and update in one NSZ, with its version", got)
         got = inspect(a=base + update(65536, 1), b=update(131072, 2))
-        check(got.endswith("v131072"), "of two updates the newer one counts", got)
+        check(got.endswith("v131072 maybe 0"), "of two updates the newer one counts", got)
         got = inspect(a=base, b=update(131072, 1, TITLE_ID + 0x10000))
-        check(got == f"base 1 {t} update 1 {TITLE_ID + 0x10000:016X} v131072", "another region's update is told apart", got)
+        check(got == f"base 1 {t} update 1 {TITLE_ID + 0x10000:016X} v131072 maybe 0", "another region's update is told apart", got)
+        # An update that these keys do not open has to be told from no update.
+        none = f"base 1 {t} update 0 {0:016X} v-1 maybe 1"
+        new_meta = ("ef" * 16 + ".cnmt.nca", make_meta(TITLE_ID | 0x800, 131072, 0x81, "01" * 16, gen=9))
+        got = inspect(a=base + [new_meta])
+        check(got == none and "Not readable" in report[0] and "key_area_key_application_08" in report[0],
+              "metadata that needs newer keys is reported", got + report[0])
+        got = inspect(a=base + [(f"{TITLE_ID | 0x800:016x}{9:016x}.tik", bytes(0x2C0))])
+        check(got == none and "ticket of an update" in report[0], "an update's ticket on its own is reported", got + report[0])
+        got = inspect(a=base + update(131072, 1)[1:])
+        check(got == none and "UPDATE  v131072" in report[0], "an update's metadata without its program is reported", got + report[0])
+        got = inspect(a=base + [("99" * 16 + ".nca", bytes(0x4000))])
+        check(got == none and "NOT READABLE" in report[0], "an NCA that does not decrypt is reported", got + report[0])
+        got = inspect(a=[("99" * 16 + ".nca", bytes(0x4000))])
+        check("header_key" in got, "wrong keys are an error, not an empty dump", got)
+        inspect(a=base + update(131072, 1))
+        print(report[0])
         for name, dump, want_log in (("same", base + update(65536, 1) + update(65536, 1), "v65536"),
                                      ("newer", base + update(131072, 2) + update(65536, 1), "v131072")):
             _, _, log, _ = run(name + ".nsz", pfs0(dump))  # stops later, at the update's made-up contents

@@ -45,6 +45,10 @@ struct Contents {
     uint64_t title_id = 0, update_of = 0;  // the base game's title, and the one the update is for (each region has its own)
     bool base = false, update = false;  // the program of each
     int64_t update_version = -1;        // the newest update's version number (v131072 = 1.0.3 for NieR); -1: not known
+    // Signs of an update that could not be read (`update` false): its ticket or metadata is there, or some content did
+    // not decrypt with these keys. "No update" is certain only without them.
+    bool maybe_update = false;
+    std::string report;  // for the player: every title found, what could not be read, and the files with their sizes
 };
 bool inspect(const std::vector<InputFile>& inputs, Contents& out, std::string& error);
 

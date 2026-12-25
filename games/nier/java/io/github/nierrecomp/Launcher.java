@@ -238,6 +238,27 @@ public class Launcher extends Activity {
         }
     }
 
+    // The chosen files' titles and file names, to check with one's own eyes (or in a screenshot).
+    void showInside() {
+        if (!hasKeys() || gameUri(false) == null) {
+            tell(t("Qué hay dentro", "What's inside"), t("Elige antes el juego base y tus claves.", "Choose the base game and your keys first."));
+            return;
+        }
+        StringBuilder text = new StringBuilder();
+        for (boolean update : new boolean[] {false, true}) {
+            if (gameUri(update) == null) continue;
+            if (text.length() > 0) text.append("\n\n");
+            text.append(gameName(update)).append("\n\n");
+            try (ParcelFileDescriptor f = getContentResolver().openFileDescriptor(Uri.parse(gameUri(update)), "r")) {
+                text.append(Importer.report(f.getFd(), gameName(update), keysFile(this, "prod.keys").getPath(),
+                        keysFile(this, "title.keys").getPath()));
+            } catch (Exception | LinkageError e) {
+                text.append(e.getMessage());
+            }
+        }
+        tell(t("Qué hay dentro", "What's inside"), text.toString());
+    }
+
     // The base game's file has update 1.0.3 in it too: no other file is needed.
     boolean updateInside() {
         lookInside();
@@ -454,6 +475,13 @@ public class Launcher extends Activity {
             }
         });
 
+        addRow(root, t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showInside();
+            }
+        });
+
         addRow(root, t("Icono", "Icon"), t("Elegir imagen", "Choose a picture"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -663,6 +691,9 @@ public class Launcher extends Activity {
             else if (contents[1] == 1)
                 found = Lang.f("Lleva dentro la actualización v%d, pero hace falta la 1.0.3 (v131072).",
                         "It has update v%d inside, but 1.0.3 (v131072) is needed.", contents[2]);
+            else if (contents[5] == 1)
+                found = t("Una parte no se puede leer con tus claves: puede que lleve dentro una actualización. Mira «Qué hay dentro».",
+                        "Part of it can't be read with your keys, so an update may be inside. See \"What's inside\".");
             else found = t("No lleva dentro ninguna actualización.", "It has no update inside.");
             status.setText(Lang.f("Juego base: %s. Falta la actualización 1.0.3 (.nsp / .nsz, v131072).",
                     "Base game: %s. Update 1.0.3 (.nsp / .nsz, v131072) is missing.", gameName(false)) + "\n" + found

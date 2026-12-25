@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
             fprintf(stderr, "%s\n", err.c_str());
             return 1;
         }
-        printf("base %d %016llX update %d %016llX v%lld\n", c.base, (unsigned long long)c.title_id, c.update, (unsigned long long)c.update_of, (long long)c.update_version);
+        printf("base %d %016llX update %d %016llX v%lld maybe %d\n%s", c.base, (unsigned long long)c.title_id, c.update, (unsigned long long)c.update_of, (long long)c.update_version, c.maybe_update, c.report.c_str());
         return 0;
     }
     if (opt.out_dir.empty()) {

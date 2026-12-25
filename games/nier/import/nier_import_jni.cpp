@@ -7,9 +7,10 @@
 //   Importer.run(baseFd, baseName, updateFd, updateName, keysPath, titleKeysPath, dataDir, workDir, jobs) -> 0, or an
 //   error (Importer.error())
 //   (updateFd -1: the update is in the base game's file)
-//   Importer.inspect(fd, name, keysPath, titleKeysPath) -> {base, update, update's version or -1, right update, title},
-//   null on
+//   Importer.inspect(fd, name, keysPath, titleKeysPath) -> {base, update, update's version or -1, right update, title,
+//   signs of an update that could not be read}, null on
 //   an error
+//   Importer.report(the same) -> what the file holds, as text
 //   Importer.progress() -> {phase, done, total}: 1 importing (MiB), 2 extracting, 3 translating, 4 finishing, 5 done,
 //   6 unpacking a compressed dump (MiB; before 1, only for a solid NSZ/XCZ)
 #include <dirent.h>
@@ -118,6 +119,7 @@ int run(int base_fd, const std::string& base_name, int update_fd, const std::str
         std::snprintf(ids, sizeof ids, "%016llX, and this game needs %016llX", (unsigned long long)(found.update_of | 0x800),
                       (unsigned long long)(found.title_id | 0x800));
         if (other) why = std::string("the update is for another region's copy of the game: it is ") + ids;
+        else if (!found.update && found.maybe_update) why = "part of the file cannot be read with these keys, so its update was not found (see What's inside)";
         else if (!found.update) why = "no update found: the port needs update 1.0.3 (v131072) with the base game";
         else if (!right_update(found))
             why = "the update is v" + std::to_string(found.update_version) + ", and the port needs 1.0.3 (v131072)";
@@ -193,22 +195,39 @@ JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclas
                jstr(env, data_dir), jstr(env, work_dir), jobs);
 }
 
-JNIEXPORT jlongArray JNICALL Java_io_github_nierrecomp_Importer_inspect(JNIEnv* env, jclass, jint fd, jstring name,
-                                                                        jstring keys, jstring title_keys) {
+static bool look(JNIEnv* env, jint fd, jstring name, jstring keys, jstring title_keys, nxi::Contents& c) {
     std::vector<nxi::InputFile> in{{jstr(env, name), fd}};
     const int kfd = open(jstr(env, keys).c_str(), O_RDONLY | O_CLOEXEC), tfd = open(jstr(env, title_keys).c_str(), O_RDONLY | O_CLOEXEC);
     if (kfd >= 0) in.push_back({"prod.keys", kfd});
     if (tfd >= 0) in.push_back({"title.keys", tfd});
-    nxi::Contents c;
     std::string err;
     const bool ok = nxi::inspect(in, c, err);
     if (kfd >= 0) close(kfd);
     if (tfd >= 0) close(tfd);
     set_error(err);
-    if (!ok) return nullptr;
-    const jlong v[5] = {c.base, c.update, c.update_version, right_update(c) && c.title_id == c.update_of, jlong(c.title_id)};
-    jlongArray a = env->NewLongArray(5);
-    env->SetLongArrayRegion(a, 0, 5, v);
+    return ok;
+}
+
+JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Importer_report(JNIEnv* env, jclass, jint fd, jstring name, jstring keys,
+                                                                    jstring title_keys) {
+    nxi::Contents c;
+    const bool ok = look(env, fd, name, keys, title_keys, c);
+    if (!ok) {
+        std::lock_guard lk(g_error_lock);
+        c.report = g_error + "\n" + c.report;
+    }
+    for (char& ch : c.report)  // file names from the dump: only what NewStringUTF takes
+        if (uint8_t(ch) >= 0x80 || (uint8_t(ch) < 0x20 && ch != '\n')) ch = '?';
+    return env->NewStringUTF(c.report.c_str());
+}
+
+JNIEXPORT jlongArray JNICALL Java_io_github_nierrecomp_Importer_inspect(JNIEnv* env, jclass, jint fd, jstring name,
+                                                                        jstring keys, jstring title_keys) {
+    nxi::Contents c;
+    if (!look(env, fd, name, keys, title_keys, c)) return nullptr;
+    const jlong v[6] = {c.base, c.update, c.update_version, right_update(c) && c.title_id == c.update_of, jlong(c.title_id), c.maybe_update};
+    jlongArray a = env->NewLongArray(6);
+    env->SetLongArrayRegion(a, 0, 6, v);
     return a;
 }
 
