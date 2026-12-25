@@ -79,11 +79,15 @@ final class Live {
     static final class OwnMap {
         static final int QUADS = 256, FLOATS = 12;
 
+        // MapQuad::Show in own_map.h. FAR: at the edge when its place is out of view; FAR_AREA: only then; AREA: a circle,
+        // without a picture of the game's.
+        static final int PLAIN = 0, FAR = 1, FAR_AREA = 2, AREA = 3;
+
         static final class Quad {
             android.graphics.Bitmap picture;
             final android.graphics.Matrix place = new android.graphics.Matrix();  // of the picture's texels
             int alpha;
-            boolean far;  // to be at the edge when its place is out of view: x, y, and half its size
+            int show;  // PLAIN, ...; and its place and half its size
             float x, y, halfWidth, halfHeight;
         }
 
@@ -122,6 +126,10 @@ final class Live {
             ArrayList<Quad> out = new ArrayList<>(n);
             for (int k = 0; k < n; k++) {
                 int f = k * FLOATS;
+                if (quads[f + 11] == AREA) {
+                    out.add(quad(area(), quads, f));
+                    continue;
+                }
                 Picture p = find(ids[k], quads[f + 8] >= 256 && quads[f + 9] >= 256, now);  // OwnMap::is_map
                 if (p != null) out.add(quad(p.bitmap, quads, f));
             }
@@ -140,7 +148,7 @@ final class Live {
             Quad out = new Quad();
             out.picture = picture;
             out.alpha = Math.round(255 * Math.max(0, Math.min(1, q[f + 10])));
-            out.far = q[f + 11] != 0;
+            out.show = Math.round(q[f + 11]);
             out.x = q[f + 2];
             out.y = q[f + 5];
             out.halfWidth = q[f + 8] / 2;
@@ -149,6 +157,34 @@ final class Live {
             out.place.preTranslate(q[f + 6], q[f + 7]);
             out.place.preScale(q[f + 8] / picture.getWidth(), q[f + 9] / picture.getHeight());
             return out;
+        }
+
+        private static android.graphics.Bitmap area;
+
+        /** An objective's area as on the pause menu's map: a thin circle, filled with dots that shrink towards it. */
+        static synchronized android.graphics.Bitmap area() {
+            if (area != null) return area;
+            final int side = 512;
+            final float r = side / 2f, step = r * 0.065f;
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(b);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            android.graphics.Path dots = new android.graphics.Path();
+            dots.addCircle(r, r, 0.64f * r, android.graphics.Path.Direction.CW);
+            for (int j = -15; j <= 15; j++)
+                for (int k = -15; k <= 15; k++) {
+                    if ((j + k) % 2 != 0) continue;
+                    float x = k * step, y = j * step, far = (float) Math.hypot(x, y) / r;
+                    if (far > 0.58f && far < 0.94f) dots.addCircle(r + x, r + y, step * Math.min(1, 2.7f * (0.97f - far)), android.graphics.Path.Direction.CW);
+                }
+            p.setColor(0x70E8805F);
+            c.drawPath(dots, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(0.03f * r);
+            p.setColor(0xFFE88A6C);
+            c.drawCircle(r, r, 0.98f * r, p);
+            b.setHasMipMap(true);
+            return area = b;
         }
 
         private Picture find(final long id, boolean map, long now) {

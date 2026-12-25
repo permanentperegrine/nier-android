@@ -554,8 +554,10 @@ final class SecondScreen extends Presentation {
                 float scale = Math.min(place.width(), place.height()) / (228 * across);
                 c.scale(scale, scale);
                 for (Live.OwnMap.Quad q : quads) {
+                    boolean far = q.show == Live.OwnMap.FAR || q.show == Live.OwnMap.FAR_AREA;
+                    float in = far ? inside(q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
+                    if (q.show == Live.OwnMap.FAR_AREA && in == 1) continue;  // its circle is in view
                     smooth.setAlpha(q.alpha);
-                    float in = q.far ? inside(q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
                     if (in < 1) {
                         c.save();
                         c.translate(q.x * (in - 1), q.y * (in - 1));

@@ -25,7 +25,7 @@ struct MapQuad {
     float alpha = 1, fade = 1;
     int texture_width = 0, texture_height = 0;
     bool icon = false;  // the objective, a save point, ...: always upright
-    bool far = false;   // an icon that the game holds inside its window, at its real place (map_icons.h)
+    enum Show { kPlain, kFar, kFarArea, kArea } show = kPlain;  // map_icons.h
 };
 
 class OwnMap {

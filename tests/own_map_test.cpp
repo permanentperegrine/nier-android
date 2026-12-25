@@ -1,5 +1,6 @@
 // games/nier/own_map.cpp on numbers recorded from the game:
 //   g++ -std=c++20 -O2 -Igames/nier tests/own_map_test.cpp games/nier/own_map.cpp games/nier/map_icons.cpp -o /tmp/own_map_test && /tmp/own_map_test
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -166,7 +167,7 @@ int main() {
     real.take({quad(30, -0.342f, -0.94f, 2004.595f, 500.582f, 0, 0, 1024), held(1455.199f, 668, 8)}, nullptr, t += 33 * ms);
     now = real.now();
     std::printf("the recorded objective: %.0f %.0f from the player\n", double(now[1].m[2]), double(now[1].m[5]));
-    check(real.icons().found() == 1 && now[1].far && std::hypot(now[1].m[2] - 191, now[1].m[5] + 1156) < 25, "found from its directions");
+    check(real.icons().found() == 1 && now[1].show == MapQuad::kFar && std::hypot(now[1].m[2] - 191, now[1].m[5] + 1156) < 25, "found from its directions");
 
     // A walk through three pieces of a map, turning, with an objective that the game shows as it does.
     struct Walk {
@@ -219,6 +220,59 @@ int main() {
     }
     std::printf("one that walks: off by %.0f at most\n", worst);
     check(walk.map.icons().found() == 1 && walk.map.now().back().m[2] < 10000 && worst < 300, "one that moves is not lost");
+
+    // Two areas, as in a recording: their icons are only there at the square, not while they are inside it. The player
+    // walks from one to the other, looks around, and goes on; at the end one of them is done.
+    OwnMap areas;
+    const double at_x[2] = {43, 4}, at_y[2] = {102, -59};
+    std::vector<double> seen_at[2];
+    bool gone = false;
+    size_t most = 0, flashes = 0;
+    const auto look = [&](double px, double py, double turn) {
+        const double c = std::cos(turn), s = std::sin(turn);
+        std::vector<MapQuad> q = {quad(80, float(c), float(s), float(1440 - c * px - s * py), float(760 + s * px - c * py), 512, 512, 1024)};
+        for (int k = 0; k < 2 - gone; k++) {
+            const double x = c * (at_x[k] - px) + s * (at_y[k] - py), y = c * (at_y[k] - py) - s * (at_x[k] - px);
+            const double in = 94.8 / std::max(std::fabs(x), std::fabs(y));
+            if (in >= 1) continue;
+            MapQuad icon;
+            icon.icon = true, icon.picture = 81;
+            const float m[6] = {1, 0, 800, 0, 1, 450};
+            std::copy(m, m + 6, icon.m);
+            icon.left = float(640 + x * in - 5.2), icon.right = float(640 + x * in + 5.2);
+            icon.top = float(310 + y * in - 5.2), icon.bottom = float(310 + y * in + 5.2);
+            q.push_back(icon);
+        }
+        areas.take(q, nullptr, t += 16 * ms);
+        const auto shown = areas.now();
+        most = std::max(most, shown.size());
+        for (const MapQuad& m : shown) {
+            if (!m.show) continue;
+            if (std::hypot(m.m[2], m.m[5]) > 5000) flashes++;
+            const double x = c * m.m[2] - s * m.m[5] + px, y = s * m.m[2] + c * m.m[5] + py;  // on the ground
+            const int k = std::hypot(x - at_x[0], y - at_y[0]) < std::hypot(x - at_x[1], y - at_y[1]) ? 0 : 1;
+            seen_at[k].push_back(std::hypot(x - at_x[k], y - at_y[k]));
+        }
+        return shown;
+    };
+    for (int k = 0; k < 60; k++) look(0, -60 + 0.5 * k, 0.3);  // near the second, the first is held
+    flashes = 0, seen_at[0].clear();
+    size_t least = 9;
+    for (int k = 0; k < 1500; k++) {  // over to the first and back, the camera turning
+        const double way = k < 750 ? k : 1500 - k;
+        const auto shown = look(5 * std::sin(0.02 * k), -30 + 0.2 * way, 0.3 + 0.8 * std::sin(0.011 * k));
+        if (k > 700) least = std::min(least, size_t(std::count_if(shown.begin(), shown.end(), [](const MapQuad& m) { return m.show != 0; })));
+    }
+    double worst_area = 0;
+    for (const auto& s : seen_at) for (double d : s) worst_area = std::max(worst_area, d);
+    std::printf("areas: off by %.2f at most, %zu flashes, at least %zu and at most %zu shown\n", worst_area, flashes, least, most);
+    check(worst_area < 3 && !flashes && least >= 2, "two areas stay where they are, near and far");
+    const auto shown = look(0, 40, 0.3);
+    check(shown[1].show == MapQuad::kArea && !OwnMap::is_map(shown[1]) && std::fabs(shown[1].right - 36.5f) < 0.1f, "an area as one");
+    gone = true;
+    for (int k = 0; k < 400; k++) look(0, 40 + 0.3 * k, 0.3);
+    const auto left = areas.now();
+    check(std::count_if(left.begin(), left.end(), [](const MapQuad& m) { return m.show != 0; }) == 1, "one that is done goes once it is outside");
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }
