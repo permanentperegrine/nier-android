@@ -75,10 +75,10 @@ final class Live {
             }
         }
 
-        // Until the game's own texts are read: the item's name in the game's scripts.
+        // The game's own name for the item, or when that was not found the one in its scripts.
         private static String name(String id, String script) {
             if (script.isEmpty()) return "Item " + id;
-            return (script.startsWith("item_") ? script.substring(5) : script).replace('_', ' ');
+            return script.startsWith("item_") ? script.substring(5).replace('_', ' ') : script;
         }
     }
 }

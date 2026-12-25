@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <tuple>
 
 #if defined(__linux__)
 #include <sys/uio.h>
@@ -123,6 +124,17 @@ std::vector<ItemTable> find_item_tables(const std::vector<Range>& ranges) {
             return found.size() < 64;
         });
     return found;
+}
+
+int players_table(const std::vector<TableState>& tables) {
+    int best = -1;
+    auto rank = [&](const TableState& t) {
+        const auto same = std::count_if(tables.begin(), tables.end(), [&](const TableState& o) { return o.money == t.money; });
+        return std::tuple(t.changes, t.global, same == 1, t.used);
+    };
+    for (size_t k = 0; k < tables.size(); k++)
+        if (best < 0 || rank(tables[k]) > rank(tables[size_t(best)])) best = int(k);
+    return best;
 }
 
 std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges, std::string& how) {
@@ -381,6 +393,79 @@ std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t
             return true;
         });
         if (rows >= row_limit) break;
+    }
+    return out;
+}
+
+std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables) {
+    static const std::string kKey = "CORE_ITEM_NAME_";
+    std::map<uint32_t, std::string> out;
+    for (const bool american : {false, true})
+        for (const TextTable& t : tables)
+            for (const auto& [key, text] : t.rows) {
+                if (key.compare(0, kKey.size(), kKey) != 0 || text.empty()) continue;
+                size_t k = kKey.size();
+                uint32_t id = 0;
+                for (; k < key.size() && k < kKey.size() + 6 && std::isdigit(uint8_t(key[k])); k++) id = id * 10 + uint32_t(key[k] - '0');
+                if (k == kKey.size() || key.substr(k) != (american ? "_US" : "")) continue;
+                out[id] = text;
+            }
+    return out;
+}
+
+std::vector<uint32_t> quest_numbers(const std::vector<TextTable>& tables) {
+    static const std::string kKey = "PAUSE_QUEST_NAME_q";
+    std::vector<uint32_t> out;
+    for (const TextTable& t : tables)
+        for (const auto& row : t.rows) {
+            const std::string& key = row.first;
+            if (key.size() < kKey.size() + 3 || key.compare(0, kKey.size(), kKey) != 0) continue;
+            uint32_t id = 0;
+            bool good = true;
+            for (size_t k = kKey.size(); k < kKey.size() + 3; k++) good &= std::isdigit(uint8_t(key[k])) != 0, id = id * 10 + uint32_t(key[k] - '0');
+            if (good) out.push_back(id);
+        }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
+std::vector<IdList> find_id_lists(const std::vector<Range>& ranges, const std::vector<uint32_t>& ids, size_t limit) {
+    constexpr uint32_t kMaxStride = 256, kLeast = 8, kSpan = 0x1000;
+    std::vector<uint8_t> known(kSpan);  // 1: a decimal number, 2: a hexadecimal one
+    for (uint32_t id : ids) {
+        if (id >= 1000) continue;
+        known[id] |= 1;
+        known[(id / 100) << 8 | (id / 10 % 10) << 4 | id % 10] |= 2;
+    }
+    std::vector<IdList> out;
+    for (const Range& r : ranges) {
+        uint64_t past = r.from;
+        each_block(r, 1024 * kMaxStride, [&](uint64_t base, const uint8_t* p, size_t n) {
+            const size_t end = std::min(n, kBlock);
+            for (size_t k = 0; k < end && k + 4 <= n; k += 4) {
+                const uint32_t first = at<uint32_t>(p + k);
+                if (first >= kSpan || !known[first] || base + k < past) continue;
+                IdList best;
+                for (uint32_t stride = 4; stride <= kMaxStride; stride += 4)
+                    for (const uint8_t kind : {1, 2}) {
+                        if (!(known[first] & kind)) continue;
+                        uint32_t seen[1024], count = 0;
+                        for (size_t a = k; a + 4 <= n && count < 1024; a += stride) {
+                            const uint32_t v = at<uint32_t>(p + a);
+                            if (v >= kSpan || !(known[v] & kind) || std::find(seen, seen + count, v) != seen + count) break;
+                            seen[count++] = v;
+                        }
+                        if (count >= kLeast && count > best.count) best = {base + k, stride, count, kind == 2};
+                    }
+                if (!best.count) continue;
+                out.push_back(best);
+                past = best.address + uint64_t(best.stride) * (best.count - 1) + 4;
+                if (out.size() >= limit) return false;
+            }
+            return true;
+        });
+        if (out.size() >= limit) break;
     }
     return out;
 }
