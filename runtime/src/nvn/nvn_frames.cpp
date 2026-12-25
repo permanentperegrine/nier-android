@@ -695,9 +695,9 @@ Upload frame_upload_alloc(uint64_t size, uint64_t align) {
             return {g_spill_buf, sat, g_spill_ptr + sat};
         }
 #if defined(__ANDROID__)
-        // If this submit has already spilled >= 48 MB, avoid runaway VkDeviceMemory allocations
+        // If this submit has already spilled >= 48 MB (half the ring, when that is more), avoid runaway VkDeviceMemory allocations
         // that trigger Android's Low Memory Killer (LMK) or GPU driver out-of-memory.
-        static const uint64_t kMaxSpillBytes = 48ull << 20;
+        static const uint64_t kMaxSpillBytes = std::max<uint64_t>(48ull << 20, frame_ring_size() / 2);
         if (g_spill_size && (g_head - g_begin) > (frame_ring_size() + kMaxSpillBytes)) {
             return {};
         }

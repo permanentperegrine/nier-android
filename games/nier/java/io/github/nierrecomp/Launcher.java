@@ -438,9 +438,11 @@ public class Launcher extends Activity {
                 new String[] {"Nintendo (A a la derecha, B abajo)", "Xbox / PC (A abajo, B a la derecha)"},
                 new String[] {"Nintendo (A right, B down)", "Xbox / PC (A down, B right)"}, 0));
         options.add(new Option("NX_UPLOAD_RING_MB", "Buffer de carga GPU (Streaming)", "GPU upload buffer (Streaming)",
-                new String[] {"64", "96", "128"},
-                new String[] {"64 MB (Dispositivos 4-6 GB)", "96 MB (Recomendado)", "128 MB (Mapas grandes / 8 GB+ RAM)"},
-                new String[] {"64 MB (4-6 GB devices)", "96 MB (Recommended)", "128 MB (Large maps / 8 GB+ RAM)"}, 1));
+                new String[] {"auto", "64", "128", "256"},
+                new String[] {"Automático (según la RAM)", "64 MB (Dispositivos 4-6 GB)",
+                        "128 MB (Mapas grandes / 8 GB+ RAM)", "256 MB (12 GB+ RAM)"},
+                new String[] {"Automatic (by the device's RAM)", "64 MB (4-6 GB devices)",
+                        "128 MB (Large maps / 8 GB+ RAM)", "256 MB (12 GB+ RAM)"}, 0));
         build();
     }
 
@@ -1024,6 +1026,45 @@ public class Launcher extends Activity {
         }
     }
 
+    // Why Android says the app's processes last ended (a crash, its memory killer, an ANR...), with the text of a native
+    // crash's trace: logcat has often dropped it by the time the log is exported.
+    @android.annotation.TargetApi(30)
+    void exitReasons(StringBuilder sb) {
+        sb.append("\n=== last exits ===\n");
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            int traces = 0;
+            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 8)) {
+                sb.append(new java.util.Date(x.getTimestamp())).append(' ').append(x.getProcessName()).append(": reason ")
+                        .append(x.getReason()).append(" status ").append(x.getStatus()).append(" importance ")
+                        .append(x.getImportance()).append(" pss ").append(x.getPss() >> 10).append(" MB rss ")
+                        .append(x.getRss() >> 10).append(" MB ").append(x.getDescription()).append('\n');
+                if (x.getReason() != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || traces >= 2) continue;
+                try (InputStream in = x.getTraceInputStream()) {  // a protobuf: its strings say enough
+                    if (in == null) continue;
+                    traces++;
+                    StringBuilder run = new StringBuilder();
+                    byte[] buf = new byte[65536];
+                    int total = 0;
+                    for (int n; total < 60000 && (n = in.read(buf)) > 0; )
+                        for (int k = 0; k < n; k++) {
+                            if (buf[k] >= 32 && buf[k] < 127) {
+                                run.append((char) buf[k]);
+                                continue;
+                            }
+                            if (run.length() >= 6) {
+                                sb.append("  ").append(run).append('\n');
+                                total += run.length();
+                            }
+                            run.setLength(0);
+                        }
+                }
+            }
+        } catch (Exception e) {
+            sb.append("not available: ").append(e).append('\n');
+        }
+    }
+
     void exportLogs() {
         try {
             File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
@@ -1046,6 +1087,7 @@ public class Launcher extends Activity {
             } catch (Exception e) {
                 sb.append("logcat capture error: ").append(e.getMessage()).append('\n');
             }
+            if (Build.VERSION.SDK_INT >= 30) exitReasons(sb);
             File nxLog = new File(dataDir(), "nx.log");
             if (nxLog.canRead()) {
                 sb.append("\n=== nx.log").append(nxLog.length() > LOG_TAIL ? " (its last MB)" : "").append(" ===\n");
