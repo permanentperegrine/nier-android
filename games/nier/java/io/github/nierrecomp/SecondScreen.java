@@ -232,7 +232,7 @@ final class SecondScreen extends Presentation {
             text.setLetterSpacing(0.04f);
             if (tab == 0) map(c);
             else if (tab == 1) lines(c, "Your quests will be shown here.", "To help find them, open the pause menu's",
-                    "map or quests, then press the button below.");
+                    "quest list, then press the button below.");
             else items(c);
 
             fill.setColor(INK);

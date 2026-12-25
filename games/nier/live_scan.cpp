@@ -172,11 +172,13 @@ std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges
         return false;
     };
     if (from(spots, false)) return out;
+    uint64_t lowest = ~0ull;  // the ranges come in any order: the heap can be below the module
+    for (const Range& r : ranges) lowest = std::min(lowest, r.from);
     for (const Range& r : ranges)
         each_block(r, 0, [&](uint64_t base, const uint8_t* p, size_t n) {
             for (size_t k = 0; k + 8 <= n; k += 8) {
                 const uint64_t v = at<uint64_t>(p + k);
-                if (v < ranges.front().from && v < ranges.back().from) continue;
+                if (v < lowest) continue;
                 for (int j = 0; j < 3; j++)
                     if (pointers[j].size() < 256 && std::find(spots[j].begin(), spots[j].end(), v) != spots[j].end())
                         pointers[j].push_back(base + k);
@@ -290,6 +292,115 @@ std::map<std::string, uint64_t> find_strings(const std::vector<Range>& ranges, c
                 }
             }
             return out.size() < limit;
+        });
+    return out;
+}
+
+std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t row_limit) {
+    constexpr uint32_t kMaxKey = 64, kMaxText = 2000;
+    constexpr size_t kMost = 8 + 2 * (kMaxKey + kMaxText);  // a record's largest size
+    // One record at p, `left` bytes there: its size, 0 when it is none.
+    auto record = [](const uint8_t* p, size_t left, std::string* key, std::string* text) -> size_t {
+        if (left < 16) return 0;
+        const uint32_t n = at<uint32_t>(p);
+        if (n < 3 || n > kMaxKey || left < 8 + size_t(n) * 2) return 0;
+        uint32_t letters = 0;
+        for (; letters < n; letters++) {
+            const uint16_t ch = at<uint16_t>(p + 4 + 2 * letters);
+            if (ch >= 128 || (!std::isalnum(ch) && ch != '_')) break;
+        }
+        if (letters < 2) return 0;
+        for (uint32_t k = letters; k < n; k++)  // only zeros may follow the key
+            if (at<uint16_t>(p + 4 + 2 * k)) return 0;
+        const uint8_t* q = p + 4 + 2 * size_t(n);
+        const uint32_t m = at<uint32_t>(q);
+        if (!m || m > kMaxText || left < 8 + 2 * (size_t(n) + m)) return 0;
+        bool ended = false;
+        for (uint32_t k = 0; k < m; k++) {
+            const uint16_t ch = at<uint16_t>(q + 4 + 2 * k);
+            if (!ch) ended = true;
+            else if (ended || (ch < 32 && ch != '\n' && ch != '\r' && ch != '\t')) return 0;
+            else if (text) {
+                if (ch < 0x80) *text += char(ch < 32 ? ' ' : ch);
+                else if (ch < 0x800) *text += char(0xC0 | ch >> 6), *text += char(0x80 | (ch & 63));
+                else if (ch >= 0xD800 && ch < 0xE000) *text += '?';
+                else *text += char(0xE0 | ch >> 12), *text += char(0x80 | (ch >> 6 & 63)), *text += char(0x80 | (ch & 63));
+            }
+        }
+        if (key)
+            for (uint32_t k = 0; k < letters; k++) *key += char(p[4 + 2 * k]);
+        return 8 + 2 * (size_t(n) + m);
+    };
+    std::vector<TextTable> out;
+    size_t rows = 0;
+    std::vector<uint8_t> more(kBlock);
+    for (const Range& r : ranges) {
+        uint64_t past = r.from;  // the end of the last table
+        each_block(r, 4 * kMost, [&](uint64_t base, const uint8_t* p, size_t n) {
+            const size_t end = std::min(n, kBlock);
+            for (size_t k = 0; k < end; k += 2) {
+                if (k + 16 > n) break;
+                if (p[k] < 3 || p[k] > kMaxKey || p[k + 1] || p[k + 2] || p[k + 3] || p[k + 5]) continue;
+                if (base + k < past) continue;
+                size_t e = k;
+                int good = 0;
+                for (; good < 4; good++) {
+                    const size_t size = record(p + e, n - e, nullptr, nullptr);
+                    if (!size) break;
+                    e += size;
+                }
+                if (good < 4) continue;
+                TextTable t{base + k, {}};
+                for (uint64_t a = t.address; rows < row_limit;) {
+                    const size_t have = size_t(std::min<uint64_t>(more.size(), r.to - a));
+                    read_memory(a, more.data(), have);
+                    size_t used = 0;
+                    while (rows < row_limit) {
+                        std::string key, text;
+                        const size_t size = record(&more[used], have - used, &key, &text);
+                        if (!size) break;
+                        t.rows.emplace_back(std::move(key), std::move(text));
+                        used += size, rows++;
+                    }
+                    a += used, past = a;
+                    if (!used || have - used >= kMost) break;  // not just the end of what was read
+                }
+                out.push_back(std::move(t));
+                if (rows >= row_limit) return false;
+            }
+            return true;
+        });
+        if (rows >= row_limit) break;
+    }
+    return out;
+}
+
+std::vector<PhraseHit> find_phrases(const std::vector<Range>& ranges, const std::vector<std::string>& phrases, size_t each) {
+    std::vector<PhraseHit> out;
+    std::vector<size_t> seen(phrases.size() * 2);
+    std::vector<size_t> by_first[256];
+    size_t longest = 0;
+    for (size_t k = 0; k < phrases.size(); k++) {
+        if (phrases[k].size() < 2) continue;
+        by_first[uint8_t(phrases[k][0])].push_back(k), longest = std::max(longest, phrases[k].size());
+    }
+    for (const Range& r : ranges)
+        each_block(r, 2 * longest, [&](uint64_t base, const uint8_t* p, size_t n) {
+            const size_t end = std::min(n, kBlock);
+            for (size_t k = 0; k + 4 <= n && k < end; k++) {
+                if (by_first[p[k]].empty()) continue;
+                const size_t step = p[k + 1] ? 1 : 2;
+                for (size_t i : by_first[p[k]]) {
+                    const std::string& s = phrases[i];
+                    if (p[k + step] != uint8_t(s[1]) || k + s.size() * step > n || seen[2 * i + step - 1] >= each) continue;
+                    size_t j = 0;
+                    while (j < s.size() && p[k + j * step] == uint8_t(s[j]) && (step == 1 || !p[k + j * step + 1])) j++;
+                    if (j < s.size()) continue;
+                    seen[2 * i + step - 1]++;
+                    out.push_back({i, step == 2, base + k});
+                }
+            }
+            return true;
         });
     return out;
 }

@@ -90,6 +90,29 @@ int main() {
     auto s = find_strings({{base + (38 << 20), base + (39 << 20)}}, {"map", "quest"}, 100);
     check(s.size() == 2 && s.count("ui/ui_worldmap.dat") && s.count("Quest_010"), "strings, ASCII and UTF-16");
 
+    // The same behind pointers with the heap below the module, and in the lowest of several ranges.
+    const std::vector<Range> split = {{base + (50 << 20), base + (51 << 20)}, {base + (32 << 20), base + (36 << 20)},
+                                      {base + (52 << 20), base + (53 << 20)}};
+    check(find_item_names(split, how).size() == 900, "names in the lowest range");
+
+    // Texts: a table across a block's edge, with an accent, an empty key's look-alike before it, and known titles.
+    uint8_t* q = m + (57 << 20) - 200;
+    auto put_text = [&](const std::u16string& s) {
+        const uint32_t n = uint32_t(s.size()) + 1;
+        std::memcpy(q, &n, 4), std::memcpy(q + 4, s.c_str(), n * 2), q += 4 + n * 2;
+    };
+    for (int k = 0; k < 50; k++) {
+        const std::string key = "QUEST_NAME_" + std::to_string(k);
+        put_text(std::u16string(key.begin(), key.end())), put_text(k == 7 ? u"Caf\u00e9" : u"Lost Girl");
+    }
+    std::strcpy(reinterpret_cast<char*>(m + (58 << 20) - 4), "Small Recovery");
+    auto tt = find_text_tables(all, 1000);
+    check(tt.size() == 1 && tt[0].address == base + (57 << 20) - 200 && tt[0].rows.size() == 50 &&
+              tt[0].rows[7].first == "QUEST_NAME_7" && tt[0].rows[7].second == "Caf\xc3\xa9", "a table of texts");
+    check(find_text_tables(all, 20).at(0).rows.size() == 20, "no more rows than asked for");
+    auto ph = find_phrases(all, {"Lost Girl", "Small Recovery"}, 3);
+    check(ph.size() == 4 && ph[0].wide && !ph[3].wide && ph[3].address == base + (58 << 20) - 4, "known titles");
+
     // A walk among positions that stay, that never stop and that move somewhere else entirely.
     float* f = reinterpret_cast<float*>(m + (44 << 20));
     auto put = [&](int k, float x, float y, float z) { f[4 * k] = x, f[4 * k + 1] = y, f[4 * k + 2] = z, f[4 * k + 3] = 1; };

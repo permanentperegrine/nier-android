@@ -76,6 +76,23 @@ std::map<uint64_t, Instances> count_instances(const Classes& c, const std::vecto
 std::map<std::string, uint64_t> find_strings(const std::vector<Range>& ranges, const std::vector<std::string>& words,
                                              size_t limit);
 
+// Tables of the game's texts, by shape: records in a row of a length (32 bits, in UTF-16 characters), a key (letters,
+// digits, "_"), a length and the text. A guess at the format: a table is only taken with 4 records or more in a row.
+struct TextTable {
+    uint64_t address = 0;
+    std::vector<std::pair<std::string, std::string>> rows;  // key, text (UTF-8)
+};
+std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t row_limit);
+
+// Where known texts are (ASCII), at most `each` places for a text and an encoding: around them is how the game keeps
+// its texts, whatever the format.
+struct PhraseHit {
+    size_t phrase;
+    bool wide;  // UTF-16
+    uint64_t address;
+};
+std::vector<PhraseHit> find_phrases(const std::vector<Range>& ranges, const std::vector<std::string>& phrases, size_t each);
+
 // ---- the player ----
 
 // Positions (x, y, z, 1) kept while they behave as the player's: still while the player stands, moving with them.

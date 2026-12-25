@@ -274,11 +274,11 @@ void record_draws(const char* what) {
 void record_screen() {
     Report r;
     if (!r.ok()) return status("Could not write to the Download folder");
-    status("Recording this screen (1 of 4)");
+    status("Recording this screen (1 of 5)");
     report_header(r, "screen");
     report_draws(r);
 
-    status("Recording this screen (2 of 4)");
+    status("Recording this screen (2 of 5)");
     const Module m = module_ranges();
     static const Classes classes = find_classes(m);
     const auto live = count_instances(classes, everything());
@@ -298,7 +298,7 @@ void record_screen() {
             }
     }
 
-    status("Recording this screen (3 of 4)");
+    status("Recording this screen (3 of 5)");
     static const std::vector<std::string> words = {"map", "quest", "pause", "menu", "item_", "player", "ui_", "phase"};
     for (const auto& [ranges, title] : {std::pair{std::vector<Range>{m.ro}, "main"}, std::pair{everything(), "memory"}}) {
         const auto strings = find_strings(ranges, words, 20000);
@@ -307,7 +307,41 @@ void record_screen() {
             r.line("%s %s", m.ro.has(a) ? ("main+" + std::to_string(a - main_module()->base)).c_str() : where(a).c_str(), s.c_str());
     }
 
-    status("Recording this screen (4 of 4)");
+    // The texts: whole tables when they have the shape of one, and where some known titles are. The numbers of quests and
+    // items are in their keys, or next to what points at them.
+    status("Recording this screen (4 of 5)");
+    const auto tables = find_text_tables(everything(), 60000);
+    r.line("-- text tables: %zu", tables.size());
+    for (const TextTable& t : tables) {
+        r.line("table %s: %zu rows", where(t.address).c_str(), t.rows.size());
+        size_t shown = 0;
+        for (const auto& [key, text] : t.rows) {
+            std::string low = key;
+            for (char& ch : low) ch = char(std::tolower(uint8_t(ch)));
+            const bool wanted = low.find("quest") != std::string::npos || low.find("item") != std::string::npos ||
+                                low.find("name") != std::string::npos || low.find("title") != std::string::npos;
+            // Titles, not the story: a few rows of every table, and the short ones of those that name things.
+            if (shown >= 6 && (!wanted || shown >= 3000 || text.size() > 80)) continue;
+            shown++;
+            std::string cut = text.substr(0, 80);
+            while (text.size() > 80 && !cut.empty() && (uint8_t(cut.back()) & 0x80)) cut.pop_back();
+            r.line("%s\t%s", key.c_str(), cut.c_str());
+        }
+    }
+    static const std::vector<std::string> titles = {
+        "Small Recovery", "Medium Recovery", "Reconnaissance Squad", "Terminal Repairs", "Robo Dojo", "Lost Girl",
+        "The Wandering Couple", "Storage Element", "Gathering Keepsakes", "Animal Care", "Photographs", "YoRHa Betrayers",
+        "Resistance Disappearance", "Sorting Trouble", "Speed Star", "Data Analysis Freak"};
+    std::vector<Range> places = everything();
+    places.push_back(m.ro);
+    const auto hits = find_phrases(places, titles, 4);
+    r.line("-- known titles: %zu", hits.size());
+    for (const PhraseHit& h : hits) {
+        r.line("\"%s\" %s at %s", titles[h.phrase].c_str(), h.wide ? "UTF-16" : "8 bit", where(h.address).c_str());
+        report_words(r, (h.address & ~uint64_t(3)) - 128, 80);
+    }
+
+    status("Recording this screen (5 of 5)");
     report_files(r);
     status("Recorded. You can go on playing");
 }
@@ -368,7 +402,7 @@ void run() {
     // The first seconds load the most; there is nothing to show before the game is up.
     while (g_frame.load() < 300 || heap_ranges().empty() || !main_module()) plat::sleep_ns(500'000'000ll);
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
-    int turn = 0, heap_scans = 0, pickups = 0;
+    int turn = 0, pickups = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
     bool named = false, map_recorded = false;
     uint64_t items = 0;
     for (;;) {
@@ -393,10 +427,15 @@ void run() {
         const uint64_t now = item_count();
         if (items && now > items && now - items <= 10 && pickups < 3) pickups++, record_draws("pickup");
         items = now;
-        if (g_tables.empty()) {  // the globals every 3 s; the whole memory seldom, and not for ever
-            if (turn % 15 == 1) find_items(false);
-            if (g_tables.empty() && turn % 600 == 1 && heap_scans++ < 3) find_items(true);
-        } else if (!named) {
+        // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
+        // changes, because the first one can be a save's copy and not the player's.
+        if (g_tables.empty() && turn % 15 == 1) find_items(false);
+        if (turn >= next_scan && std::none_of(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return c.changes > 0; })) {
+            find_items(true);
+            if (g_names.empty()) named = false;  // the names may have been loaded since
+            next_scan = turn + scan_gap, scan_gap = std::min(scan_gap * 2, 3000);
+        }
+        if (!g_tables.empty() && !named) {
             named = true;
             std::string how;
             auto names = find_item_names(everything(), how);
