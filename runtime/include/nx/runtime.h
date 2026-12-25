@@ -4,6 +4,8 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <nx/cpu.h>
 #include <nx/module.h>
@@ -75,6 +77,7 @@ enum MemState : uint32_t {
     kMemInaccessible = 0x10,
 };
 void vm_set(uint64_t addr, uint64_t size, uint32_t state, uint32_t perm);
+std::vector<std::pair<uint64_t, uint64_t>> vm_ranges(uint32_t state);  // address and size, neighbours joined
 struct VmInfo {
     uint64_t addr, size;
     uint32_t state, perm;

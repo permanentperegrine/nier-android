@@ -844,6 +844,8 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
     }
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    window_grab_collect();  // what earlier presents copied; its slots are then free for this one
+    if (src) window_grab_record(g_cb, *src, crop);
     static uint64_t presents = 0;
     presents++;
     if (presents % (presents < 300 ? 60 : 300) == 0) draw_log_stats();
@@ -860,6 +862,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     else
         end_and_wait(acquired, rendered);
     if (dump) frame_dump_write(*src, presents);
+    if (!async_gpu()) window_grab_collect();
     if (due) debug_dump_textures(presents);
     debug_hud_dump(presents);  // dump_hud (nvn_debug.cpp): only when a frame was armed
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};

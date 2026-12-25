@@ -1,9 +1,12 @@
-// The second screen's view of the running game (SecondScreen.java, GameActivity.java): the player's items, live, and
-// recordings for finding the rest (the map, the quests) in a text file, Download/nier-probe.txt. One thread, started
-// by the panel; it only reads the game's memory (live_scan.h), so nothing here can change the game.
+// The second screen's view of the running game (SecondScreen.java, GameActivity.java): the minimap, cut out of the
+// presented picture (live_map.h), the player's items, and recordings for finding the rest (the quests) in a text file,
+// Download/nier-probe.txt. One thread, started by the panel; it only reads the game's memory (live_scan.h), so nothing
+// here can change the game.
 #if defined(__ANDROID__)
 
 #include <jni.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -24,7 +27,9 @@
 
 #include "import/nier_shaders.h"
 #include "kernel.h"
+#include "live_map.h"
 #include "live_scan.h"
+#include "nvn/nvn_window_grab.h"
 #include "platform.h"
 
 namespace nx {
@@ -33,7 +38,7 @@ namespace {
 
 using namespace nier::live;
 
-enum Command { kFindItems = 1, kRecordScreen = 2, kRecordWalk = 3 };
+enum Command { kFindItems = 1, kRecordScreen = 2, kRecordDraws = 3 };
 
 std::mutex g_lock;  // everything below
 std::condition_variable g_wake;
@@ -43,8 +48,6 @@ std::vector<Slot> g_items;          // the player's table
 uint32_t g_money = 0;
 bool g_found = false;
 std::map<uint32_t, std::string> g_names;
-float g_player[3] = {};
-bool g_player_known = false;
 
 void status(const char* fmt, ...) {
     char buf[256];
@@ -72,8 +75,22 @@ Module module_ranges() {
     return r;
 }
 
-Range heap_range() { return {kHeapBase, kHeapBase + heap_size()}; }
-std::vector<Range> everything() { return {module_ranges().data, heap_range()}; }
+// NieR never calls svcSetHeapSize: its memory comes from svcMapPhysicalMemory, in the alias region.
+std::vector<Range> heap_ranges() {
+    std::vector<Range> r;
+    for (const auto& [address, size] : vm_ranges(kMemHeap)) r.push_back({address, address + size});
+    return r;
+}
+std::vector<Range> everything() {
+    std::vector<Range> r = heap_ranges();
+    r.insert(r.begin(), module_ranges().data);
+    return r;
+}
+uint64_t heap_bytes() {
+    uint64_t n = 0;
+    for (const Range& r : heap_ranges()) n += r.size();
+    return n;
+}
 
 // "main+1234" for the module, the address for the heap.
 std::string where(uint64_t a) {
@@ -95,8 +112,7 @@ std::vector<Candidate> g_tables;  // the thread's own
 
 void find_items(bool heap) {
     const uint64_t t0 = plat::monotonic_ns();
-    std::vector<Range> ranges = {module_ranges().data};
-    if (heap) ranges.push_back(heap_range());
+    const std::vector<Range> ranges = heap ? everything() : std::vector<Range>{module_ranges().data};
     std::vector<Candidate> found;
     for (const ItemTable& t : find_item_tables(ranges)) {
         Candidate c{t, read_slots(t.address)};
@@ -190,7 +206,7 @@ void report_header(Report& r, const char* what) {
     const Module m = module_ranges();
     r.line("\n=== %s: frame %llu, main at %llx, text %llx ro %llx data %llx, heap %llu MB", what,
            (unsigned long long)g_frame.load(), (unsigned long long)main_module()->base, (unsigned long long)m.text.size(),
-           (unsigned long long)m.ro.size(), (unsigned long long)m.data.size(), (unsigned long long)(heap_size() >> 20));
+           (unsigned long long)m.ro.size(), (unsigned long long)m.data.size(), (unsigned long long)(heap_bytes() >> 20));
     for (const Candidate& c : g_tables) {
         r.line("item table %s: %d items, %d changes", where(c.table.address).c_str(), c.table.used, c.changes);
         report_words(r, c.table.address - 64, 48);
@@ -224,10 +240,8 @@ void report_files(Report& r) {
     }
 }
 
-void record_screen() {
-    Report r;
-    if (!r.ok()) return status("Could not write to the Download folder");
-    // One frame's draws go to nx.log (nvn_draw_trace.cpp), and from there into the report.
+// One frame's draws go to nx.log (nvn_draw_trace.cpp), and from there into the report.
+void report_draws(Report& r) {
     const std::string log_path = plat::data_root() + "/nx.log";
     long log_from = 0;
     if (FILE* f = plat::fopen_utf8(log_path, "rb")) {
@@ -235,8 +249,6 @@ void record_screen() {
         std::fclose(f);
     }
     if (FILE* f = plat::fopen_utf8(plat::data_root() + "/trace_draws", "wb")) std::fputs("1", f), std::fclose(f);
-    status("Recording this screen (1 of 4)");
-    report_header(r, "screen");
     plat::sleep_ns(3'500'000'000ll);
     if (FILE* f = plat::fopen_utf8(log_path, "rb")) {
         std::fseek(f, log_from, SEEK_SET);
@@ -246,6 +258,25 @@ void record_screen() {
         r.line("-- log");
         std::fwrite(buf.data(), 1, n, r.file());
     }
+}
+
+// What the picture is drawn from, quickly: when the minimap shows for the first time, after a pickup, and on request.
+void record_draws(const char* what) {
+    Report r;
+    if (!r.ok()) return status("Could not write to the Download folder");
+    status("Recording...");
+    log("live: recording the draws (%s)", what);
+    report_header(r, what);
+    report_draws(r);
+    status("Recorded. You can go on playing");
+}
+
+void record_screen() {
+    Report r;
+    if (!r.ok()) return status("Could not write to the Download folder");
+    status("Recording this screen (1 of 4)");
+    report_header(r, "screen");
+    report_draws(r);
 
     status("Recording this screen (2 of 4)");
     const Module m = module_ranges();
@@ -281,97 +312,65 @@ void record_screen() {
     status("Recorded. You can go on playing");
 }
 
-void countdown(const char* what, int seconds) {
-    for (int k = seconds; k > 0; k--) {
-        status("%s  %d", what, k);
-        plat::sleep_ns(1'000'000'000ll);
+// ---- the minimap ----
+
+struct Minimap {
+    std::vector<uint32_t> texels;  // the last one seen
+    int side = 0, seq = 0;
+    bool shown = false;
+};
+std::mutex g_map_lock;
+Minimap g_map;
+std::atomic<uint64_t> g_map_asked{0};  // when the panel last asked for it
+std::atomic<bool> g_map_seen{false};
+
+// On the thread that presents, every other frame at most.
+void take_minimap(const uint32_t* texels, int width, int height) {
+    static int without = 0;
+    const bool shown = minimap_shown(texels, width, height);
+    without = shown ? 0 : without + 1;
+    std::lock_guard lk(g_map_lock);
+    if (shown) {
+        int side = 0;
+        std::vector<uint32_t> now = minimap_inside(texels, width, height, side);
+        if (g_map.shown && now == g_map.texels) return;
+        g_map.texels = std::move(now), g_map.side = side, g_map.shown = true, g_map.seq++;
+        g_map_seen = true;
+    } else if (g_map.shown && without > 10) {  // not for a picture with a flash or a glitch over it
+        g_map.shown = false, g_map.seq++;
     }
 }
 
-uint64_t g_player_at = 0;  // the thread's own
-
-void record_walk() {
-    Report r;
-    if (!r.ok()) return status("Could not write to the Download folder");
-    Walk w;
-    report_header(r, "walk");
-    countdown("Stand still", 3);
-    status("Stand still");
-    w.begin(everything());
-    r.line("standing: %zu", w.points().size());
-    plat::sleep_ns(1'000'000'000ll);
-    w.still();
-    r.line("still: %zu", w.points().size());
-    for (int round = 0; round < 3; round++) {
-        w.mark();
-        countdown(round == 1 ? "Run back" : "Run in one direction", 5);
-        w.moved(1.0f, 400.0f);
-        r.line("ran: %zu", w.points().size());
-        countdown("Stop and stand still", 4);
-        w.mark();
-        plat::sleep_ns(700'000'000ll);
-        w.still();
-        r.line("stopped: %zu", w.points().size());
-    }
-    const auto groups = clusters(w.points(), 3.0f);
-    if (groups.empty()) {
-        r.line("nothing left");
-        return status("No position found. Please try again, running for the whole count");
-    }
-    static const Classes classes = find_classes(module_ranges());
-    int shown = 0;
-    std::vector<std::pair<uint64_t, uint64_t>> owners;  // object, position's address
-    for (const auto& g : groups) {
-        if (shown >= 60) break;
-        r.line("group of %zu at %g %g %g", g.size(), double(g[0].x), double(g[0].y), double(g[0].z));
-        for (size_t k = 0; k < g.size() && k < 24; k++, shown++) {
-            std::vector<uint64_t> before(0x2000 / 8);
-            read_memory(g[k].address - 0x2000, before.data(), 0x2000);
-            std::string owner = "?";
-            for (size_t j = before.size(); j-- > 0;)
-                if (classes.has(before[j])) {
-                    const uint64_t object = g[k].address - 0x2000 + j * 8;
-                    char s[48];
-                    std::snprintf(s, sizeof s, "+%llx in ", (unsigned long long)(g[k].address - object));
-                    owner = s + where(before[j]) + " " + classes.name.at(before[j]) + " at " + where(object);
-                    owners.emplace_back(object, g[k].address);
-                    break;
-                }
-            r.line("  %s: %s", where(g[k].address).c_str(), owner.c_str());
-        }
-    }
-    // Globals that point at those objects: a way back to them in the next session.
-    each_block(module_ranges().data, 0, [&](uint64_t base, const uint8_t* p, size_t n) {
-        for (size_t k = 0; k + 8 <= n; k += 8) {
-            uint64_t v;
-            std::memcpy(&v, p + k, 8);
-            for (const auto& [object, at] : owners)
-                if (v == object) {
-                    r.line("global %s -> %s (position +%llx)", where(base + k).c_str(), where(object).c_str(), (unsigned long long)(at - object));
-                    break;
-                }
-        }
-        return true;
-    });
-    g_player_at = groups[0][0].address;
-    status("Recorded. Your position is on the map tab");
+void watch_minimap() {
+    nvn::WindowGrab grab;
+    grab.x = kGrabX, grab.y = kGrabY, grab.width = kGrabWidth, grab.height = kGrabHeight;
+    grab.wanted = [] {
+        static uint64_t frame = 0;
+        return ++frame % 2 == 0 && plat::monotonic_ns() - g_map_asked.load() < 1'000'000'000ull;
+    };
+    grab.sink = take_minimap;
+    nvn::set_window_grab(std::move(grab));
 }
 
-void poll_player() {
-    if (!g_player_at) return;
-    float f[4] = {};
-    const bool ok = read_memory(g_player_at, f, sizeof f) && f[3] == 1.0f && std::isfinite(f[0] + f[1] + f[2]);
+// How many items the player has in all.
+uint64_t item_count() {
     std::lock_guard lk(g_lock);
-    g_player_known = ok;
-    if (ok) std::copy(f, f + 3, g_player);
+    uint64_t n = 0;
+    for (const Slot& s : g_items)
+        if (slot_used(s)) n += s.count;
+    return n;
 }
 
 void run() {
     plat::set_thread_name("nier-live");
+    setpriority(PRIO_PROCESS, gettid(), 10);  // the game's threads go first
+    watch_minimap();
     // The first seconds load the most; there is nothing to show before the game is up.
-    while (g_frame.load() < 300 || !heap_size() || !main_module()) plat::sleep_ns(500'000'000ll);
-    int turn = 0, heap_scans = 0;
-    bool named = false;
+    while (g_frame.load() < 300 || heap_ranges().empty() || !main_module()) plat::sleep_ns(500'000'000ll);
+    log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
+    int turn = 0, heap_scans = 0, pickups = 0;
+    bool named = false, map_recorded = false;
+    uint64_t items = 0;
     for (;;) {
         int command = 0;
         {
@@ -380,16 +379,20 @@ void run() {
             if (!g_commands.empty()) command = g_commands.front(), g_commands.pop_front();
         }
         if (command == kRecordScreen) record_screen();
-        if (command == kRecordWalk) record_walk();
+        if (command == kRecordDraws) record_draws("request");
         if (command == kFindItems) {
             status("Looking for your items");
             find_items(true);
             named = false;
             status(g_tables.empty() ? "No items found. Load a save first" : "");
         }
-        poll_player();
+        if (g_map_seen && !map_recorded) map_recorded = true, record_draws("minimap");
         if (turn++ % 3) continue;
         poll_items();
+        // The first pickups: their text at the bottom right was missing. More at once is a save being loaded.
+        const uint64_t now = item_count();
+        if (items && now > items && now - items <= 10 && pickups < 3) pickups++, record_draws("pickup");
+        items = now;
         if (g_tables.empty()) {  // the globals every 3 s; the whole memory seldom, and not for ever
             if (turn % 15 == 1) find_items(false);
             if (g_tables.empty() && turn % 600 == 1 && heap_scans++ < 3) find_items(true);
@@ -407,11 +410,6 @@ void run() {
 std::string text_state() {
     std::lock_guard lk(g_lock);
     std::string s = "status\t" + g_status + "\n";
-    char b[128];
-    if (g_player_known) {
-        std::snprintf(b, sizeof b, "player\t%.2f\t%.2f\t%.2f\n", double(g_player[0]), double(g_player[1]), double(g_player[2]));
-        s += b;
-    }
     if (!g_found) return s;
     s += "money\t" + std::to_string(g_money) + "\n";
     for (const Slot& i : g_items) {
@@ -426,7 +424,7 @@ std::string text_state() {
 
 }  // namespace nx
 
-// Live.java. The state as lines of tab-separated fields: status, player (x y z), money, item (id count name).
+// Live.java. The state as lines of tab-separated fields: status, money, item (id count name).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {
     static std::once_flag once;
     std::call_once(once, [] { std::thread(nx::run).detach(); });
@@ -437,6 +435,29 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_command(JNIEnv*
     std::lock_guard lk(nx::g_lock);
     if (nx::g_commands.empty()) nx::g_commands.push_back(command);
     nx::g_wake.notify_one();
+}
+
+// The minimap: 0 when it is what the panel has (`last`, an earlier answer), else its number * 2, + 1 while the game shows
+// it. size[0] is its side; the pixels are ARGB, row by row.
+extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv* env, jclass, jint last, jintArray pixels,
+                                                                         jintArray size) {
+    nx::g_map_asked = nx::plat::monotonic_ns();
+    std::lock_guard lk(nx::g_map_lock);
+    const nx::Minimap& m = nx::g_map;
+    const jint now = m.seq * 2 + (m.shown ? 1 : 0);
+    if (now == last || !m.seq || env->GetArrayLength(pixels) < jsize(m.texels.size())) return 0;
+    const jint side = m.side;
+    env->SetIntArrayRegion(size, 0, 1, &side);
+    env->SetIntArrayRegion(pixels, 0, jsize(m.texels.size()), reinterpret_cast<const jint*>(m.texels.data()));
+    return now;
+}
+
+// A line of the panel's for nx.log: logcat has often dropped it when the logs are exported.
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_note(JNIEnv* env, jclass, jstring text) {
+    const char* s = env->GetStringUTFChars(text, nullptr);
+    if (!s) return;
+    nx::log("%s", s);
+    env->ReleaseStringUTFChars(text, s);
 }
 
 #endif

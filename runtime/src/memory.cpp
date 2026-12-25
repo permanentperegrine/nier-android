@@ -100,6 +100,17 @@ void vm_set(uint64_t addr, uint64_t size, uint32_t state, uint32_t perm) {
     if (state != kMemFree) g_vm[addr] = {addr, size, state, perm};
 }
 
+std::vector<std::pair<uint64_t, uint64_t>> vm_ranges(uint32_t state) {
+    std::lock_guard lk(g_vm_lock);
+    std::vector<std::pair<uint64_t, uint64_t>> r;
+    for (const auto& [addr, b] : g_vm) {
+        if (b.state != state) continue;
+        if (!r.empty() && r.back().first + r.back().second == addr) r.back().second += b.size;
+        else r.emplace_back(addr, b.size);
+    }
+    return r;
+}
+
 VmInfo vm_query(uint64_t addr) {
     std::lock_guard lk(g_vm_lock);
     auto it = g_vm.upper_bound(addr);

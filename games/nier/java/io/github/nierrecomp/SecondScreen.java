@@ -17,9 +17,9 @@ import android.view.WindowManager;
  * The window on the second display (GameActivity). It never takes the focus: the controller's buttons and sticks go to
  * the focused window, which has to stay the game's while the player touches this one.
  *
- * In the style of the pause screen, with what the runtime finds in the running game (Live): the player's items, their
- * position once a walk was recorded, and the buttons that record what the map and the quests need. It asks twice a
- * second and draws only when something changed.
+ * In the style of the pause screen, with what the runtime finds in the running game (Live): the game's own minimap, the
+ * player's items, and the buttons that record what the rest needs. It asks for the minimap at the screen's pace while
+ * its tab is open, for the rest twice a second, and draws only when something changed.
  */
 final class SecondScreen extends Presentation {
     private Panel panel;
@@ -57,8 +57,8 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
-        static final String[] BUTTONS = {"Record a walk", "Record this screen", "Look for my items"};
-        static final int[] COMMANDS = {Live.RECORD_WALK, Live.RECORD_SCREEN, Live.FIND_ITEMS};
+        static final String[] BUTTONS = {"Record screen", "Record this screen", "Look for my items"};
+        static final int[] COMMANDS = {Live.RECORD_DRAWS, Live.RECORD_SCREEN, Live.FIND_ITEMS};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -67,7 +67,9 @@ final class SecondScreen extends Presentation {
         private final Live.State live = new Live.State();
         private float scroll, downY, lastY;
         private boolean dragging;
-        private final java.util.ArrayList<float[]> trail = new java.util.ArrayList<>();  // x, z
+        final Live.Minimap minimap = new Live.Minimap();
+        private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final android.graphics.RectF square = new android.graphics.RectF();
 
         Panel(Context c) {
             super(c);
@@ -83,15 +85,25 @@ final class SecondScreen extends Presentation {
             }
         };
 
+        private final Runnable follow = new Runnable() {
+            @Override
+            public void run() {
+                if (tab == 0 && minimap.update()) invalidate();
+                postDelayed(this, tab == 0 ? 25 : 200);
+            }
+        };
+
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             post(poll);
+            post(follow);
         }
 
         @Override
         protected void onDetachedFromWindow() {
             removeCallbacks(poll);
+            removeCallbacks(follow);
             super.onDetachedFromWindow();
         }
 
@@ -99,14 +111,6 @@ final class SecondScreen extends Presentation {
             if (now.equals(state)) return;
             state = now;
             live.parse(now);
-            if (live.player != null) {
-                float[] last = trail.isEmpty() ? null : trail.get(trail.size() - 1);
-                float x = live.player[0], z = live.player[2];
-                float d = last == null ? 1e9f : (float) Math.hypot(x - last[0], z - last[1]);
-                if (last != null && d > 200) trail.clear();  // another area
-                if (d > 0.5f) trail.add(new float[] {x, z});
-                if (trail.size() > 4000) trail.subList(0, 1000).clear();
-            }
             invalidate();
         }
 
@@ -139,6 +143,8 @@ final class SecondScreen extends Presentation {
         private float buttonTop() { return getHeight() - 17 * u(); }
 
         private float buttonBottom() { return getHeight() - 8 * u(); }
+
+        private float buttonRight() { return (tab == 0 ? 36 : 50) * u(); }
 
         private static final float ROW = 9.5f;
 
@@ -173,7 +179,7 @@ final class SecondScreen extends Presentation {
         private void tap(float x, float y) {
             if (y < tabBottom() + 3 * u()) {
                 for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
-            } else if (y >= buttonTop() && y < buttonBottom()) {
+            } else if (y >= buttonTop() && y < buttonBottom() && x < buttonRight()) {
                 Live.send(COMMANDS[tab]);
             }
         }
@@ -230,13 +236,30 @@ final class SecondScreen extends Presentation {
             else items(c);
 
             fill.setColor(INK);
-            c.drawRect(4 * u, buttonTop(), 50 * u, buttonBottom(), fill);
+            c.drawRect(4 * u, buttonTop(), buttonRight(), buttonBottom(), fill);
             text.setColor(PAPER);
             c.drawText(BUTTONS[tab], 7 * u, buttonTop() + 6 * u, text);
             text.setColor(INK);
             text.setTextSize(3.2f * u);
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
-            c.drawText(s, w - 4 * u - text.measureText(s), 33 * u, text);
+            if (tab == 0) narrow(c, s);
+            else c.drawText(s, w - 4 * u - text.measureText(s), 33 * u, text);
+        }
+
+        /** The status above the button, in the column that the map leaves free. */
+        private void narrow(Canvas c, String s) {
+            java.util.ArrayList<String> rows = new java.util.ArrayList<>();
+            while (!s.isEmpty()) {
+                int n = text.breakText(s, true, 34 * u(), null);
+                if (n < s.length() && s.lastIndexOf(' ', n) > 0) n = s.lastIndexOf(' ', n);
+                rows.add(s.substring(0, n));
+                s = s.substring(n).trim();
+            }
+            float y = buttonTop() - 3 * u() - (rows.size() - 1) * 4.6f * u();
+            for (String row : rows) {
+                c.drawText(row, 4 * u(), y, text);
+                y += 4.6f * u();
+            }
         }
 
         private void lines(Canvas c, String... rows) {
@@ -247,30 +270,27 @@ final class SecondScreen extends Presentation {
             }
         }
 
+        // The game's minimap in a frame like the game's, as large as it fits beside the title and the button.
         private void map(Canvas c) {
-            float u = u();
-            if (live.player == null) {
-                lines(c, "The map will be shown here.", "To find your position: in an open place, press", "the button "
-                        + "below and do what it says.");
-                return;
+            float u = u(), top = 24 * u, side = Math.min(getHeight() - 10 * u - top, getWidth() - 48 * u);
+            float left = 42 * u + (getWidth() - 48 * u - side) / 2;
+            square.set(left, top, left + side, top + side);
+            fill.setColor(BAR);
+            c.drawRect(square, fill);
+            if (minimap.picture != null) {
+                smooth.setAlpha(minimap.shown ? 255 : 110);
+                c.drawBitmap(minimap.picture, null, square, smooth);
             }
-            // Where the player has been, seen from above: 1 unit of the game is 1 of the layout's.
-            float cx = getWidth() / 2f, cy = (listTop() + listBottom()) / 2;
-            c.save();
-            c.clipRect(4 * u, listTop() - 4 * u, getWidth() - 4 * u, listBottom());
+            float m = 1.6f * u, s = 0.8f * u;
             line.setColor(INK);
-            line.setStrokeWidth(0.5f * u);
-            for (int k = 1; k < trail.size(); k++) {
-                float[] a = trail.get(k - 1), b = trail.get(k);
-                c.drawLine(cx + (a[0] - live.player[0]) * u, cy + (a[1] - live.player[2]) * u,
-                        cx + (b[0] - live.player[0]) * u, cy + (b[1] - live.player[2]) * u, line);
-            }
+            line.setStrokeWidth(0.4f * u);
+            c.drawRect(left - m, top - m, left + side + m, top + side + m, line);
             fill.setColor(INK);
-            c.drawCircle(cx, cy, 1.6f * u, fill);
-            c.drawCircle(cx, cy, 3 * u, line);
-            c.restore();
-            c.drawText(String.format(java.util.Locale.US, "%.0f  %.0f  %.0f", live.player[0], live.player[1], live.player[2]),
-                    55 * u, buttonTop() + 6 * u, text);
+            for (int k = 0; k < 4; k++) {
+                float x = k % 2 == 0 ? left - m : left + side + m, y = k < 2 ? top - m : top + side + m;
+                c.drawRect(x - s, y - s, x + s, y + s, fill);
+            }
+            if (!minimap.shown) lines(c, "Shown while", "the game has", "its minimap on", "the screen.");
         }
 
         private void items(Canvas c) {

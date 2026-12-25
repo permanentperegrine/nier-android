@@ -79,8 +79,10 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             SecondScreen s = new SecondScreen(this, d);
             s.show();
             second = s;
-            Log.i(TAG, "second screen: shown on display " + d.getDisplayId() + " (" + d.getName() + ", "
-                    + d.getMode().getPhysicalWidth() + "x" + d.getMode().getPhysicalHeight() + ")");
+            String line = "second screen: shown on display " + d.getDisplayId() + " (" + d.getName() + ", "
+                    + d.getMode().getPhysicalWidth() + "x" + d.getMode().getPhysicalHeight() + ")";
+            Log.i(TAG, line);
+            Live.log(line);
         } catch (RuntimeException e) {  // the display went away, or takes no windows of ours: the game goes on without it
             Log.w(TAG, "second screen: display " + d.getDisplayId() + " (" + d.getName() + ") not usable", e);
         }

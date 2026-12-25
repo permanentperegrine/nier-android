@@ -913,6 +913,7 @@ public class Launcher extends Activity {
     // ---- logs ----
 
     static final int LOG_TAIL = 1 << 20;  // the end of nx.log that goes in (the file grows with every run)
+    static final int PROBE_TAIL = 8 << 20;  // of the recordings: one is several MB
     static final int SHARE_TEXT = 100000;  // what the share sheet gets as text (an Intent travels in ~1 MB at most)
 
     // The end of a text file, at most `max` bytes, from the start of a line.
@@ -1097,6 +1098,11 @@ public class Launcher extends Activity {
             if (nxLogPrev.canRead()) {
                 sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last MB)" : "").append(" ===\n");
                 sb.append(tail(nxLogPrev, LOG_TAIL));
+            }
+            File probe = new File(dl, "nier-probe.txt");  // the second screen's recordings (live.cpp)
+            if (probe.canRead()) {
+                sb.append("\n=== nier-probe.txt").append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");
+                sb.append(tail(probe, PROBE_TAIL));
             }
             try (FileWriter w = new FileWriter(out)) {
                 w.write(sb.toString());

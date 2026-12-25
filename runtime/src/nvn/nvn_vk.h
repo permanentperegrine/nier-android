@@ -180,6 +180,10 @@ void debug_dump_add(uint64_t texture);  // nvn_debug.cpp: read back at the end o
 void debug_hud_note(uint64_t target, const std::vector<uint64_t>& textures);
 void debug_hud_dump(uint64_t frame);
 
+// nvn_window_grab.cpp (nvn_window_grab.h): a rectangle of the presented picture copied for the CPU.
+void window_grab_record(VkCommandBuffer cb, GpuImage& img, const int32_t* crop);  // in the present's submit
+void window_grab_collect();  // hands over the copies whose submits have finished
+
 // nvn_frames.cpp: submits that are not waited for (NX_PIPELINED, NX_ASYNC_GPU). Slots of command buffers, fences,
 // descriptor pool and ring stretch; retired (fences waited, write-backs copied if not yet) on reuse, when the ring is
 // full, or when something waits for them.
