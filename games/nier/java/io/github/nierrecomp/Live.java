@@ -115,7 +115,7 @@ final class Live {
      * (228 wide) around its middle. Updated on a thread of its own, drawn on the activity's from an immutable Frame.
      */
     static final class OwnMap {
-        static final int QUADS = 256, FLOATS = 12;
+        static final int QUADS = 1500, FLOATS = 12;
 
         // MapQuad::Show in own_map.h. FAR: at the edge when its place is out of view; FAR_AREA: only then; AREA: a circle,
         // without a picture of the game's.
@@ -131,7 +131,11 @@ final class Live {
 
         private static final class Picture {
             volatile android.graphics.Bitmap bitmap;
-            boolean map, sharp;
+            android.graphics.Bitmap small;
+            long id;
+            volatile boolean sharp;
+            boolean map;
+            float far;  // its middle from the player
             long used;
         }
 
@@ -151,8 +155,37 @@ final class Live {
         volatile Quad[] frame;  // null while there is no map
         volatile boolean seen;  // there has been one
 
+        // What it costs, for the logs: the time to get the map and to draw it, and the memory of its pictures.
+        private long updateNanos, updates, reported;
+        final java.util.concurrent.atomic.AtomicLong drawNanos = new java.util.concurrent.atomic.AtomicLong(), draws =
+                new java.util.concurrent.atomic.AtomicLong();
+
         /** Whether there is a new one since the last call. */
         boolean update() {
+            long from = System.nanoTime();
+            boolean fresh = next();
+            long now = System.nanoTime();
+            if (fresh) {
+                updateNanos += now - from;
+                updates++;
+            }
+            if (reported == 0) reported = now;
+            if (now - reported > 20000000000L && updates > 0) {
+                long bytes = 0, n = Math.max(1, draws.get());
+                for (Picture p : pictures.values())
+                    bytes += p.small.getAllocationByteCount() + (p.bitmap == p.small ? 0 : p.bitmap.getAllocationByteCount());
+                Live.log(String.format(java.util.Locale.ROOT,
+                        "live: second screen: %d maps in 20 s, %.2f ms each to get and %.2f ms to draw; %d pictures, %d MB", updates,
+                        updateNanos / 1e6 / updates, drawNanos.get() / 1e6 / n, pictures.size(), bytes >> 20));
+                updateNanos = updates = 0;
+                drawNanos.set(0);
+                draws.set(0);
+                reported = now;
+            }
+            return fresh;
+        }
+
+        private boolean next() {
             int n = loaded ? map(quads, ids) : -1;
             if (n < 0) return false;
             if (n == 0) {
@@ -169,13 +202,18 @@ final class Live {
                     continue;
                 }
                 Picture p = find(ids[k], quads[f + 8] >= 256 && quads[f + 9] >= 256, now);  // OwnMap::is_map
-                if (p != null) out.add(quad(p.bitmap, quads, f));
+                if (p == null) continue;
+                Quad q = quad(p.bitmap, quads, f);
+                float u = quads[f + 6] + q.halfWidth, v = quads[f + 7] + q.halfHeight;
+                p.far = (float) Math.hypot(quads[f] * u + quads[f + 1] * v + q.x, quads[f + 3] * u + quads[f + 4] * v + q.y);
+                out.add(q);
             }
             // A large map takes 20 MB, and the open world has many.
             for (java.util.Iterator<Picture> i = pictures.values().iterator(); i.hasNext();) {
                 Picture p = i.next();
                 if (now - p.used > (p.map ? 10000 : 60000)) i.remove();
             }
+            sharpen();
             if (out.isEmpty()) return false;  // their pictures are on the way
             frame = out.toArray(new Quad[0]);
             seen = true;
@@ -225,37 +263,49 @@ final class Live {
             return area = b;
         }
 
-        private Picture find(final long id, boolean map, long now) {
+        private Picture find(long id, boolean map, long now) {
             if (id == 0) return null;
             Picture p = pictures.get(id);
             if (p == null) {
                 p = new Picture();
                 p.map = map;
-                p.bitmap = load(id, 1);
+                p.bitmap = p.small = load(id, 1);
+                p.id = id;
                 if (p.bitmap == null) return null;
                 pictures.put(id, p);
             }
             p.used = now;
-            // The maps are small pictures of plain areas: larger ones with sharp edges replace them when they are done.
-            if (p.map && !p.sharp && maps() <= 16) {
-                p.sharp = true;
-                final Picture q = p;
-                final int times = p.bitmap.getWidth() > 512 ? 2 : 3;
-                sharpener.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        android.graphics.Bitmap b = load(id, times);
-                        if (b != null) q.bitmap = b;
-                    }
-                });
-            }
             return p;
         }
 
-        private int maps() {
-            int n = 0;
-            for (Picture p : pictures.values()) if (p.map) n++;
-            return n;
+        // The maps are small pictures of plain areas: larger ones with sharp edges replace the nearest when they are done.
+        // They take some 20 MB each, so those that are left behind get their small one back.
+        private void sharpen() {
+            ArrayList<Picture> maps = new ArrayList<>();
+            for (Picture p : pictures.values()) if (p.map) maps.add(p);
+            java.util.Collections.sort(maps, new java.util.Comparator<Picture>() {
+                @Override
+                public int compare(Picture a, Picture b) {
+                    return Float.compare(a.far, b.far);
+                }
+            });
+            for (int k = 0; k < maps.size(); k++) {
+                final Picture p = maps.get(k);
+                if (k >= 10 && p.sharp) {
+                    p.sharp = false;
+                    p.bitmap = p.small;
+                } else if (k < 8 && !p.sharp) {
+                    p.sharp = true;
+                    final int times = p.small.getWidth() > 512 ? 2 : 3;
+                    sharpener.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            android.graphics.Bitmap b = p.sharp ? load(p.id, times) : null;
+                            if (b != null && p.sharp) p.bitmap = b;
+                        }
+                    });
+                }
+            }
         }
 
         private static android.graphics.Bitmap load(long id, int times) {

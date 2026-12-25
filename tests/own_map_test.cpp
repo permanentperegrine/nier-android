@@ -341,6 +341,49 @@ int main() {
     check(go(there_x, there_y, 0).size() == 4, "a frame or two without it say nothing");
     for (int k = 0; k < 60; k++) go(there_x, there_y, 0);
     check(all_right(go(there_x, there_y, 0), 3), "and is gone once the player has");
+    // Many of them: the first ones are still there after a long way.
+    things.clear();
+    for (int k = 0; k < 400; k++) things.push_back({25.0 * k, k % 2 ? 40.0 : -40.0, true});
+    others = OwnMap();
+    for (int k = 0; k < 100000; k++) go(0.1 * k, 0, 0);
+    const auto many = go(9999, 0, 0);
+    std::printf("%zu of 400 kept, %d forgotten, %d dropped, %d moves\n", many.size(), others.icons().gone(), others.icons().dropped(), others.icons().kept());
+    check(all_right(many, 400), "hundreds are kept");
+
+    // The open world's pieces: the game draws the ones near its window only. A walk from the first over the others, into a
+    // building with another map, and back.
+    OwnMap wide;
+    std::vector<uint64_t> drawn;
+    const auto walk_to = [&](double px, double py, uint64_t from, uint64_t renamed = 0) {
+        std::vector<MapQuad> q;
+        drawn.clear();
+        for (int k = 0; k < 16; k++) {
+            const double x = 1024 * (k % 4) - px, y = 1024 * (k / 4) - py;
+            const uint64_t id = from + uint64_t(k) + (renamed == from + uint64_t(k) ? 100 : 0);
+            if (std::max(std::fabs(x), std::fabs(y)) < 900)
+                q.push_back(quad(id, 0.39f, 0, float(1440 + 0.39 * x), float(760 + 0.39 * y), 512, 512, 1024)), drawn.push_back(id);
+        }
+        wide.take(q, nullptr, t += 16 * ms);
+        return wide.now();
+    };
+    const auto places_right = [&](const std::vector<MapQuad>& shown, double px, double py, uint64_t from) {
+        return std::all_of(shown.begin(), shown.end(), [&](const MapQuad& q) {
+            const int k = int(q.picture - from) % 100;
+            return std::hypot(q.m[2] - 0.39 * (1024 * (k % 4) - px), q.m[5] - 0.39 * (1024 * (k / 4) - py)) < 0.05;
+        });
+    };
+    for (int k = 0; k <= 3000; k++) walk_to(k, 0.5 * k, 200);
+    auto world = walk_to(3000, 1500, 200);
+    std::printf("%zu pieces, the game draws %zu\n", world.size(), drawn.size());
+    check(world.size() >= 8 && drawn.size() <= 4 && places_right(world, 3000, 1500, 200), "pieces that the game leaves out stay in their places");
+    check(world.back().picture == drawn.back(), "below the game's own");
+    const size_t whole = world.size();
+    check(walk_to(500, 500, 400).size() <= 4, "none of them in a building");
+    world = walk_to(3000, 1500, 200);
+    check(world.size() == whole && places_right(world, 3000, 1500, 200), "and all of them are back after it");
+    world = walk_to(3000, 1500, 200, drawn.back());
+    check(world.size() == whole && places_right(world, 3000, 1500, 200), "a new picture of the same ground replaces the old one");
+
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }
