@@ -340,6 +340,13 @@ bool janitor_on();
 void janitor_run(std::function<void()> job);
 void janitor_wait(const std::atomic<bool>& done);
 bool gpu_busy_on();
+// The passes and draws of the submits in flight, for the log when the GPU hangs (nvn_gpu_trail.cpp).
+void gpu_trail_device(VkDevice device, PFN_vkGetDeviceFaultInfoEXT fault_info);  // null: no VK_EXT_device_fault
+void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb);
+bool gpu_trail_active();
+void gpu_trail_mark(VkCommandBuffer cb, const std::string& what);  // outside render passes
+void gpu_trail_draw(const struct ShaderInfo* vs, const struct ShaderInfo* fs, uint32_t count, uint32_t instances);
+void gpu_trail_report();
 void gpu_busy_part_begin(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_part_end(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t replay_ns);

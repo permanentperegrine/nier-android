@@ -88,6 +88,7 @@ PFN_vkCreateDevice p_create_device = nullptr;
 // waiting, keeps the GPU stuck, and on macOS that froze WindowServer and restarted the machine.
 [[noreturn]] void gpu_hung(const char* why) {
     log("nvn/vk: GPU hang (%s): stopping", why);
+    gpu_trail_report();
     std::fprintf(stderr, "nvn/vk: GPU hang (%s): stopping\n", why);
     _exit(4);
 }
@@ -237,7 +238,14 @@ bool init() {
         dexts.push_back("VK_KHR_portability_subset");
         *tail = &fport, tail = &fport.pNext;
     }
+    VkPhysicalDeviceFaultFeaturesEXT ffault{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
+    const bool device_fault = has_extension(dext, "VK_EXT_device_fault");
+    if (device_fault) {
+        dexts.push_back("VK_EXT_device_fault");
+        *tail = &ffault, tail = &ffault.pNext;
+    }
     p_vkGetPhysicalDeviceFeatures2(g_physical, &features);
+    ffault.deviceFaultVendorBinary = VK_FALSE;
     {   // The translated shaders assume Maxwell's warp of 32 (TRANSLATOR.md). Intel runs subgroups of 8, 16 or 32 as its
         // compiler chooses; where the size can be pinned (core 1.3 subgroup size control), compute pipelines pin 32.
         VkPhysicalDeviceSubgroupSizeControlProperties sgc{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES};
@@ -286,6 +294,13 @@ bool init() {
     dci.pNext = &features;
     if (!check(p_create_device(g_physical, &dci, nullptr, &g_device), "vkCreateDevice")) return false;
     p_vkGetDeviceQueue(g_device, g_family, 0, &g_queue);
+    {
+        auto gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+            reinterpret_cast<PFN_vkGetInstanceProcAddr>(g_gipa)(g_instance, "vkGetDeviceProcAddr"));
+        gpu_trail_device(g_device, device_fault && ffault.deviceFault && gdpa
+                                       ? reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(gdpa(g_device, "vkGetDeviceFaultInfoEXT"))
+                                       : nullptr);
+    }
     if (display_timing) {
         auto gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
             reinterpret_cast<PFN_vkGetInstanceProcAddr>(g_gipa)(g_instance, "vkGetDeviceProcAddr"));

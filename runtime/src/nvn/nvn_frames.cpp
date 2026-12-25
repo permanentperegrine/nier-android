@@ -464,9 +464,11 @@ void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* rin
 #if defined(__ANDROID__)
     if (std::getenv("NX_SUBMIT_CHUNK_DRAWS")) {
         g_chunk_draws = uint64_t(env_int("NX_SUBMIT_CHUNK_DRAWS"));
-    } else if (is_adreno_8xx()) {
-        g_chunk_draws = 0;  // Adreno 8xx driver bug: chunked submissions hang the GPU during battle passes
-        log("nvn/vk: Adreno 8xx GPU detected: chunk submits disabled to prevent GPU hang");
+    } else if (is_adreno()) {
+        // Adreno 8xx driver bug: chunked submissions hang the GPU during battle passes. An Adreno 740 (AYN Thor,
+        // driver 512.676.53) also hung in NieR's prologue with them; whether they are its cause is being tested.
+        g_chunk_draws = 0;
+        log("nvn/vk: Adreno GPU: chunk submits disabled to prevent GPU hang");
     } else {
         g_chunk_draws = 150;
     }
@@ -503,6 +505,7 @@ VkCommandBuffer frame_begin(bool replay) {
     }
     g_current = &s;
     gpu_busy_part_begin(uint32_t(&s - g_slots), 0, s.cbs[0]);  // NX_GPU_PROFILE=3
+    gpu_trail_begin(uint32_t(&s - g_slots), s.cbs[0]);
     return s.cbs[0];
 }
 
@@ -581,6 +584,7 @@ void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> w
     }
     s.replay_ns = s.replay ? plat::monotonic_ns() - s.begin_ns : 0;
     if (s.ok) gpu_busy_part_end(uint32_t(&s - g_slots), s.part, s.cbs[s.part]);
+    if (s.ok) gpu_trail_mark(s.cbs[s.part], "end");
     const bool has_last = s.ok && submit_part(s.cbs[s.part], s.fences[s.part], wait, signal);
     if (has_last) s.queued |= 1u << s.part;
     if (!s.queued) return;  // nothing ran: no results to copy back, the slot stays free

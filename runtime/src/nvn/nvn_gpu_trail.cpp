@@ -1,0 +1,176 @@
+// Where the GPU was when it hung. A lost device says nothing about the draw that did it, and a hang deep in a game on
+// a player's phone cannot be bisected from here. So every render pass and dispatch of the submits in flight is marked
+// with a timestamp at its start and its draws are remembered; when the device is lost (gpu_hung, nvn_vk.cpp), the
+// marks the GPU reached are read back and the log gets the first one it did not, with its shaders, and the shaders
+// that were new in the last seconds (the usual suspects when a scene starts), which need nothing from the GPU. With
+// VK_EXT_device_fault, also what the driver says. On in the diagnostic builds on Android; NX_GPU_TRAIL=0|1.
+#include <algorithm>
+#include <cstdlib>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "nvn_shaders.h"
+#include "nvn_vk.h"
+#include "platform.h"
+
+namespace nx::nvn {
+
+using namespace nx::vk;
+
+namespace {
+
+constexpr uint32_t kSlots = 8, kMarks = 1024;
+
+struct Draw {
+    const ShaderInfo *vs, *fs;
+    uint32_t count, instances;
+};
+struct Mark {
+    std::string what;
+    size_t first_draw;
+};
+struct Trail {
+    VkQueryPool pool = VK_NULL_HANDLE;
+    uint64_t order = 0, frame = 0;  // order 0: never used
+    std::vector<Mark> marks;
+    std::vector<Draw> draws;
+};
+Trail g_trails[kSlots];
+Trail* g_now = nullptr;
+uint64_t g_order = 0;
+struct Pair {
+    const ShaderInfo *vs, *fs;
+    bool operator==(const Pair& o) const { return vs == o.vs && fs == o.fs; }
+};
+struct PairHash {
+    size_t operator()(const Pair& p) const { return size_t(p.vs) * 31 ^ size_t(p.fs); }
+};
+std::unordered_map<Pair, uint64_t, PairHash> g_first_seen;  // -> frame
+VkDevice g_fault_device = VK_NULL_HANDLE;
+PFN_vkGetDeviceFaultInfoEXT g_fault_info = nullptr;
+
+bool trail_on() {
+    static const bool on = [] {
+        const char* e = std::getenv("NX_GPU_TRAIL");
+#if defined(__ANDROID__)
+        return e ? e[0] == '1' : plat::kDiagnostics;
+#else
+        return e && e[0] == '1';
+#endif
+    }();
+    return on;
+}
+
+std::string name(const Draw& d) { return (d.vs ? d.vs->hash : "-") + " " + (d.fs ? d.fs->hash : std::string("-")); }
+
+void log_mark(const Trail& t, size_t k) {
+    const size_t from = t.marks[k].first_draw, to = k + 1 < t.marks.size() ? t.marks[k + 1].first_draw : t.draws.size();
+    log("gpu trail:   mark %zu: %s, %zu draws", k, t.marks[k].what.c_str(), to - from);
+    std::vector<std::pair<std::string, uint32_t>> seen;  // the pass's shaders, with how many draws
+    uint32_t most = 0, most_instances = 0;
+    for (size_t i = from; i < to; i++) {
+        const std::string n = name(t.draws[i]);
+        auto it = std::find_if(seen.begin(), seen.end(), [&](const auto& s) { return s.first == n; });
+        if (it == seen.end()) seen.emplace_back(n, 1);
+        else it->second++;
+        most = std::max(most, t.draws[i].count), most_instances = std::max(most_instances, t.draws[i].instances);
+    }
+    if (to > from) log("gpu trail:     most indices %u, most instances %u", most, most_instances);
+    for (size_t i = 0; i < seen.size() && i < 60; i++) log("gpu trail:     vs fs %s x%u", seen[i].first.c_str(), seen[i].second);
+}
+
+void log_fault() {
+    if (!g_fault_info) return log("gpu trail: no VK_EXT_device_fault");
+    VkDeviceFaultCountsEXT counts{VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
+    VkResult r = g_fault_info(g_fault_device, &counts, nullptr);
+    log("gpu trail: device fault: %d, %u addresses, %u vendor records", int(r), counts.addressInfoCount, counts.vendorInfoCount);
+    if (r < 0) return;
+    counts.addressInfoCount = std::min(counts.addressInfoCount, 32u), counts.vendorInfoCount = std::min(counts.vendorInfoCount, 32u);
+    counts.vendorBinarySize = 0;
+    std::vector<VkDeviceFaultAddressInfoEXT> addresses(counts.addressInfoCount + 1);
+    std::vector<VkDeviceFaultVendorInfoEXT> vendor(counts.vendorInfoCount + 1);
+    VkDeviceFaultInfoEXT info{VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT};
+    info.pAddressInfos = addresses.data(), info.pVendorInfos = vendor.data();
+    if (g_fault_info(g_fault_device, &counts, &info) < 0) return;
+    log("gpu trail: %.*s", int(sizeof info.description), info.description);
+    for (uint32_t k = 0; k < counts.addressInfoCount; k++)
+        log("gpu trail:   address type %d at %llx, precision %llx", int(addresses[k].addressType),
+            (unsigned long long)addresses[k].reportedAddress, (unsigned long long)addresses[k].addressPrecision);
+    for (uint32_t k = 0; k < counts.vendorInfoCount; k++)
+        log("gpu trail:   vendor %.*s: %llx %llx", int(sizeof vendor[k].description), vendor[k].description,
+            (unsigned long long)vendor[k].vendorFaultCode, (unsigned long long)vendor[k].vendorFaultData);
+}
+
+}  // namespace
+
+void gpu_trail_device(VkDevice device, PFN_vkGetDeviceFaultInfoEXT fault_info) { g_fault_device = device, g_fault_info = fault_info; }
+
+void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb) {
+    g_now = nullptr;
+    if (!trail_on() || slot >= kSlots) return;
+    Trail& t = g_trails[slot];
+    if (!t.pool) {
+        VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qi.queryCount = kMarks;
+        if (p_vkCreateQueryPool(vk_device(), &qi, nullptr, &t.pool) != VK_SUCCESS) return;
+    }
+    p_vkCmdResetQueryPool(cb, t.pool, 0, kMarks);
+    t.order = ++g_order, t.frame = g_frame.load();
+    t.marks.clear(), t.draws.clear();
+    g_now = &t;
+    gpu_trail_mark(cb, "start");
+}
+
+void gpu_trail_mark(VkCommandBuffer cb, const std::string& what) {
+    if (!g_now || g_now->marks.size() >= kMarks) return;
+    p_vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_now->pool, uint32_t(g_now->marks.size()));
+    g_now->marks.push_back({what, g_now->draws.size()});
+}
+
+bool gpu_trail_active() { return g_now != nullptr; }
+
+void gpu_trail_draw(const ShaderInfo* vs, const ShaderInfo* fs, uint32_t count, uint32_t instances) {
+    if (!g_now) return;
+    g_now->draws.push_back({vs, fs, count, instances});
+    g_first_seen.try_emplace({vs, fs}, g_frame.load());
+}
+
+void gpu_trail_report() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        if (!trail_on()) return;
+        const uint64_t frame = g_frame.load();
+        for (const auto& [p, seen] : g_first_seen)
+            if (seen + 300 > frame) log("gpu trail: new since frame %llu (now %llu): vs fs %s", (unsigned long long)seen,
+                                        (unsigned long long)frame, name({p.vs, p.fs, 0, 0}).c_str());
+        std::vector<const Trail*> order;
+        for (const Trail& t : g_trails)
+            if (t.order) order.push_back(&t);
+        std::sort(order.begin(), order.end(), [](const Trail* a, const Trail* b) { return a->order < b->order; });
+        // A pool whose reset the GPU never reached still holds the marks of an older submit: only times that go on
+        // from the ones before count.
+        uint64_t latest = 0;
+        bool found = false;
+        for (const Trail* t : order) {
+            std::vector<uint64_t> r(2 * t->marks.size());
+            VkResult res = p_vkGetQueryPoolResults(vk_device(), t->pool, 0, uint32_t(t->marks.size()), r.size() * 8, r.data(), 16,
+                                                   VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+            size_t done = 0;
+            while (done < t->marks.size() && r[2 * done + 1] && r[2 * done] >= latest) latest = r[2 * done++];
+            log("gpu trail: submit %llu, frame %llu: %zu of %zu marks reached (%d)", (unsigned long long)t->order,
+                (unsigned long long)t->frame, done, t->marks.size(), int(res));
+            if (done == t->marks.size() || found) continue;
+            found = true;  // the pass that began at the last mark reached did not end
+            for (size_t k = done > 2 ? done - 2 : 0; k < std::min(done + 2, t->marks.size()); k++) {
+                if (k + 1 == done) log("gpu trail:   THE GPU STOPPED HERE:");
+                log_mark(*t, k);
+            }
+        }
+        log_fault();
+    });
+}
+
+}  // namespace nx::nvn

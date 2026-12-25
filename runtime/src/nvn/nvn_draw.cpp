@@ -278,6 +278,12 @@ void begin_rendering(VkCommandBuffer cb, const Targets& t) {
         if (dimg->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) ri.pDepthAttachment = &depth;
         if (dimg->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) ri.pStencilAttachment = &stencil;
     }
+    if (gpu_trail_active()) {
+        char what[96];
+        std::snprintf(what, sizeof what, "pass %ux%u, %u colours (format %d), depth format %d", extent.width, extent.height,
+                      t.color_count, t.color_count ? int(formats[0]) : 0, dimg ? int(dimg->format) : 0);
+        gpu_trail_mark(cb, what);
+    }
     g_render_pass = render_pass_objects();
     if (g_render_pass)
         begin_render_pass(cb, t.color_count, formats, colors, dimg ? dimg->format : VK_FORMAT_UNDEFINED, depth, stencil,
@@ -372,6 +378,11 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     bind_sets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout);
     if (gpu_profile_on()) gpu_profile_mark(cb, "compute " + cs->hash);
+    if (gpu_trail_active()) {
+        char groups[64];
+        std::snprintf(groups, sizeof groups, " groups %ux%ux%u%s", x, y, z, gpu_args ? " (from the GPU)" : "");
+        gpu_trail_mark(cb, "compute " + cs->hash + groups);
+    }
     if (!gpu_args || !written_indirect(cb, args)) p_vkCmdDispatch(cb, x, y, z);
     if (gpu_profile_on()) gpu_profile_mark(cb, "outside passes (clears, uploads, copies)");
     VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -944,6 +955,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         occlusion_query_end(cb, oq);
         if (q) zero_draws_end(cb);
     }
+    gpu_trail_draw(vs, fs, uint32_t(indexed ? c.i[0] : c.i[1]), uint32_t(std::max(1, c.i[3])));
     g_stats.done++;
     if (g_pass_draws++ == 0 && (exp_render_pass() & 4)) pass_end_only(cb, 9);  // NX_EXP_RP split: one more store and load
     if (gpu_profile_on())
