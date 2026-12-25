@@ -78,13 +78,14 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
 
     std::vector<MapQuad> maps, marks;
     bool bare = false;
+    float bare_fade = 1;
     for (MapQuad q : quads) {
         if (q.icon) {
             if (place_icon(q)) marks.push_back(q);
             continue;
         }
         // Without a map the game fills the window with a plain picture: also as soon as its minimap begins to go.
-        if (q.texture_width <= 16 && q.texture_height <= 16) bare = true;
+        if (q.texture_width <= 16 && q.texture_height <= 16) bare = true, bare_fade = std::min(bare_fade, q.fade);
         else if (is_map(q)) maps.push_back(q);  // the open world's pieces without a picture are bare as well
         else marks.push_back(q);
     }
@@ -95,6 +96,10 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
         const bool elsewhere = std::none_of(maps.begin(), maps.end(), [&](const MapQuad& q) {
             return !q.picture || std::any_of(maps_.begin(), maps_.end(), [&](const MapQuad& o) { return o.picture == q.picture; });
         });
+        // Some marks are never opaque; what they have from the whole minimap's fading is left out.
+        const float fade = maps.front().fade;
+        for (MapQuad& q : marks)
+            if (fade > 0.01f) q.alpha = std::min(1.0f, q.alpha * q.fade / fade);
         maps_ = std::move(maps), marks_ = std::move(marks);
         icons_.place(maps_, marks_);
         if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;
@@ -103,7 +108,7 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
         return;
     }
     // There for a while without one, and not going: a place that has no map.
-    const bool full = border && bare && std::all_of(quads.begin(), quads.end(), [](const MapQuad& q) { return q.fade > 0.99f; });
+    const bool full = border && bare && bare_fade > 0.99f;
     if (!full) {
         bare_since_ = 0;
     } else if (!bare_since_) {
