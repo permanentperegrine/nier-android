@@ -16,10 +16,19 @@ float difference(float a, float b) { return std::remainder(a - b, kTurn); }
 float camera_angle(const float* view) { return std::atan2(view[0], -view[2]); }
 float map_angle(const MapQuad& q) { return std::atan2(q.m[1], q.m[0]); }
 
+// An icon has its corners where it is on the screen: around its own middle instead, as the marks are. False when it is
+// not in the minimap's window (the same draw may be used for something else).
+bool place_icon(MapQuad& q) {
+    const float u = (q.left + q.right) / 2, v = (q.top + q.bottom) / 2;
+    q.m[2] += q.m[0] * u + q.m[1] * v, q.m[5] += q.m[3] * u + q.m[4] * v;
+    q.left -= u, q.right -= u, q.top -= v, q.bottom -= v;
+    return std::fabs(q.m[2] - kMapX) <= kMapSide / 2 + 12 && std::fabs(q.m[5] - kMapY) <= kMapSide / 2 + 12;
+}
+
 // The player's mark is drawn 8 of its units ahead of where they are. It is the first mark, and wider than high.
 bool player_of(const std::vector<MapQuad>& marks, float& x, float& y) {
     for (const MapQuad& q : marks)
-        if (std::fabs(q.left + 25) < 1 && std::fabs(q.top + 17) < 1) {
+        if (!q.icon && std::fabs(q.left + 25) < 1 && std::fabs(q.top + 17) < 1) {
             x = q.m[2] - 8 * q.m[0], y = q.m[5] - 8 * q.m[3];
             return true;
         }
@@ -52,7 +61,11 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
 
     std::vector<MapQuad> maps, marks;
     bool bare = false;
-    for (const MapQuad& q : quads) {
+    for (MapQuad q : quads) {
+        if (q.icon) {
+            if (place_icon(q)) marks.push_back(q);
+            continue;
+        }
         // Without a map the game fills the window with a plain picture: also as soon as its minimap begins to go.
         if (q.texture_width <= 16 && q.texture_height <= 16) bare = true;
         else if (is_map(q)) maps.push_back(q);
@@ -88,7 +101,8 @@ std::vector<MapQuad> OwnMap::now() const {
         const float x = q.m[2] - player_x_, y = q.m[5] - player_y_;
         const float m[6] = {c * q.m[0] + s * q.m[3], c * q.m[1] + s * q.m[4], c * x + s * y + player_x_ - kMapX,
                             c * q.m[3] - s * q.m[0], c * q.m[4] - s * q.m[1], c * y - s * x + player_y_ - kMapY};
-        std::copy(m, m + 6, q.m);
+        if (q.icon) q.m[2] = m[2], q.m[5] = m[5];
+        else std::copy(m, m + 6, q.m);
     }
     return out;
 }

@@ -34,6 +34,26 @@ int main() {
                                        quad(5, 0.687f, 0.133f, 1447.68f, 762.78f, 10, 10, 1024)};
     const float view[12] = {0.182f, 0.019f, -0.983f, 0, -0.463f, 0.884f, -0.068f, 0, 0.867f, 0.468f, 0.169f, 0};
     const float later[12] = {0.409f, -0.018f, 0.913f, 0, 0.332f, 0.934f, -0.131f, 0, -0.85f, 0.357f, 0.388f, 0};
+    // Its one icon, as it was drawn: 540, 244.2 to 560.8, 265 from the middle of the screen. And one elsewhere.
+    MapQuad icon;
+    icon.icon = true, icon.picture = 7;
+    const float at[6] = {1, 0, 800, 0, 1, 450};
+    std::copy(at, at + 6, icon.m);
+    icon.left = 540, icon.top = 244.2f, icon.right = 560.8f, icon.bottom = 265;
+    MapQuad far = icon;
+    far.left = 0, far.right = 20;
+    OwnMap iconed;
+    auto with = seen;
+    with.push_back(icon), with.push_back(far);
+    iconed.take(with, view, 1);
+    auto marked = iconed.now();
+    check(marked.size() == 6 && !OwnMap::is_map(marked[5]) && std::fabs(marked[5].m[2] + 89.6f) < 0.01f &&
+              std::fabs(marked[5].m[5] + 55.4f) < 0.01f && std::fabs(marked[5].right - 10.4f) < 0.01f,
+          "an icon in its place, not one outside the map");
+    iconed.take({}, later, 2);
+    marked = iconed.now();
+    check(marked[5].m[0] == 1 && marked[5].m[1] == 0 && std::fabs(std::hypot(marked[5].m[2], marked[5].m[5]) - 105.3f) < 0.5f &&
+              marked[5].m[2] > 0, "turned around the player, but upright");
     OwnMap map;
     check(map.now().empty(), "nothing before the first map");
     uint64_t t = 0;

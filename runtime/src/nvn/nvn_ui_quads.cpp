@@ -94,8 +94,8 @@ bool block_floats(int index, float* out, size_t count) {
     return p != nullptr;
 }
 
-// The corners the draw's vertices span in attribute `location` (two floats each).
-bool corners(uint32_t location, bool indexed, const Cmd& c, float* lo, float* hi) {
+// The range of attribute `location` (`count` floats) over the draw's quad number `quad`.
+bool corners(uint32_t location, int count, bool indexed, const Cmd& c, int quad, float* lo, float* hi) {
     if (location >= g_state.attribs.size()) return false;
     const VertexAttrib& va = g_state.attribs[location];
     if (va.stream >= g_state.streams.size() || va.stream >= 16) return false;
@@ -104,16 +104,16 @@ bool corners(uint32_t location, bool indexed, const Cmd& c, float* lo, float* hi
     const uint8_t* ib = indexed ? guest_bytes(c.a[0]) : nullptr;
     if (!base || (indexed && !ib)) return false;
     const uint32_t stride = g_state.streams[va.stream].stride, wide = c.mask == 0 ? 1 : c.mask == 1 ? 2 : 4;
-    lo[0] = lo[1] = 1e9f, hi[0] = hi[1] = -1e9f;
-    for (int k = 0; k < 6; k++) {
+    std::fill_n(lo, count, 1e9f), std::fill_n(hi, count, -1e9f);
+    for (int k = quad * 6; k < quad * 6 + 6; k++) {
         uint32_t v = 0;
         if (indexed) std::memcpy(&v, ib + uint32_t(k) * wide, wide), v += uint32_t(c.i[1]);
         else v = uint32_t(c.i[0] + k);
         const uint64_t at = uint64_t(v) * stride + va.offset;
-        if (at + 8 > vb.size) return false;
-        float p[2];
-        std::memcpy(p, base + at, 8);
-        for (int j = 0; j < 2; j++) lo[j] = std::min(lo[j], p[j]), hi[j] = std::max(hi[j], p[j]);
+        if (at + uint64_t(count) * 4 > vb.size) return false;
+        float p[4];
+        std::memcpy(p, base + at, size_t(count) * 4);
+        for (int j = 0; j < count; j++) lo[j] = std::min(lo[j], p[j]), hi[j] = std::max(hi[j], p[j]);
     }
     return true;
 }
@@ -141,7 +141,7 @@ uint64_t texture_key(uint64_t texture, const Texture& t) {
 // The draw again, filling width x height of our image, copied into `out`. False: nothing recorded, try another time.
 bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
                   const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
-                  const ProgramLayout& layout, const UiQuad& q, uint64_t mask, int width, int height, Readback& out) {
+                  const ProgramLayout& layout, const UiQuad& q, int quad, uint64_t mask, int width, int height, Readback& out) {
     PipelineKey key;
     std::memset(&key, 0, sizeof key);
     key.vs = vs, key.fs = fs;
@@ -216,9 +216,9 @@ bool draw_picture(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c,
     raster_dynamic(cb, false);
     if (indexed) {
         p_vkCmdBindIndexBuffer(cb, in.index.buffer, in.index.offset, in.index_type);
-        p_vkCmdDrawIndexed(cb, uint32_t(c.i[0]), 1, 0, c.i[1], uint32_t(c.i[2]));
+        p_vkCmdDrawIndexed(cb, 6, 1, uint32_t(quad * 6), c.i[1], uint32_t(c.i[2]));
     } else {
-        p_vkCmdDraw(cb, uint32_t(c.i[1]), 1, uint32_t(c.i[0]), uint32_t(c.i[2]));
+        p_vkCmdDraw(cb, 6, 1, uint32_t(c.i[0] + quad * 6), uint32_t(c.i[2]));
     }
     if (objects) p_vkCmdEndRenderPass(cb);
     else p_vkCmdEndRendering(cb);
@@ -251,9 +251,11 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         std::memcpy(g_quads.view, v, sizeof g_quads.view), g_quads.has_view = true;
         return;
     }
-    if (fs->hash != w.fs || vs->hash != w.vs || mode != 4 || g_quads.quads.size() >= 256 || !w.wanted()) return;
-    if ((indexed ? c.i[0] : c.i[1]) != 6) return;
-    float space[40], block[28], uv0[2], uv1[2], lo[2], hi[2];
+    const bool icons = fs->hash == w.icons_fs;
+    if ((!icons && fs->hash != w.fs) || vs->hash != w.vs || mode != 4 || !w.wanted()) return;
+    const int count = indexed ? c.i[0] : c.i[1];
+    if (count < 6 || count % 6 != 0 || (!icons && count != 6)) return;
+    float space[40], block[28];
     if (!block_floats(0, space, 40) || !block_floats(1, block, 28)) return;
     // Block 0: two matrices (none here), then 1600x900 units to the screen.
     if (space[0] != 1 || space[3] != 0 || space[5] != 1 || space[7] != 0 || std::fabs(space[32] * kWide - 2) > 0.01f) {
@@ -261,7 +263,6 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         if (!said) said = true, log("nvn: ui quads: another space than expected, left out");
         return;
     }
-    if (!corners(0, indexed, c, lo, hi) || !corners(1, indexed, c, uv0, uv1) || hi[0] - lo[0] < 0.01f || hi[1] - lo[1] < 0.01f) return;
     uint64_t texture = 0, mask = 0;
     for (const ResolvedTexture& r : g_textures.resolved) {
         const Texture* x = r.texture ? get<Texture>(r.texture) : nullptr;
@@ -271,39 +272,48 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
     if (!texture) return;
     const Texture& x = *get<Texture>(texture);
 
-    UiQuad q;
-    q.m[0] = block[0], q.m[1] = block[1], q.m[2] = block[3], q.m[3] = block[4], q.m[4] = block[5], q.m[5] = block[7];
-    q.left = lo[0], q.top = lo[1], q.right = hi[0], q.bottom = hi[1];
-    q.texture_width = int(x.width), q.texture_height = int(x.height);
-    q.fade = block[23];
-    q.alpha = q.fade > 0.001f ? std::min(1.0f, block[19] / q.fade) : 1.0f;
+    const uint64_t key = texture_key(texture, x);
+    for (int quad = 0; quad * 6 < count && g_quads.quads.size() < 256; quad++) {
+        float uv0[2], uv1[2], lo[2], hi[2], colour[4], most[4];
+        if (!corners(0, 2, indexed, c, quad, lo, hi) || !corners(1, 2, indexed, c, quad, uv0, uv1) ||
+            !corners(3, 4, indexed, c, quad, colour, most) || hi[0] - lo[0] < 0.01f || hi[1] - lo[1] < 0.01f)
+            continue;
+        UiQuad q;
+        q.m[0] = block[0], q.m[1] = block[1], q.m[2] = block[3], q.m[3] = block[4], q.m[4] = block[5], q.m[5] = block[7];
+        q.icon = icons;
+        q.left = lo[0], q.top = lo[1], q.right = hi[0], q.bottom = hi[1];
+        q.texture_width = int(x.width), q.texture_height = int(x.height);
+        q.fade = block[23];
+        q.alpha = q.fade > 0.001f ? std::min(1.0f, block[19] / q.fade) : 1.0f;
 
-    uint64_t part = texture_key(texture, x);
-    for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) part = mix(part, v, 8192);
-    uint64_t look = part;
-    for (int k : {16, 17, 18, 20, 21, 22, 24, 25, 26}) look = mix(look, block[k], 64);
-    auto known = g_parts.find(part);
-    const bool made = known != g_parts.end() &&
-                      std::find(known->second.looks.begin(), known->second.looks.end(), look) != known->second.looks.end();
-    q.picture = made ? look : known != g_parts.end() && !known->second.looks.empty() ? known->second.looks.back() : 0;
-    if (!made && !g_failed && q.fade > 0.99f && q.alpha > 0.99f && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
-        Pending* free = nullptr;
-        for (Pending& p : g_pending)
-            if (!p.copy.busy) free = &p;
-        // The part's own size in texels; small ones enlarged by the game's sampler.
-        const float wide = std::fabs(uv1[0] - uv0[0]) * float(x.width), high = std::fabs(uv1[1] - uv0[1]) * float(x.height);
-        const float by = std::max(wide, high) >= 256 ? 1.0f : 4.0f;
-        const int width = std::clamp(int(std::lround(wide * by)), 1, int(kSide)), height = std::clamp(int(std::lround(high * by)), 1, int(kSide));
-        if (g_pictures >= kMostPictures) g_parts.clear(), g_pictures = 0;  // made again as they are drawn
-        if (free && draw_picture(cb, mode, indexed, c, shaders, vs, fs, layout, q, mask, width, height, free->copy)) {
-            free->id = look;
-            g_parts[part].looks.push_back(look), g_pictures++;
-            q.picture = look;
-            log("nvn: ui quads: picture %zu, %dx%d of texture %llx (%ux%u)", g_pictures, width, height,
-                (unsigned long long)texture, x.width, x.height);
+        uint64_t part = key;
+        for (float v : {uv0[0], uv0[1], uv1[0], uv1[1]}) part = mix(part, v, 8192);
+        uint64_t look = part;
+        for (float v : colour) look = mix(look, v, 64);
+        for (int k : {16, 17, 18, 20, 21, 22, 24, 25, 26}) look = mix(look, block[k], 64);
+        auto known = g_parts.find(part);
+        const bool made = known != g_parts.end() &&
+                          std::find(known->second.looks.begin(), known->second.looks.end(), look) != known->second.looks.end();
+        q.picture = made ? look : known != g_parts.end() && !known->second.looks.empty() ? known->second.looks.back() : 0;
+        if (!made && !g_failed && q.fade > 0.99f && q.alpha > 0.99f && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
+            Pending* free = nullptr;
+            for (Pending& p : g_pending)
+                if (!p.copy.busy) free = &p;
+            // The part's own size in texels; small ones enlarged by the game's sampler.
+            const float wide = std::fabs(uv1[0] - uv0[0]) * float(x.width), high = std::fabs(uv1[1] - uv0[1]) * float(x.height);
+            const float by = std::max(wide, high) >= 256 ? 1.0f : 4.0f;
+            const int width = std::clamp(int(std::lround(wide * by)), 1, int(kSide)), height = std::clamp(int(std::lround(high * by)), 1, int(kSide));
+            if (g_pictures >= kMostPictures) g_parts.clear(), g_pictures = 0;  // made again as they are drawn
+            if (free && draw_picture(cb, mode, indexed, c, shaders, vs, fs, layout, q, quad, mask, width, height, free->copy)) {
+                free->id = look;
+                g_parts[part].looks.push_back(look), g_pictures++;
+                q.picture = look;
+                log("nvn: ui quads: picture %zu, %dx%d of texture %llx (%ux%u)", g_pictures, width, height,
+                    (unsigned long long)texture, x.width, x.height);
+            }
         }
+        g_quads.quads.push_back(q);
     }
-    g_quads.quads.push_back(q);
 }
 
 void ui_quads_present() {

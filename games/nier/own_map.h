@@ -20,6 +20,7 @@ struct MapQuad {
     float left = 0, top = 0, right = 0, bottom = 0;
     float alpha = 1, fade = 1;
     int texture_width = 0, texture_height = 0;
+    bool icon = false;  // the objective, a save point, ...: always upright
 };
 
 class OwnMap {

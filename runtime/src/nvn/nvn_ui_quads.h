@@ -1,5 +1,6 @@
 // The pictures a game's 2D layer places on the screen, for drawing them again elsewhere: a second display that shows a
-// map of its own (games/nier/own_map.h). The draws of one pair of shaders are watched. Each is one quad: where it is
+// map of its own (games/nier/own_map.h). The draws of two fragment shaders are watched: one draws one quad
+// at a time, the other any number of them at once (icons, each with its own corners). Where each quad is
 // goes to `frame` with every present, and what it looks like (the texture through the game's own shader, unclipped and
 // unfaded) to `picture`, once.
 //
@@ -21,6 +22,7 @@ struct UiQuad {
     float left = 0, top = 0, right = 0, bottom = 0;  // its corners before that
     float alpha = 1, fade = 1;    // alpha without the fade, and the fade
     int texture_width = 0, texture_height = 0;
+    bool icon = false;  // from a draw of icons_fs
 };
 struct UiFrame {
     std::vector<UiQuad> quads;  // in the order they are drawn
@@ -33,7 +35,7 @@ struct UiPicture {
     std::vector<uint32_t> texels;  // 0xAABBGGRR, alpha not multiplied in
 };
 struct UiQuadWatch {
-    std::string vs, fs;            // the quads' shaders (ShaderInfo::hash)
+    std::string vs, fs, icons_fs;  // the quads' shaders (ShaderInfo::hash)
     std::string view_vs, view_fs;  // a draw of every 3D frame whose vertex uniform block 0 starts with the view matrix
     std::function<bool()> wanted;  // false costs nothing
     // On the thread that replays the game's commands.

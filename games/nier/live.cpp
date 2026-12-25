@@ -497,7 +497,7 @@ void take_quads(const nvn::UiFrame& frame) {
         std::copy(q.m, q.m + 6, m.m);
         m.left = q.left, m.top = q.top, m.right = q.right, m.bottom = q.bottom;
         m.alpha = q.alpha, m.fade = q.fade;
-        m.texture_width = q.texture_width, m.texture_height = q.texture_height;
+        m.texture_width = q.texture_width, m.texture_height = q.texture_height, m.icon = q.icon;
         quads.push_back(m);
     }
     std::lock_guard lk(g_own_lock);
@@ -532,6 +532,7 @@ void take_picture(nvn::UiPicture&& picture) {
 void watch_quads() {
     nvn::UiQuadWatch w;
     w.vs = "ab24a4dfd53a980a", w.fs = "8eef74323465ece6";            // what is inside the minimap, and nothing else
+    w.icons_fs = "c6c2e21bcb763c56";                                 // the objective, save points, ...
     w.view_vs = "833624c03e17b4ae", w.view_fs = "089e6f0adee3a387";  // a full-screen pass of the 3D
     w.wanted = [] { return plat::monotonic_ns() < g_own_until.load(); };
     w.frame = take_quads;
