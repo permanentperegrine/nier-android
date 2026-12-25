@@ -29,6 +29,10 @@ final class Live {
 
     private static native boolean paused();
 
+    private static native boolean idle();
+
+    private static native int[] logo(int[] size);
+
     private static native int minimap(int last, int[] pixels, int[] size);
 
     private static native int map(float[] quads, long[] ids);
@@ -43,6 +47,40 @@ final class Live {
 
     /** Whether the game is paused or has a menu open. */
     static boolean isPaused() { return loaded && paused(); }
+
+    /** Whether there is nothing to show yet: in the main menu, and while the game loads. */
+    static boolean isIdle() { return loaded && idle(); }
+
+    /**
+     * The YoRHa emblem and lettering of the game's loading screen, as the alpha of a white picture; null until the game has
+     * drawn it once. It is kept in the app's own storage on the device, and nowhere else. Not for the activity's thread.
+     */
+    static synchronized android.graphics.Bitmap logo(android.content.Context context) {
+        if (logo != null) return logo;
+        java.io.File kept = new java.io.File(context.getNoBackupFilesDir(), "loading_logo.png");
+        if (!logoRead) {
+            logoRead = true;
+            logo = android.graphics.BitmapFactory.decodeFile(kept.getPath());
+            if (logo != null) return logo;
+        }
+        int[] size = new int[2], pixels = loaded ? logo(size) : null;
+        if (pixels == null) return null;
+        android.graphics.Bitmap b =
+                android.graphics.Bitmap.createBitmap(pixels, size[0], size[1], android.graphics.Bitmap.Config.ARGB_8888);
+        logo = b;
+        java.io.File part = new java.io.File(kept.getPath() + ".part");
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(part)) {
+            if (!b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)) throw new java.io.IOException("not written");
+        } catch (java.io.IOException e) {
+            log("live: logo: not kept: " + e);
+            return b;
+        }
+        if (!part.renameTo(kept)) log("live: logo: not kept");
+        return b;
+    }
+
+    private static android.graphics.Bitmap logo;
+    private static boolean logoRead;
 
     /** Has the game use one of the player's items; what became of it is in the next states. */
     static void useItem(int id) { if (loaded) use(id); }

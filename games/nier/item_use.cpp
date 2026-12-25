@@ -114,6 +114,14 @@ bool paused() {
     return now;
 }
 
+// The play has stopped with these two flags set: so in each of the loads recorded on a device, from the menu's "load" to the
+// first frame of play.
+bool loading() {
+    const uint64_t played = g_played.load(std::memory_order_relaxed), flags = played ? ld<uint64_t>(g_flags) : 0;
+    constexpr uint32_t kLoading = 0x02000008u;
+    return flags && g_frame.load(std::memory_order_relaxed) >= played + kPausedFrames && (ld<uint32_t>(flags + 4) & kLoading) == kLoading;
+}
+
 void request(uint32_t id) {
     if (!ready()) return;
     std::lock_guard lk(g_lock);
