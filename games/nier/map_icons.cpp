@@ -27,8 +27,9 @@ constexpr double kNear = 12;         // as kSame, for the icons that are not hel
 constexpr double kStray = 8;         // one that is this far from where it was first seen moves
 constexpr double kWander = 40;       // and can be this far from where it was when it comes back
 constexpr double kSamePlace = 8;     // a piece this near to another one of its size has taken its place
-constexpr size_t kMostPieces = 40, kMostRest = 24;  // 4 MB each
-constexpr size_t kMostInAll = 64;    // with the maps from before
+constexpr size_t kMostPieces = 80, kMostRest = 40;  // 1 MB each, those of the last minutes 4
+constexpr int kPlaced = 60;          // frames at its place, for one that is kept
+constexpr size_t kMostInAll = 100;    // with the maps from before
 constexpr size_t kMostIcons = 1200;  // quads: the game draws an icon as up to 6
 constexpr int kSettled = 30, kGone = 30, kDone = 5, kSeen = 45;  // frames
 constexpr int kForget = 90;          // frames
@@ -45,6 +46,66 @@ bool is_circle(const MapQuad& q) {
 }
 
 }  // namespace
+
+bool same_ground(const MapPiece& a, const MapPiece& b) {
+    return std::hypot(a.x + a.look.left - b.x - b.look.left, a.y + a.look.top - b.y - b.look.top) < kSamePlace &&
+           std::hypot(a.x + a.look.right - b.x - b.look.right, a.y + a.look.bottom - b.y - b.look.bottom) < kSamePlace;
+}
+
+bool same_map(const std::vector<MapPiece>& a, const std::vector<MapPiece>& b, double& dx, double& dy) {
+    bool any = false;
+    for (const MapPiece& p : a)
+        for (const MapPiece& o : b) {
+            if (p.part != o.part || p.plain || o.plain) continue;
+            const double x = o.x - p.x, y = o.y - p.y;
+            if (any && std::hypot(x - dx, y - dy) > kSamePlace) return false;
+            if (!any) dx = x, dy = y, any = true;
+        }
+    return any;
+}
+
+std::vector<MapPiece> MapIcons::pieces() const {
+    std::vector<MapPiece> out;
+    for (const auto& [k, look] : looks_) {
+        const auto s = seen_.find(k);
+        if (s == seen_.end() || s->second.right < kPlaced || s->second.wrong * 20 > s->second.right) continue;
+        const Place at = pieces_.at(k);
+        out.push_back({k, at.x, at.y, look, false});
+        out.back().look.part = k;
+    }
+    return out;
+}
+
+void MapIcons::picture(uint64_t part, uint64_t picture) {
+    if (const auto l = looks_.find(part); l != looks_.end() && !drawn_.count(part)) l->second.picture = picture;
+}
+
+// The pieces kept of this map from earlier starts, once one of them is there.
+void MapIcons::join() {
+    if (saved_.empty()) return;
+    const auto certain = [&](uint64_t k) {
+        const auto s = seen_.find(k);
+        return s != seen_.end() && s->second.right >= kPlaced / 4 && s->second.wrong * 20 <= s->second.right;
+    };
+    std::vector<MapPiece> here;
+    for (uint64_t k : drawn_)
+        if (certain(k)) here.push_back({k, pieces_.at(k).x, pieces_.at(k).y, {}, false});
+    for (const auto& map : saved_) {
+        double dx = 0, dy = 0;
+        if (!same_map(here, map, dx, dy)) continue;
+        for (MapPiece p : map) {
+            p.x -= dx, p.y -= dy;
+            if (looks_.count(p.part) || drawn_.count(p.part)) continue;
+            const bool other = std::any_of(looks_.begin(), looks_.end(), [&](const auto& l) {
+                const Place at = pieces_.at(l.first);
+                return same_ground({l.first, at.x, at.y, l.second, false}, p);
+            });
+            if (other) continue;
+            pieces_[p.part] = {p.x, p.y}, looks_[p.part] = p.look;
+            seen_[p.part].right = std::max(seen_[p.part].right, kPlaced);
+        }
+    }
+}
 
 void MapIcons::clear() {
     if (!icons_.empty()) clears_++;
@@ -269,9 +330,25 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
     const auto usable = [&](const MapQuad& q) {
         return key(q) && std::fabs(q.m[0] - a) + std::fabs(q.m[1] - b) + std::fabs(q.m[3] - c) + std::fabs(q.m[4] - d) < 1e-4;
     };
+    // Pieces that look the same may be at several places, and the game may have a piece's old picture for a moment: the
+    // place that most of them say, and of two such the one nearer to the last.
     const MapQuad* known = nullptr;
-    for (const MapQuad& q : maps)
-        if (!known && usable(q) && pieces_.count(key(q))) known = &q;
+    const auto player_by = [&](const MapQuad& q) {
+        const Place at = pieces_.at(key(q)), p = on_plane(kMapX - double(q.m[2]), kMapY - double(q.m[5]));
+        return Place{at.x + p.x, at.y + p.y};
+    };
+    int most = 0;
+    double nearest_known = 0;
+    for (const MapQuad& q : maps) {
+        if (!usable(q) || !pieces_.count(key(q))) continue;
+        const Place p = player_by(q);
+        const double away = std::hypot(p.x - player_.x, p.y - player_.y);
+        int agree = 0;
+        for (const MapQuad& o : maps)
+            if (usable(o) && pieces_.count(key(o)))
+                if (const Place r = player_by(o); std::hypot(r.x - p.x, r.y - p.y) < kSamePlace) agree++;
+        if (agree > most || (agree == most && away < nearest_known - kSamePlace)) known = &q, most = agree, nearest_known = away;
+    }
     if (!known) {  // another area, or its pictures are on the way
         const auto first = std::find_if(maps.begin(), maps.end(), usable);
         clear();
@@ -297,6 +374,14 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
     Place player = on_plane(kMapX - double(known->m[2]), kMapY - double(known->m[5]));
     player.x += base.x, player.y += base.y;
     player_ = player;
+    drawn_.clear();
+    for (const MapQuad& q : maps) {
+        if (!usable(q)) continue;
+        drawn_.insert(key(q));
+        const Place p = player_by(q);
+        Seen& s = seen_[key(q)];
+        (std::hypot(p.x - player.x, p.y - player.y) < kSamePlace ? s.right : s.wrong)++;
+    }
     for (const MapQuad& q : maps) {
         if (!usable(q) || !q.picture) continue;
         const Place at = pieces_[key(q)];
@@ -307,6 +392,7 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         });
         looks_[key(q)] = q;
     }
+    if (++joins_ % 16 == 0) join();
     while (looks_.size() > kMostPieces)
         looks_.erase(std::max_element(looks_.begin(), looks_.end(), [&](const auto& a, const auto& b) {
             const Place p = pieces_[a.first], o = pieces_[b.first];
