@@ -170,11 +170,15 @@ int main() {
         check(find_quests(list).empty(), "no list in another order");
         check(quest_state_offset(16) == 0x3844c && quest_state_offset(61) == 0x38500 && quest_state_offset(66) == 0x38680, "where the states are");
         const auto texts = quest_texts({{1, {{"PAUSE_QUEST_NAME_q120", "Trader"}, {"PAUSE_QUEST_NAME_q020_US", "b"}, {"PAUSE_QUEST_NAME_q020", "a"},
-            {"PAUSE_QUEST_HELP_Q120/RUN_1", "Go"}, {"PAUSE_QUEST_HELP_Q120/DONE", "Done"}, {"PAUSE_QUEST_HELP_Q120/FAIL_2", "Oh"}}}});
+            {"PAUSE_QUEST_HELP_Q120/RUN_1", "Go"}, {"PAUSE_QUEST_HELP_Q120/DONE", "Done"}, {"PAUSE_QUEST_HELP_Q120/CLR", "Report"},
+            {"PAUSE_QUEST_HELP_Q770/FIN", "End"}, {"PAUSE_QUEST_HELP_Q770/DONE", "Done"}, {"PAUSE_QUEST_HELP_Q770/RUN_2", "Two"}, {"PAUSE_QUEST_HELP_Q120/FAIL_2", "Oh"}}}});
         check(quest_name(texts, 120) == "Trader" && quest_name(texts, 20) == "b" && quest_name(texts, 31).empty(), "quests' names");
         check(quest_help(texts, 120, quest_state(101)) == "Go" && quest_help(texts, 120, quest_state(103)) == "Go" &&
                   quest_help(texts, 120, quest_state(202)) == "Oh" && quest_help(texts, 120, quest_state(2)) == "Done" &&
                   quest_help(texts, 120, quest_state(4)) == "Done", "quests' texts by state");
+        check(quest_state(1).kind == QuestState::kRunning && quest_help(texts, 120, quest_state(1)) == "Report" &&
+                  quest_help(texts, 770, quest_state(1)) == "Two" && quest_help(texts, 770, quest_state(4)) == "End",
+              "a quest to report is still active");
         check(quest_state(kNone).kind == QuestState::kNotShown && quest_state(0).kind == QuestState::kNotShown, "quests not accepted");
         const char16_t* rows[] = {u"Q1/RUN_1", u"One", u"Q1/DONE", u"Two", u"Q2/RUN_1", u"Three", u"Q2/DONE", u"Four"};
         uint8_t* w = ro + 65536;
