@@ -522,10 +522,10 @@ public class Launcher extends Activity {
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
                 new String[] {"Off", "On (less memory traffic for the GPU)"}, 0));
-        options.add(new Option("NX_TEXEL_LAYERS", "Corregir la luz ambiental (experimental)",
-                "Ambient light fix (experimental)", new String[] {"0", "1"},
-                new String[] {"Desactivada", "Activada (cada sonda de luz en su sitio; contra el parpadeo bajo la tienda)"},
-                new String[] {"Off", "On (each light probe in its own place; meant to stop the tent flicker)"}, 0));
+        options.add(new Option("NX_TEXEL_LAYERS", "Corregir la luz ambiental",
+                "Ambient light fix", new String[] {"0", "1"},
+                new String[] {"Desactivada (sombras más duras)", "Activada (normal; cada lugar con su propia luz ambiental)"},
+                new String[] {"Off (harsher shadows)", "On (normal; each place has its own ambient light)"}, 1));
         options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
                 "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)"},
