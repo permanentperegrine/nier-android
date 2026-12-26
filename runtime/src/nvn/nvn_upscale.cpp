@@ -22,6 +22,7 @@ namespace {
 
 #include "nvn_upscale_spirv.inc"
 
+constexpr float kEdges = 2.0f;  // Qualcomm's sharpness for its shader, where ours is 0 stops
 constexpr VkFormat kMiddle = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
 
 struct Push {
@@ -32,7 +33,7 @@ struct Pipelines {
     VkSampler sampler = VK_NULL_HANDLE;
     VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkShaderModule vertex = VK_NULL_HANDLE, easu = VK_NULL_HANDLE, rcas = VK_NULL_HANDLE;
+    VkShaderModule vertex = VK_NULL_HANDLE, easu = VK_NULL_HANDLE, rcas = VK_NULL_HANDLE, sgsr = VK_NULL_HANDLE;
     std::map<std::pair<VkShaderModule, VkFormat>, VkPipeline> made;
     bool ok = false;
 };
@@ -70,8 +71,8 @@ Pipelines& pipelines() {
         pi.setLayoutCount = 1, pi.pSetLayouts = &n->set_layout;
         pi.pushConstantRangeCount = 1, pi.pPushConstantRanges = &push;
         if (p_vkCreatePipelineLayout(d, &pi, nullptr, &n->layout) != VK_SUCCESS) return n;
-        n->vertex = module(kUpscaleVertex), n->easu = module(kUpscaleEasu), n->rcas = module(kUpscaleRcas);
-        n->ok = n->vertex && n->easu && n->rcas;
+        n->vertex = module(kUpscaleVertex), n->easu = module(kUpscaleEasu), n->rcas = module(kUpscaleRcas), n->sgsr = module(kUpscaleSgsr);
+        n->ok = n->vertex && n->easu && n->rcas && n->sgsr;
         return n;
     }();
     return p;
@@ -214,10 +215,11 @@ bool upscale_copy(VkCommandBuffer cb, GpuImage& src, const int32_t from[4], GpuI
     if (!upscale_wanted(c)) return false;
     // At full resolution there is nothing to enlarge. It is sharpened all the same, or the picture would change its look
     // whenever the dynamic resolution gets there.
-    const bool same_size = from[2] == to[2] && from[3] == to[3], sharpen = mode == 1;
+    const bool same_size = from[2] == to[2] && from[3] == to[3], one_pass = mode == 3;
+    const bool sharpen = mode == 1 || (one_pass && same_size);  // with RCAS
     if (same_size && !sharpen) return false;
     GpuImage* mid = sharpen && !same_size ? middle(dst.width, dst.height) : nullptr;
-    VkPipeline easu = same_size ? VK_NULL_HANDLE : pipeline(pipelines().easu, sharpen ? kMiddle : dst.format);
+    VkPipeline easu = same_size ? VK_NULL_HANDLE : pipeline(one_pass ? pipelines().sgsr : pipelines().easu, sharpen ? kMiddle : dst.format);
     VkPipeline rcas = sharpen ? pipeline(pipelines().rcas, dst.format) : VK_NULL_HANDLE;
     if ((!same_size && !easu) || (sharpen && !rcas) || (sharpen && !same_size && !mid)) {
         static bool logged = false;
@@ -239,7 +241,8 @@ bool upscale_copy(VkCommandBuffer cb, GpuImage& src, const int32_t from[4], GpuI
         if (marks) gpu_trail_mark(cb, "upscaling: sharpening alone (RCAS)");
         draw(cb, rcas, src, dst, scene);
     } else {
-        if (marks) gpu_trail_mark(cb, sharpen ? "upscaling (EASU)" : "upscaling (EASU alone)");
+        if (marks) gpu_trail_mark(cb, one_pass ? "upscaling (SGSR)" : sharpen ? "upscaling (EASU)" : "upscaling (EASU alone)");
+        if (one_pass) scene.size[2] = kEdges * sharpness();
         draw(cb, easu, src, sharpen ? *mid : dst, scene);
         if (sharpen) {
             Push whole{{1, 1, -0.5f, -0.5f}, {0, 0, float(dst.width - 1), float(dst.height - 1)},
@@ -252,7 +255,7 @@ bool upscale_copy(VkCommandBuffer cb, GpuImage& src, const int32_t from[4], GpuI
     pass_mark_written(0);  // the next draw binds everything again
     static int logged_mode = 0;
     if (std::exchange(logged_mode, mode) != mode)
-        log("nvn: the scene is upscaled with FSR 1%s, now %dx%d -> %dx%d", sharpen ? "" : " without its sharpening", from[2],
+        log("nvn: the scene is upscaled with %s, now %dx%d -> %dx%d", one_pass ? "SGSR 1" : sharpen ? "FSR 1" : "FSR 1 without its sharpening", from[2],
             from[3], to[2], to[3]);
     return true;
 }

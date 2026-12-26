@@ -1,5 +1,6 @@
 // The 3D scene made larger with FSR 1 instead of a linear blit. NX_UPSCALE=0 the game's own copy (default), 1 FSR 1 (EASU and
-// RCAS), 2 without the sharpening (EASU alone, one pass less). NX_UPSCALE_SHARP=<stops>: 0 the sharpest, 0.6 by default.
+// RCAS), 2 without the sharpening (EASU alone, one pass less), 3 after Snapdragon GSR 1 (one pass that sharpens, for the least work).
+// NX_UPSCALE_SHARP=<stops>: 0 the sharpest, 0.6 by default; for 1 and 3.
 #pragma once
 
 #include <cstdint>
