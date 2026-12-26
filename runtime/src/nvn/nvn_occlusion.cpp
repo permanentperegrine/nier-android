@@ -44,7 +44,10 @@ struct {
     uint64_t visible = 0, hidden = 0;  // NX_OCCL_STATS=1: query results
 } g_stats_occl;
 
-bool forced() { return std::getenv("NX_OCCL_FORCE") != nullptr; }
+bool forced() {
+    static const bool v = std::getenv("NX_OCCL_FORCE") != nullptr;
+    return v;
+}
 
 bool on() {
     static const bool v = [] {

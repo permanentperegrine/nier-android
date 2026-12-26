@@ -85,6 +85,7 @@ void yield() { std::this_thread::yield(); }
 void set_thread_name(const char*) {}
 void place_fast_cores() {}
 void place_middle_cores() {}
+void put_thread_first(int) {}
 void perf_hint_thread() {}
 void write_watch_remove(uint64_t) {}
 void thread_counters(uint64_t& ns, long*, long*) { ns = 0; }

@@ -7,6 +7,7 @@
 // thread on the middle ones; 2 puts both on everything but the slowest cluster. Re-applied every 60 ticks (Android
 // moves an app's threads between cpusets). Unset or 0: the scheduler decides, as before.
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -205,6 +206,18 @@ void place_thread(int64_t tid, Cores cores) {
     if (sched_setaffinity(pid_t(tid), sizeof set, &set) != 0 && cores != Cores::Fast) place_thread(tid, Cores::Fast);
 #else
     (void)tid, (void)cores;
+#endif
+}
+
+void put_thread_first(int nice) {
+#if defined(__ANDROID__)
+    static const bool on = !(std::getenv("NX_THREAD_NICE") && std::getenv("NX_THREAD_NICE")[0] == '0');
+    if (!on) return;
+    const int r = setpriority(PRIO_PROCESS, id_t(current_thread_id()), nice);
+    static std::atomic<int> logged{0};  // the performance test changes it every few seconds
+    if (logged++ < 8) log("threads: tid %lld at nice %d: %s", (long long)current_thread_id(), nice, r == 0 ? "done" : "refused");
+#else
+    (void)nice;
 #endif
 }
 

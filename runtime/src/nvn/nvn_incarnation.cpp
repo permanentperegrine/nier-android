@@ -169,12 +169,12 @@ ReplayScope::ReplayScope(uint64_t lists_epoch) {
     if (floor != UINT64_MAX && mark < floor) mark = floor;  // never back: older records are gone
     g_floor = mark;
     drain_objects();
-    t_replay_mark = mark;
-    static std::atomic<uint64_t> serial{0};
-    t_replay_serial = ++serial;
+    static uint64_t serial = 0;  // under the GPU lock, like the marks
+    g_replay_mark = mark, g_replay_serial = ++serial;
+    g_replay_thread.store(this_thread(), std::memory_order_relaxed);
 }
 
-ReplayScope::~ReplayScope() { t_replay_mark = 0, t_replay_serial = 0; }
+ReplayScope::~ReplayScope() { g_replay_thread.store(nullptr, std::memory_order_relaxed); }
 
 bool resolve_cache_on() {
     static const bool on = [] {

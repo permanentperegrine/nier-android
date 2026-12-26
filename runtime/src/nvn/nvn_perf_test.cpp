@@ -1,8 +1,8 @@
 // The switches of the replay that can change while the game runs, and NX_PERF_TEST=1 (the launcher's "Performance
 // test"), which compares them on a player's device in one run: every 4 s another variant, there and back again
-// (0 1 2 2 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
+// (0 1 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
-// (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
+// (both variants, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
 // lock. NX_PERF_TEST=2 (its "Power test") compares frame rate limits instead, with the battery's power (power_log.cpp).
 #include <algorithm>
@@ -27,20 +27,20 @@ struct Variant {
     int shadows;       // NX_SHADOWS; -1: the player's
     bool trim;         // NX_PASS_TRIM
     bool late = false;  // NX_LATE_RESULTS
+    bool first = true;  // the replay's thread goes before others (plat::put_thread_first)
     int cap = 0;       // frames a second at most; 0: the player's
 };
 constexpr Variant kVariants[] = {
-    {"0: passes whole, one part queued early", false, 1, false, -1, false},
-    {"1: as 0, unused targets skipped", false, 1, false, -1, true},
-    {"2: as 1, the GPU's results a frame late", false, 1, false, -1, true, true},
+    {"0: one part early, the GPU's results a frame late", false, 1, false, -1, false, true, false},
+    {"1: as 0, the replay's thread before the others", false, 1, false, -1, false, true, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count.
 constexpr Variant kPower[] = {
-    {"60 fps limit", false, 1, false, -1, false, false, 60},
-    {"40 fps limit", false, 1, false, -1, false, false, 40},
-    {"40 fps limit, unused targets skipped", false, 1, false, -1, true, false, 40},
-    {"30 fps limit", false, 1, false, -1, false, false, 30},
+    {"60 fps limit", false, 1, false, -1, false, false, true, 60},
+    {"40 fps limit", false, 1, false, -1, false, false, true, 40},
+    {"40 fps limit, unused targets skipped", false, 1, false, -1, true, false, true, 40},
+    {"30 fps limit", false, 1, false, -1, false, false, true, 30},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -96,9 +96,10 @@ void report() {
 // 10-15% longer than without the thread. Again now and then: Android moves threads between cpusets.
 void place_threads() {
     static const bool set = std::getenv("NX_REPLAY_THREAD") && std::getenv("NX_REPLAY_THREAD")[0] == '2';
-    static bool now = false;
+    static bool now = false, first = true;  // first: as the thread starts (nvn_worker.cpp)
     static uint64_t submits = 0;
     if (!worker_on()) return;
+    if (test_on() && variant(g_variant).first != first) first = !first, plat::put_thread_first(first ? plat::kReplayNice : 0);
     const bool want = test_on() ? variant(g_variant).prime : set;
     if (want == now && !(want && ++submits % 120 == 0)) return;
     now = want;

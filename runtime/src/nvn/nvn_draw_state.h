@@ -191,6 +191,7 @@ Upload zero_stream();  // 64 zero bytes for vertex binding 15
 // draw_inputs, with 16- and 32-bit indices through dedup_upload.
 bool draw_inputs_shared(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const Cmd& c, DrawInputs& in);
 std::vector<WriteBack>& separate_write_backs();  // NX_COMPUTE_SEPARATE=1: a write-back per binding
+void sets_forget_bound();  // something else bound sets or a pipeline: the next draw binds all of its sets
 void sets_begin_submit();
 void sets_log();
 // nvn_ui_quads.cpp, after each draw: notes it when it is one of the watched ones. May end the pass.

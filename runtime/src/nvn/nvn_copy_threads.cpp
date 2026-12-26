@@ -32,7 +32,9 @@ namespace {
 constexpr uint32_t kSlots = 1024;
 constexpr uint64_t kSmall = 4096;        // up to this a copy costs about as much as queueing it
 constexpr uint64_t kPiece = 128 * 1024;  // bigger copies are cut, so that several cores share them
-constexpr uint64_t kWakeBytes = 64 * 1024;       // a sleeping helper is woken for this much, not for every copy
+// A sleeping helper is woken for this much, ~100 us of its work, not for every copy: a wake is a futex call on the
+// replay thread, and with 64 KB there were 70-100 of them per frame. What is left at a join the replay takes itself.
+constexpr uint64_t kWakeBytes = 512 * 1024;
 constexpr uint64_t kBacklog = 8;                // copies waiting before a second helper is woken beside the first
 constexpr uint64_t kSpinNs = 100'000;            // how long an idle helper looks for work before it sleeps
 

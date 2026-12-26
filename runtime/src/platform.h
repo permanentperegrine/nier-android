@@ -109,6 +109,10 @@ void frame_thread_tick(int role);
 void frame_presented();  // after each present to the display
 enum class Cores { Fast, Middle, Fastest };  // all but the little ones; those without the fastest; that one alone
 void place_thread(int64_t tid, Cores cores);  // tid 0: this thread
+// The calling thread goes before the others that want its core (frame_stats.cpp; Android, a negative nice value). The replay
+// was interrupted ~45 times a frame on the Thor and stood still for 2-3 ms of each. NX_THREAD_NICE=0: off.
+constexpr int kReplayNice = -8;  // as Android's own drawing threads
+void put_thread_first(int nice);
 void place_middle_cores();  // big cores without the fastest one, which the main threads want (frame_stats.cpp; Android)
 void place_fast_cores();  // Pin current thread to performance/big cores (frame_stats.cpp; Android)
 // Linux: asks power-profiles-daemon for its performance profile for as long as this process lives (frame_stats.cpp).

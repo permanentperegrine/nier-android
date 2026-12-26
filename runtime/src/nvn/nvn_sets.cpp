@@ -59,14 +59,14 @@ void lookup_handle(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, Vie
         std::shared_lock lk(objects_lock());
         // A slot empty at the mark was registered after the lists were recorded but before the submit: the current
         // entry (NVN reads descriptors when the GPU runs; DEBUG.md #64). NX_MARK_EMPTY_OLD=1: the empty entry.
-        if (tp && (!pool_entry_at(g_state.texture_pool, tid, t_replay_mark, e) || (!e.has && !mark_empty_old()))) {
+        if (tp && (!pool_entry_at(g_state.texture_pool, tid, replay_mark(), e) || (!e.has && !mark_empty_old()))) {
             const PoolEntry* now = tp->slot(tid);
             e = now ? *now : PoolEntry{};
         }
         SamplerSlot ss;
         // A slot empty at the mark was registered after the lists were recorded but before the submit (NVN reads
         // descriptors when the GPU runs): the current entry is the one.
-        if (sp && sampler_entry_at(g_state.sampler_pool, sid, t_replay_mark, ss) && ss.has) {
+        if (sp && sampler_entry_at(g_state.sampler_pool, sid, replay_mark(), ss) && ss.has) {
             sampler = ss.info;
             if (has_sampler) *has_sampler = true;
         } else if (sp) {
@@ -115,7 +115,7 @@ std::string explain_texture_slot(uint64_t handle) {
     if (!tp) return "no pool";
     std::shared_lock lk(objects_lock());
     PoolEntry e;
-    bool at_mark = pool_entry_at(g_state.texture_pool, tid, t_replay_mark, e);
+    bool at_mark = pool_entry_at(g_state.texture_pool, tid, replay_mark(), e);
     const PoolEntry* cur = tp->slot(tid);
     auto desc = [](uint64_t key) {
         auto o = objects().find(key);
@@ -126,7 +126,7 @@ std::string explain_texture_slot(uint64_t handle) {
         return std::string(b);
     };
     char b[160];
-    std::snprintf(b, sizeof b, "{id %x mark %llu now %llu: ", tid, (unsigned long long)t_replay_mark,
+    std::snprintf(b, sizeof b, "{id %x mark %llu now %llu: ", tid, (unsigned long long)replay_mark(),
                   (unsigned long long)current_epoch());
     std::string s = b;
     if (at_mark) s += "at mark " + (e.has ? desc(e.texture) : std::string("empty")) + " snap " + desc(e.snapshot) + "; ";
@@ -152,7 +152,7 @@ struct HandleSlot {
     uint64_t generation = 0;  // g_handle_generation when filled
     uint64_t handle = 0, texture_pool = 0, sampler_pool = 0;  // the key (handle: its 32 bits)
     uint64_t mark = 0;          // looked up at this one
-    uint64_t checked = 0;       // the last replay (t_replay_serial) it was found good for
+    uint64_t checked = 0;       // the last replay (replay_serial()) it was found good for
     uint64_t named = 0, snapshot = 0;  // the texture pool entry's: `texture` is one of them
     uint64_t texture = 0;       // as lookup_handle gives it
     Texture* object = nullptr;  // get<Texture>(texture)
@@ -189,7 +189,7 @@ bool still_good(const HandleSlot& s) {
 }
 
 void handle_fill(HandleSlot& s) {
-    s.mark = t_replay_mark, s.checked = t_replay_serial;
+    s.mark = replay_mark(), s.checked = replay_serial();
     PoolEntry e;
     lookup_handle(s.handle, s.texture, s.sampler, &s.view, &s.has_sampler, &e);
     s.named = e.texture, s.snapshot = e.snapshot;
@@ -199,7 +199,7 @@ void handle_fill(HandleSlot& s) {
 // The slot of `handle` in the bound pools, filled on first use; null without a replay mark (NX_TEXTURE_RACE_OLD: a
 // lookup then answers as of now) or with NX_DRAW_SLOW. Valid until the next call.
 HandleSlot* handle_slot(uint64_t handle) {
-    uint64_t mark = t_replay_mark;
+    uint64_t mark = replay_mark();
     if (!mark || draw_slow(kSlowHandles)) return nullptr;
     if (g_handle_used > kHandleSlots / 2) handles_reset();
     handle &= 0xFFFFFFFFull;  // 20 bits of texture id, 12 of sampler id
@@ -209,12 +209,12 @@ HandleSlot* handle_slot(uint64_t handle) {
         HandleSlot& s = g_handle_slots[k & (kHandleSlots - 1)];
         if (s.generation == g_handle_generation) {
             if (s.handle != handle || s.texture_pool != tp || s.sampler_pool != sp) continue;
-            if (s.checked == t_replay_serial) {
+            if (s.checked == replay_serial()) {
                 g_handle_hits++;
                 return &s;
             }
             if (still_good(s)) {
-                s.checked = t_replay_serial, g_handle_kept++;
+                s.checked = replay_serial(), g_handle_kept++;
                 return &s;
             }
             g_handle_used--;  // filled again below
@@ -340,7 +340,7 @@ struct Descriptors {
     std::vector<uint8_t> set_index;  // the set of each write (its dstSet is filled when the set is known)
     std::vector<VkDescriptorBufferInfo> buffers;
     std::vector<VkDescriptorImageInfo> images;
-    std::vector<SetWrite> key;  // scratch for the set cache
+    std::vector<SetWrite> key[4];  // scratch for the set cache: each set's writes
     uint64_t dynamic = 0;              // set 0 bindings given a dynamic offset (ProgramLayout::dynamic)
     uint32_t dynamic_offset[64] = {};  // their ring offsets, by binding
 };
@@ -378,28 +378,45 @@ uint64_t handle_bits(H h) {
     return v;
 }
 
+// The sets of the draw before: most draws share some with it (a pass's targets, a material's textures), and comparing
+// with those reads nothing that is not in the cache already.
+struct LastSet {
+    uint64_t generation = 0;
+    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    std::vector<SetWrite> writes;
+} g_last_sets[4];
+
 // d.sets from the cache or newly made, the writes of the cached ones dropped and the rest pointed at their new sets.
 void resolve_sets(const ProgramLayout& layout) {
     Descriptors& d = g_sets;
+    for (auto& key : d.key) key.clear();
+    for (size_t i = 0; i < d.writes.size(); i++) {
+        const VkWriteDescriptorSet& w = d.writes[i];
+        SetWrite e;
+        e.binding = w.dstBinding, e.type = uint32_t(w.descriptorType);
+        if (w.pBufferInfo)
+            e.a = handle_bits(w.pBufferInfo->buffer), e.b = w.pBufferInfo->offset, e.c = w.pBufferInfo->range;
+        else if (w.pImageInfo)
+            e.a = handle_bits(w.pImageInfo->imageView), e.b = handle_bits(w.pImageInfo->sampler),
+            e.c = uint64_t(w.pImageInfo->imageLayout);
+        d.key[d.set_index[i] & 3].push_back(e);
+    }
     for (uint32_t k = 0; k < 4; k++) {
-        d.key.clear();
+        const std::vector<SetWrite>& key = d.key[k];
+        d.sets[k] = VK_NULL_HANDLE;
+        if (key.empty()) continue;
+        const size_t bytes = key.size() * sizeof(SetWrite);
+        LastSet& last = g_last_sets[k];
+        if (last.generation == g_set_generation && last.layout == layout.sets[k] && last.writes.size() == key.size() &&
+            std::memcmp(last.writes.data(), key.data(), bytes) == 0) {
+            d.sets[k] = last.set, g_set_hits++;
+            continue;
+        }
         uint64_t h = handle_bits(layout.sets[k]) * 0x9E3779B97F4A7C15ull;
-        for (size_t i = 0; i < d.writes.size(); i++) {
-            if (d.set_index[i] != k) continue;
-            const VkWriteDescriptorSet& w = d.writes[i];
-            SetWrite e;
-            e.binding = w.dstBinding, e.type = uint32_t(w.descriptorType);
-            if (w.pBufferInfo)
-                e.a = handle_bits(w.pBufferInfo->buffer), e.b = w.pBufferInfo->offset, e.c = w.pBufferInfo->range;
-            else if (w.pImageInfo)
-                e.a = handle_bits(w.pImageInfo->imageView), e.b = handle_bits(w.pImageInfo->sampler),
-                e.c = uint64_t(w.pImageInfo->imageLayout);
+        for (const SetWrite& e : key)
             for (uint64_t v : {uint64_t(e.binding) << 32 | e.type, e.a, e.b, e.c})
                 h = (h ^ v) * 0x100000001B3ull, h ^= h >> 31;
-            d.key.push_back(e);
-        }
-        d.sets[k] = VK_NULL_HANDLE;
-        if (d.key.empty()) continue;
         CachedSet* slot = nullptr;
         for (uint32_t probe = uint32_t(h >> 32);; probe++) {
             CachedSet& c = g_set_cache[probe & (kSetSlots - 1)];
@@ -407,20 +424,23 @@ void resolve_sets(const ProgramLayout& layout) {
                 slot = &c;
                 break;
             }
-            if (c.hash == h && c.layout == layout.sets[k] && c.n == d.key.size() &&
-                std::memcmp(&g_set_arena[c.at], d.key.data(), d.key.size() * sizeof(SetWrite)) == 0) {
+            if (c.hash == h && c.layout == layout.sets[k] && c.n == key.size() &&
+                std::memcmp(&g_set_arena[c.at], key.data(), bytes) == 0) {
                 d.sets[k] = c.set, g_set_hits++;
                 break;
             }
         }
-        if (d.sets[k]) continue;
-        d.sets[k] = descriptor_set(layout.sets[k]), g_set_misses++;
-        for (size_t i = 0; i < d.writes.size(); i++)
-            if (d.set_index[i] == k) d.writes[i].dstSet = d.sets[k];
-        if (!d.sets[k] || g_set_used >= kSetSlots / 2) continue;
-        *slot = {g_set_generation, h, layout.sets[k], uint32_t(g_set_arena.size()), uint32_t(d.key.size()), d.sets[k]};
-        g_set_arena.insert(g_set_arena.end(), d.key.begin(), d.key.end());
-        g_set_used++;
+        if (!d.sets[k]) {
+            d.sets[k] = descriptor_set(layout.sets[k]), g_set_misses++;
+            for (size_t i = 0; i < d.writes.size(); i++)
+                if (d.set_index[i] == k) d.writes[i].dstSet = d.sets[k];
+            if (d.sets[k] && g_set_used < kSetSlots / 2) {
+                *slot = {g_set_generation, h, layout.sets[k], uint32_t(g_set_arena.size()), uint32_t(key.size()), d.sets[k]};
+                g_set_arena.insert(g_set_arena.end(), key.begin(), key.end());
+                g_set_used++;
+            }
+        }
+        if (d.sets[k]) last.generation = g_set_generation, last.layout = layout.sets[k], last.set = d.sets[k], last.writes = key;
     }
     size_t kept = 0;  // the writes of new sets only
     for (size_t i = 0; i < d.writes.size(); i++)
@@ -635,6 +655,21 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
 // A set with no binding in the layout is statically used by no shader, so nothing need be bound there: the runs of
 // sets build_sets allocated are bound, in ascending order (each bind leaves the lower sets, bound with this same
 // layout, undisturbed).
+//
+// What the draw before bound with the same pipeline layout stays bound: only the sets that differ are bound again
+// (set 0 also when its dynamic offsets do). Forgotten with everything else a command buffer has bound
+// (sets_forget_bound), and with NX_DRAW_SLOW.
+struct BoundSets {
+    VkCommandBuffer cb = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSet sets[4] = {};
+    uint32_t offset_count = 0, offsets[64] = {};
+};
+static BoundSets g_bound_sets;
+static uint64_t g_set_binds = 0, g_set_binds_kept = 0;
+
+void sets_forget_bound() { g_bound_sets.cb = VK_NULL_HANDLE; }
+
 void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayout& layout) {
     Descriptors& d = g_sets;
     if (set_cache_on()) resolve_sets(layout);
@@ -650,13 +685,30 @@ void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayou
         p_vkCmdBindDescriptorSets(cb, point, layout.layout, 0, 4, d.sets, noff, offsets);
         return;
     }
+    BoundSets& b = g_bound_sets;
+    const bool graphics = point == VK_PIPELINE_BIND_POINT_GRAPHICS;
+    const bool same = graphics && b.cb == cb && b.layout == layout.layout && !draw_slow(kSlowState);
+    bool bind[4];
+    for (uint32_t k = 0; k < 4; k++) {
+        const bool kept = same && d.sets[k] && b.sets[k] == d.sets[k] &&
+                          (k || (b.offset_count == noff && std::memcmp(b.offsets, offsets, noff * sizeof *offsets) == 0));
+        bind[k] = d.sets[k] && !kept;
+        if (!d.sets[k]) g_sets_skipped++;
+        else kept ? g_set_binds_kept++ : g_set_binds++;
+    }
+    if (graphics) {
+        if (!same) b = BoundSets{}, b.cb = cb, b.layout = layout.layout;
+        for (uint32_t k = 0; k < 4; k++)
+            if (bind[k]) b.sets[k] = d.sets[k];
+        if (bind[0]) b.offset_count = noff, std::memcpy(b.offsets, offsets, noff * sizeof *offsets);
+    }
     for (uint32_t k = 0; k < 4;) {
-        if (!d.sets[k]) {
-            k++, g_sets_skipped++;
+        if (!bind[k]) {
+            k++;
             continue;
         }
         uint32_t n = 1;
-        while (k + n < 4 && d.sets[k + n]) n++;
+        while (k + n < 4 && bind[k + n]) n++;
         p_vkCmdBindDescriptorSets(cb, point, layout.layout, k, n, d.sets + k, k == 0 ? noff : 0, offsets);
         if (gpu_profile_on()) gpu_profile_count(2);
         k += n;
@@ -786,6 +838,7 @@ void sets_begin_submit() {
     if (!handles_kept()) handles_reset();
     g_set_generation++, g_set_used = 0, g_set_arena.clear();
     g_support_used = g_constants_used = 0;
+    sets_forget_bound();
 }
 
 void sets_log() {
@@ -795,6 +848,10 @@ void sets_log() {
     if (g_set_hits + g_set_misses)
         log("nvn: descriptor sets: %llu reused from the submit's cache, %llu made", (unsigned long long)g_set_hits,
             (unsigned long long)g_set_misses);
+    if (g_set_binds + g_set_binds_kept)
+        log("nvn: descriptor sets bound: %llu, %llu still bound from the draw before", (unsigned long long)g_set_binds,
+            (unsigned long long)g_set_binds_kept);
+    g_set_binds = g_set_binds_kept = 0;
     g_handle_kept = g_handle_hits = g_handle_misses = g_sets_skipped = g_set_hits = g_set_misses = 0;
 }
 

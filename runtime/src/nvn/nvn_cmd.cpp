@@ -402,8 +402,7 @@ void record(uint64_t guest, Cmd cmd, const void* blob, size_t size) {
     std::lock_guard lk(cb->lock);
     if (blob) {
         cmd.blob = uint32_t(cb->recording->blobs.size());
-        auto* p = static_cast<const uint8_t*>(blob);
-        cb->recording->blobs.emplace_back(p, p + size);
+        cb->recording->blobs.add(blob, size);
     }
     cb->recording->cmds.push_back(cmd);
 }

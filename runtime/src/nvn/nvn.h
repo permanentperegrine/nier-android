@@ -8,6 +8,7 @@
 // built from the builder through the driver's getters.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <atomic>
 #include <functional>
@@ -15,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <span>
 #include <typeinfo>
 #include <unordered_map>
 #include <string>
@@ -67,11 +69,26 @@ std::unordered_map<uint64_t, std::unique_ptr<Object>>& objects();
 // Texture incarnations (nvn_incarnation.cpp, docs/nvn/DEBUG.md #55). Game threads re-initialize and finalize texture
 // structs while another thread replays a submit (Wonder's dynamic-resolution targets, every frame). A replay resolves
 // every texture as it was when the submit began: each re-initialization or finalization records the incarnation it
-// retires, with an epoch, and a replay's lookups (t_replay_mark != 0) return the one current at its mark. Retired
+// retires, with an epoch, and a replay's lookups (replay_mark() != 0) return the one current at its mark. Retired
 // objects live on as deferred objects until drain_objects, which also forgets the records. Game threads (mark 0)
 // always see the current one. NX_TEXTURE_RACE_OLD=1: no records, no marks (the old behaviour).
-inline thread_local uint64_t t_replay_mark = 0;  // the replaying thread's mark; 0 outside a replay
-inline thread_local uint64_t t_replay_serial = 0;  // which replay (ReplayScope counts them): keys get<T>'s replay cache
+// One thread replays at a time (under the GPU lock), so its marks are plain globals behind a compare with that thread's
+// identity. They were thread_local: in a library loaded with dlopen each access is a call through the linker's TLS
+// descriptors, and with get<T>'s cache those calls were 6.8% of the replay thread (the Thor's log 19).
+inline const void* this_thread() {
+#if defined(__aarch64__) && defined(__linux__)
+    return __builtin_thread_pointer();  // one register read
+#else
+    static thread_local char here;
+    return &here;
+#endif
+}
+inline std::atomic<const void*> g_replay_thread{nullptr};  // the one inside a ReplayScope
+inline uint64_t g_replay_mark = 0, g_replay_serial = 0;    // that thread's own
+inline bool replaying_here() { return g_replay_thread.load(std::memory_order_relaxed) == this_thread(); }
+inline uint64_t replay_mark() { return replaying_here() ? g_replay_mark : 0; }  // 0 outside a replay
+// Which replay (ReplayScope counts them): keys get<T>'s replay cache.
+inline uint64_t replay_serial() { return replaying_here() ? g_replay_serial : 0; }
 bool resolve_cache_on();  // NX_RESOLVE_CACHE (nvn_incarnation.cpp)
 bool texture_race_old();
 Object* find_object(uint64_t guest, uint64_t mark);  // under objects_lock (shared)
@@ -119,23 +136,30 @@ T* get(uint64_t guest) {
     // (docs/nvn/android-perf/PHASE4.md C4). The game threads bump the lock's generation ~180 times a frame, which
     // emptied the cache below during a replay (get<Texture> was 8.5% of the replay thread). Not for nulls: an object
     // created after the mark resolves to the current one (DEBUG.md #64). NX_RESOLVE_CACHE=0: off.
-    if (uint64_t serial = t_replay_serial; serial && t_replay_mark && resolve_cache_on()) {
+    // It is good for later replays too while the object has not changed since the mark it was looked up at (change_tag).
+    if (replaying_here() && g_replay_mark && resolve_cache_on()) {
+        const uint64_t serial = g_replay_serial;
         struct Slot {
-            uint64_t guest = 0, serial = 0;
+            uint64_t guest = 0, serial = 0, mark = 0;
             T* object = nullptr;
         };
         // Two places per object: with one, two textures of a material that met there looked each other up at every draw.
-        thread_local Slot table[2048];
+        static Slot table[2048];  // the replaying thread's: one at a time
         Slot* const pair = &table[(guest * 0x9E3779B97F4A7C15ull >> 53) & 2046];
         if (pair[0].serial == serial && pair[0].guest == guest) return pair[0].object;
         if (pair[1].serial == serial && pair[1].guest == guest) return pair[1].object;
+        for (int k = 0; k < 2; k++)
+            if (Slot& s = pair[k]; s.object && s.guest == guest && changed_at(kObjectChange, guest) <= s.mark) {
+                s.serial = serial;
+                return s.object;
+            }
         Slot& s = pair[0].serial == serial ? pair[1] : pair[0];
         T* p;
         {
             std::shared_lock lk(objects_lock());
-            p = object_as<T>(find_object(guest, t_replay_mark));
+            p = object_as<T>(find_object(guest, g_replay_mark));
         }
-        if (p) s = {guest, serial, p};
+        if (p) s = {guest, serial, g_replay_mark, p};
         return p;
     }
     struct Entry {
@@ -144,7 +168,7 @@ T* get(uint64_t guest) {
     };
     thread_local Entry cache[8];
     ObjectsLock& ol = objects_lock();
-    uint64_t gen = ol.generation.load(std::memory_order_acquire), mark = t_replay_mark;
+    uint64_t gen = ol.generation.load(std::memory_order_acquire), mark = replay_mark();
     Entry& e = cache[((guest >> 3) ^ (guest >> 11)) & 7];
     if (e.generation == gen && e.guest == guest && e.mark == mark) return e.object;
     T* p;
@@ -356,9 +380,30 @@ struct Cmd {
     uint32_t blob = 0;  // index into CmdList::blobs (decoded state, inline data)
 };
 
+// The bytes commands carry (vertex layouts, blend states, uniform updates), one after the other in one allocation, in the
+// order the replay reads them. They were a vector each: an allocation per state command on the game's thread, and two
+// cache misses per command on the replay's.
+class Blobs {
+public:
+    size_t size() const { return at_.size(); }
+    std::span<const uint8_t> operator[](size_t k) const { return {bytes_.data() + at_[k].first, at_[k].second}; }
+    void add(const void* p, size_t size) {
+        const size_t from = (bytes_.size() + 15) & ~size_t(15);
+        bytes_.reserve(std::max(bytes_.capacity(), from + size > bytes_.capacity() ? 2 * (from + size) : 0));
+        bytes_.resize(from);
+        const auto* b = static_cast<const uint8_t*>(p);
+        bytes_.insert(bytes_.end(), b, b + size);
+        at_.push_back({from, size});
+    }
+
+private:
+    std::vector<uint8_t> bytes_;
+    std::vector<std::pair<size_t, size_t>> at_;  // where each begins, its size
+};
+
 struct CmdList {
     std::vector<Cmd> cmds;
-    std::vector<std::vector<uint8_t>> blobs;
+    Blobs blobs;
     uint64_t handle = 0;     // its NVNcommandHandle
     uint64_t epoch = 0;      // the texture epoch when its recording ended (nvn_incarnation.cpp): what its draws name
     uint32_t skinned = 0;    // NX_TRACE_SKINLISTS: binds of skinned programs (a vertex input at location 6) in it
