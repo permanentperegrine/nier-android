@@ -36,6 +36,7 @@
 #include "logo.h"
 #include "logo_file.h"
 #include "map_looks.h"
+#include "map_pieces.h"
 #include "map_store.h"
 #include "movie_rate.h"
 #include "nvn/nvn_live_settings.h"
@@ -994,6 +995,77 @@ void keep_looks() {
     log("live: the looks of the map's icons: %zu kinds, %zu pictures %s", looks.kinds.size(), looks.pictures.size(), ok ? "kept" : "NOT kept");
 }
 
+// The map's pieces are kept as well: written once when they were seen, and read when the player is on their map again.
+void keep_pieces() {
+    static MapPieces store(plat::data_root() + "/map_pieces");
+    static bool loaded = false;
+    static std::set<uint64_t> bad;  // pictures that could not be written or read
+    static size_t read_now = 0, reported = 0;
+    if (!loaded) {
+        loaded = true;
+        const bool ok = store.load();
+        log("live: the map's pieces from before: %s, %zu of %zu maps", ok ? "read" : "none", store.count(), store.maps().size());
+        std::lock_guard lk(g_own_lock);
+        g_own.remember(store.maps());
+        return;
+    }
+    std::vector<MapPiece> pieces;
+    MapPicture fresh;  // one at a time
+    uint64_t part = 0;
+    std::vector<uint64_t> missing;
+    {
+        std::lock_guard lk(g_own_lock);
+        pieces = g_own.icons().pieces();
+        for (const MapPiece& p : pieces) {
+            const MapPiece* kept = store.find(p.part);
+            const auto picture = g_own_pictures.find(p.look.picture);
+            if (kept) {
+                // The large picture has done its duty when the player is elsewhere.
+                if (kept->look.picture == p.look.picture ? picture == g_own_pictures.end() : g_own_pictures.count(kept->look.picture) == 0)
+                    missing.push_back(kept->look.picture);
+                else g_own.piece_picture(p.part, kept->look.picture);
+            } else if (!part && !bad.count(p.look.picture) && picture != g_own_pictures.end() && picture->second.width >= 256 && picture->second.height >= 256) {
+                part = p.part, fresh = picture->second;
+            }
+        }
+    }
+    for (uint64_t name : missing) {
+        PiecePicture p;
+        if (bad.count(name)) continue;
+        if (!store.read(name, p)) {
+            bad.insert(name);
+            log("live: a piece of the map from before could not be read");
+            continue;
+        }
+        read_now++;
+        std::lock_guard lk(g_own_lock);
+        g_own_pictures.try_emplace(name, MapPicture{p.width, p.height, std::move(p.texels), plat::monotonic_ns()});
+    }
+    if (read_now != reported && missing.empty()) log("live: %zu pieces of the map from before are shown again", read_now), reported = read_now;
+    std::map<uint64_t, std::pair<uint64_t, bool>> added;
+    if (part) {
+        const PiecePicture half = half_picture(fresh.texels.data(), fresh.width, fresh.height);
+        const uint64_t name = store.add(half);
+        if (name) added[part] = {name, is_plain(half)};
+        else {
+            for (const MapPiece& p : pieces) if (p.part == part) bad.insert(p.look.picture);
+            log("live: a piece of the map could not be written");
+        }
+    }
+    std::vector<MapPiece> whole;
+    for (MapPiece p : pieces) {
+        if (const MapPiece* kept = store.find(p.part)) p.look = kept->look, p.plain = kept->plain;
+        else if (const auto a = added.find(p.part); a != added.end()) p.look.picture = a->second.first, p.plain = a->second.second;
+        else continue;
+        whole.push_back(p);
+    }
+    if (!store.take(whole)) return;
+    const bool ok = store.save();
+    log("live: the map's pieces: %zu of %zu maps %s", store.count(), store.maps().size(), ok ? "kept" : "NOT kept");
+    std::lock_guard lk(g_own_lock);
+    g_own.remember(store.maps());
+}
+
 void poll_markers() {
     static int logged = 0;
     static std::vector<int> last;
@@ -1154,6 +1226,7 @@ void run() {
         poll_items();
         poll_quests();
         keep_looks();
+        keep_pieces();
         poll_markers();
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.
