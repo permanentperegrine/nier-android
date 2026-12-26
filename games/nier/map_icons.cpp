@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <set>
 
 #include "own_map.h"
@@ -32,7 +33,7 @@ constexpr size_t kMostPieces = 80, kMostRest = 40;  // 1 MB each, those of the l
 constexpr int kPlaced = 60;          // frames at its place, for one that is kept
 constexpr size_t kMostInAll = 100;    // with the maps from before
 constexpr size_t kMostIcons = 1200;  // quads: the game draws an icon as up to 6
-constexpr int kSettled = 30, kGone = 30, kDone = 5, kSeen = 45;  // frames
+constexpr int kGone = 30, kDone = 5, kSeen = 45;  // frames
 constexpr int kForget = 90;          // frames
 
 constexpr double kOff = 24, kAgree = 3;  // on the plane: how far the list's places may be off, and how much that may differ
@@ -274,6 +275,33 @@ std::vector<uint64_t> MapIcons::pictures() const {
     return out;
 }
 
+std::vector<std::string> MapIcons::report() const {
+    std::vector<std::string> out;
+    char s[320];
+    std::snprintf(s, sizeof s, "player %.1f %.1f, turned %.3f %.3f, %d frames, %zu markers (%s, shift %.1f %.1f)", player_.x, player_.y, double(turn_[0]),
+                  double(turn_[1]), frames_, markers_.size(), sure_ ? "sure" : "not sure", shift_.x, shift_.y);
+    out.push_back(s);
+    for (const MapQuad& q : raw_) {
+        if (out.size() > 40) break;
+        const double x = double(q.m[2]) - kMapX, y = double(q.m[5]) - kMapY;
+        const double past = std::max(std::fabs(x) + (q.right - q.left) / 2, std::fabs(y) + (q.bottom - q.top) / 2) - kReach;
+        if (q.icon && past < -kTogether) continue;  // simply there
+        std::snprintf(s, sizeof s, "the game's %s %06llx at %.2f %.2f, %.1f x %.1f, edge %+.2f, alpha %.2f", q.icon ? "icon" : is_circle(q) ? "circle" : "mark",
+                      (unsigned long long)(key(q) & 0xffffff), x, y, double(q.right - q.left), double(q.bottom - q.top), past, double(q.alpha));
+        out.push_back(s);
+    }
+    for (const Icon& i : icons_) {
+        if (!i.area && !i.pins && !i.held && !i.guess) continue;
+        if (out.size() > 80) break;
+        const double x = i.at.x - player_.x, y = i.at.y - player_.y;
+        std::snprintf(s, sizeof s, "known %06llx at %.1f %.1f (on the window %.1f %.1f)%s%s%s%s%s%s, missing %d, seen %d, %zu sights", (unsigned long long)(i.part & 0xffffff),
+                      i.at.x, i.at.y, turn_[0] * x + turn_[1] * y, turn_[2] * x + turn_[3] * y, i.known ? "" : ", place unknown", i.guess ? ", a guess" : "",
+                      i.area ? ", area" : "", i.held ? ", held" : "", i.pins ? ", pins" : "", i.sure ? ", sure" : "", i.missing, i.seen, i.sights.size());
+        out.push_back(s);
+    }
+    return out;
+}
+
 std::vector<uint64_t> MapIcons::kind_pictures() const {
     std::vector<uint64_t> out;
     for (const auto& [k, kind] : kinds_)
@@ -375,6 +403,8 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
     Place player = on_plane(kMapX - double(known->m[2]), kMapY - double(known->m[5]));
     player.x += base.x, player.y += base.y;
     player_ = player;
+    turn_[0] = any.m[0], turn_[1] = any.m[1], turn_[2] = any.m[3], turn_[3] = any.m[4];
+    raw_ = marks;
     drawn_.clear();
     for (const MapQuad& q : maps) {
         if (!usable(q)) continue;
@@ -490,8 +520,6 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         const double half = std::max(q.right - q.left, q.bottom - q.top) / 2;
         const bool held = holds[n];
         const bool fresh = same[n] == taken.size();
-        bool replaces = false;  // one of the same kind that is gone: the next objective, anywhere
-        for (size_t k = 0; k < taken.size(); k++) replaces |= !taken[k] && icons_[k].pins && !icons_[k].area && icons_[k].part == key(q);
         if (fresh) icons_.emplace_back().part = key(q);
         Icon& icon = fresh ? icons_.back() : icons_[same[n]];
         icon.part = key(q);
@@ -547,8 +575,6 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
                 if (other) other->twice = true;
             }
         }
-        // One that begins at the square while the minimap was there without it: an area that the player has just left.
-        if (fresh && !icon.known && !replaces && frames_ > kSettled) icon.at = {player.x + way.x, player.y + way.y}, icon.known = icon.guess = true;
         if (icon.known) {  // held when its place is not at the edge
             const Place s = from_player(icon.at);
             const double there = std::max(std::fabs(s.x) + (q.right - q.left) / 2, std::fabs(s.y) + (q.bottom - q.top) / 2);

@@ -667,6 +667,12 @@ int mark(int held_ms) {
             log("%s: %+.1f s: camera at %.1f %.1f %.1f, looking along %.2f %.2f %.2f", name, (double(last->time) - double(down)) / 1e9,
                 last->eye[0], last->eye[1], last->eye[2], last->look[0], last->look[1], last->look[2]);
     }
+    std::vector<std::string> map;
+    {
+        std::lock_guard lk(g_own_lock);
+        map = g_own.icons().report();
+    }
+    for (const std::string& s : map) log("%s: map: %s", name, s.c_str());
     nvn::perf_log_settings(name, down, 15'000 * kMs);
     plat::log_clocks(name);
     return number;
@@ -733,6 +739,9 @@ void take_quads(const nvn::UiFrame& frame) {
             for (double p : past) s += (s.empty() ? "" : ", ") + std::to_string(p);
             log("live: own map: icons are also held this far past the window's edge: %s", s.c_str());
         }
+        static int reports = 0;
+        if (g_own.icons().held() && g_own.live() && reports++ < 200)
+            for (const std::string& s : g_own.icons().report()) log("live: own map: %s", s.c_str());
         size_t bytes = 0;
         for (const auto& [id, p] : g_own_pictures) bytes += p.texels.size() * 4;
         log("live: own map: cost in each of the game's frames: %.3f ms to note its quads, %.3f ms to place them; %zu MB of pictures",

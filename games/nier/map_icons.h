@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace nier::live {
@@ -103,6 +104,8 @@ public:
     int areas() const { return areas_; }  // known
     int kept() const { return kept_; }    // other icons that the game does not draw now
     int near() const { return near_; }    // those of them that the game draws now
+    // What the game drew of icons at the edge and circles in the last frame, and what is known of those: for the log.
+    std::vector<std::string> report() const;
     // Where the square holds icons whose quads do not touch its edge (held_at_), for the log.
     std::vector<double> held_past() const {
         std::vector<double> out;
@@ -160,6 +163,8 @@ private:
         int side, same;
     };
     std::vector<Edge> edges_;
+    std::vector<MapQuad> raw_;  // report()
+    float turn_[4] = {};
     std::map<uint64_t, std::vector<double>> held_at_;  // by part: past the edge, when held
     Place player_;
     int frames_ = 0;  // in this area
