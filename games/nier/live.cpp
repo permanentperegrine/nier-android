@@ -381,36 +381,6 @@ void report_quests(Report& r, const std::vector<TextTable>& tables) {
     }
 }
 
-// The records of the game's items, all of it that is not zero: the field with an item's kind, and whether it can be used.
-void report_item_records(Report& r) {
-    const Range data = module_ranges().data;
-    const auto hits = find_phrases({data}, {"item_mt_machine_S", "item_mt_machine_M", "item_mt_machine_L"}, 8);
-    for (const PhraseHit& s : hits)
-        for (const PhraseHit& m : hits)
-            for (const PhraseHit& l : hits) {
-                if (s.phrase != 0 || m.phrase != 1 || l.phrase != 2 || s.wide || m.wide || l.wide) continue;
-                const uint64_t stride = m.address - s.address;
-                if (m.address <= s.address || l.address - m.address != stride || stride < 32 || stride > 4096 || stride % 4) continue;
-                r.line("-- item records: %s of %llu bytes", where(s.address).c_str(), (unsigned long long)stride);
-                std::vector<uint32_t> w(stride / 4);
-                for (int k = -200; k < 300; k++) {
-                    const uint64_t a = s.address + uint64_t(int64_t(k) * int64_t(stride));
-                    if (!data.has(a) || !read_memory(a, w.data(), stride)) continue;
-                    char name[48] = {};
-                    std::memcpy(name, w.data(), std::min<size_t>(sizeof name - 1, stride));
-                    if (std::strncmp(name, "item_", 5) != 0) continue;
-                    std::string line = name;
-                    for (size_t j = (std::strlen(name) + 4) / 4; j < w.size(); j++) {
-                        char b[32];
-                        if (w[j]) std::snprintf(b, sizeof b, " %zx:%x", j * 4, w[j]), line += b;
-                    }
-                    r.line("%s", line.c_str());
-                }
-                return;
-            }
-    r.line("-- item records: not found");
-}
-
 void report_code(Report& r, uint64_t a, uint64_t b) {
     std::vector<uint32_t> w((b - a) / 4);
     read_memory(a, w.data(), w.size() * 4);
