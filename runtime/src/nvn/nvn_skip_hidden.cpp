@@ -2,6 +2,10 @@
 // scene's depth left no pixel, and 97-99% of them left none in the next frame either (docs/nvn/android-perf/THOR-2612.md). Each costs
 // the replay ~9 us and the GPU its vertices, twice: it is drawn once for the depth and again for the light.
 //
+// Told apart by where they stand: an object is its mesh and the matrices of its instances, which are in one uniform in both passes. One
+// that moves is a new one in every frame and is always drawn. Build 58 did not have this and left out only 155 of the ~310 hidden ones,
+// as all copies of a mesh had to be hidden. That still counts too, for those whose place is not known or whose instances change:
+//
 // The objects of a mesh are tested with occlusion queries in one submit of kEvery. When none of them left a pixel in kNeeded tests in
 // a row they are left out, of the depth and of the lit scene, which must agree: depth without light would be a black hole. All
 // objects of the mesh, because the game may draw them in another order in the next frame, or in the other pass.
@@ -11,11 +15,13 @@
 // - One that shows up after having been left out must stay hidden for four times as many tests before it is left out again.
 // - When several show up at once the camera is turning: everything is drawn for the next kShowAll submits.
 // - When there are more or fewer objects of a mesh than in the submit before, all of them start again.
-// Not the shadow maps: only 40-60 draws of a frame could be left out there, and a shadow that comes late shows as well.
+// NX_SKIP_HIDDEN=2: also what leaves no pixel in a shadow map (44-49% of its draws), by place and part of the map only. A shadow that
+// comes into view can be as late as an object.
 #include "nvn_skip_hidden.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <unordered_map>
 #include <vector>
 
@@ -47,6 +53,12 @@ struct Mesh {
     uint64_t scene_submit = 0;
     uint32_t scene_seen = 0, scene_before = 0;
 };
+struct Placed {
+    uint32_t life = 0;
+    uint8_t hidden = 0, needed = kNeeded;
+    bool tested = false, left_out = false;
+    uint64_t submit = 0;
+};
 struct Key {
     uint64_t a, b;
     bool operator==(const Key&) const = default;
@@ -55,10 +67,14 @@ struct KeyHash {
     size_t operator()(const Key& k) const { return size_t((k.a * 0x9E3779B97F4A7C15ull) ^ (k.b * 0xC2B2AE3D27D4EB4Full >> 7)); }
 };
 std::unordered_map<Key, Mesh, KeyHash> g_meshes;
+std::unordered_map<Key, Placed, KeyHash> g_placed;
 
 struct Test {
     Key mesh;
     uint32_t object = 0, life = 0;
+    Key place{};
+    uint32_t place_life = 0;
+    bool placed = false, in_mesh = true, shadow = false;
 };
 struct Slot {
     VkQueryPool pool = VK_NULL_HANDLE;
@@ -70,13 +86,12 @@ Slot g_slots[kSlots];
 Slot* g_slot = nullptr;    // the submit's; null: no tests in this one
 uint64_t g_submit = 1;
 uint64_t g_show_until = 0;
-Key g_testing{};
-uint32_t g_testing_object = 0;
+Test g_testing;
 bool g_test_next = false;  // the draw skip_draw just let through
 bool g_unseen = false;     // and it is not to be seen
 
 struct {
-    uint64_t submits = 0, draws[3] = {}, left_out[3] = {}, tests = 0, appeared = 0, show_all = 0;
+    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0;
 } g_stats;
 
 void read_results() {
@@ -92,30 +107,38 @@ void read_results() {
         if (p_vkGetQueryPoolResults(vk_device(), s->pool, 0, uint32_t(pixels.size()), pixels.size() * 8, pixels.data(), 8, VK_QUERY_RESULT_64_BIT) !=
             VK_SUCCESS)
             continue;
-        uint32_t appeared = 0;
+        uint32_t appeared = 0, shadows = 0;
         for (size_t k = 0; k < pixels.size(); k++) {
             const Test& t = s->tests[k];
-            const auto it = g_meshes.find(t.mesh);
-            if (it == g_meshes.end() || t.object >= it->second.objects.size()) continue;
-            Thing& o = it->second.objects[t.object];
-            if (o.life != t.life) continue;
-            if (!pixels[k]) {
-                o.hidden = std::min<uint8_t>(o.hidden + 1, o.needed);
-                continue;
-            }
-            if (o.hidden >= o.needed) appeared++, o.needed = std::min<uint8_t>(o.needed * 4, kNeededMost);
-            o.hidden = 0;
+            bool came = false;
+            const auto result = [&](auto& o) {
+                if (!pixels[k]) {
+                    o.hidden = std::min<uint8_t>(o.hidden + 1, o.needed);
+                    return;
+                }
+                if (o.hidden >= o.needed) came = true, o.needed = std::min<uint8_t>(o.needed * 4, kNeededMost);
+                o.hidden = 0;
+            };
+            if (t.placed)
+                if (const auto it = g_placed.find(t.place); it != g_placed.end() && it->second.life == t.place_life) result(it->second);
+            const bool alone = came;
+            if (t.in_mesh)
+                if (const auto it = g_meshes.find(t.mesh); it != g_meshes.end() && t.object < it->second.objects.size() && it->second.objects[t.object].life == t.life)
+                    result(it->second.objects[t.object]);
+            if (t.shadow) shadows += alone;
+            else appeared += came;
         }
-        g_stats.appeared += appeared;
+        g_stats.appeared += appeared + shadows;
         if (appeared >= 4) g_show_until = g_submit + kShowAll;
     }
 }
 
 void report() {
     const double n = double(g_stats.submits);
-    log("nvn: hidden objects per frame: left out %.0f of %.0f draws that fill the depth, %.0f of %.0f of the scene; %.0f tested, %.2f came into view, "
-        "everything drawn in %.0f%% of the frames",
-        double(g_stats.left_out[1]) / n, double(g_stats.draws[1]) / n, double(g_stats.left_out[2]) / n, double(g_stats.draws[2]) / n,
+    log("nvn: hidden objects per frame: left out %.0f of %.0f draws that fill the depth (%.0f with a known place), %.0f of %.0f of the scene, %.0f of %.0f "
+        "into shadow maps; %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames",
+        double(g_stats.left_out[1]) / n, double(g_stats.draws[1]) / n, double(g_stats.known) / n, double(g_stats.left_out[2]) / n,
+        double(g_stats.draws[2]) / n, double(g_stats.left_out[3]) / n, double(g_stats.draws[3]) / n,
         double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n);
     g_stats = {};
 }
@@ -124,11 +147,22 @@ uint64_t g_left_out = 0;  // in this submit
 
 }  // namespace
 
-bool skip_hidden_on() { return perf_skip_hidden(); }
+bool skip_hidden_on() { return perf_skip_hidden() > 0; }
+bool skip_shadows_on() { return perf_skip_hidden() > 1; }
+uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of) {
+    const auto* p = static_cast<const uint8_t*>(matrices);
+    uint64_t h = of * 0x9E3779B97F4A7C15ull ^ size;
+    for (uint64_t at = 0; at + 8 <= size; at += 8) {
+        uint64_t v;
+        std::memcpy(&v, p + at, 8);
+        h = (h ^ v) * 0x9FB21C651E98DF25ull, h ^= h >> 32;
+    }
+    return h | 1;
+}
 bool skip_hidden_possible() {
     static const bool v = [] {
         const char *set = std::getenv("NX_SKIP_HIDDEN"), *test = std::getenv("NX_PERF_TEST");
-        return (set && set[0] == '1') || (test && test[0] == '1');
+        return (set && (set[0] == '1' || set[0] == '2')) || (test && test[0] == '1');
     }();
     return v;
 }
@@ -137,7 +171,7 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     static bool was = false;
     g_test_next = g_unseen = false, g_slot = nullptr, g_left_out = 0;
     if (!skip_hidden_on()) {
-        if (was) g_meshes.clear();
+        if (was) g_meshes.clear(), g_placed.clear();
         was = false;
         return;
     }
@@ -146,6 +180,7 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     read_results();
     g_stats.show_all += g_submit < g_show_until;
     if (++g_stats.submits == 600) report();
+    if (g_submit % 64 == 0) std::erase_if(g_placed, [](const auto& p) { return p.second.submit + 8 < g_submit; });
     if (g_submit % kForgotten == 0) std::erase_if(g_meshes, [](const auto& m) { return m.second.submit + kForgotten < g_submit; });
     for (Slot& s : g_slots) {
         if (s.waiting) continue;
@@ -161,18 +196,46 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     }
 }
 
+static void scene_count(Mesh& m) {
+    if (m.scene_submit != g_submit) m.scene_before = m.scene_submit + 1 == g_submit ? m.scene_seen : 0, m.scene_submit = g_submit, m.scene_seen = 0;
+    m.scene_seen++;
+}
+
 bool skip_draw(const SkipDraw& d) {
     g_test_next = g_unseen = false;
     if (d.pass == SkipPass::None) return false;
     g_stats.draws[int(d.pass)]++;
     const Key key{d.indices, (uint64_t(d.count) << 32 | uint32_t(d.base)) ^ uint64_t(d.instances) << 20};
+    const Key place{key.a ^ d.place, key.b + d.place};
+    Placed* p = nullptr;  // its own; not in the scene
+    if (d.place && d.pass != SkipPass::Scene) {
+        p = &g_placed[place];
+        if (p->submit != g_submit) {
+            if (p->submit + 1 != g_submit) p->life++, p->hidden = 0, p->tested = false;  // it was away
+            p->submit = g_submit;
+            p->left_out = p->hidden >= p->needed && (g_submit >= g_show_until || d.pass == SkipPass::Shadow);
+        }
+    }
+    const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % kEvery == 0, room = g_slot && g_slot->tests.size() < kQueries;
+    if (d.pass == SkipPass::Shadow) {
+        if (!p) return false;
+        if (room && (turn || !p->tested)) g_test_next = true, g_unseen = p->left_out, g_testing = {{}, 0, 0, place, p->life, true, false, true};
+        g_stats.left_out[3] += p->left_out && !g_test_next, g_left_out += p->left_out && !g_test_next;
+        return p->left_out && !g_test_next;
+    }
     if (d.pass == SkipPass::Scene) {
+        if (d.place)
+            if (const auto at = g_placed.find(place); at != g_placed.end() && at->second.submit == g_submit && at->second.left_out) {
+                g_stats.left_out[2]++, g_left_out++;
+                if (const auto m = g_meshes.find(key); m != g_meshes.end()) scene_count(m->second);
+                return true;
+            }
         const auto it = g_meshes.find(key);
         if (it == g_meshes.end()) return false;
         Mesh& m = it->second;
-        if (m.scene_submit != g_submit) m.scene_before = m.scene_submit + 1 == g_submit ? m.scene_seen : 0, m.scene_submit = g_submit, m.scene_seen = 0;
+        scene_count(m);
         // More of them in the scene than in the depth: some draw no depth first.
-        if (++m.scene_seen > m.seen || m.submit != g_submit || m.scene_before != m.before || !m.left_out) return false;
+        if (m.scene_seen > m.seen || m.submit != g_submit || m.scene_before != m.before || m.seen != m.before || !m.left_out) return false;
         g_stats.left_out[2]++, g_left_out++;
         return true;
     }
@@ -188,10 +251,11 @@ bool skip_draw(const SkipDraw& d) {
     }
     const uint32_t n = m.seen++;
     if (n >= m.objects.size()) m.objects.resize(n + 1);
-    const bool settled = n < m.before;
-    if (settled && ((g_submit + (KeyHash{}(key) >> 20)) % kEvery == 0 || !m.objects[n].tested) && g_slot && g_slot->tests.size() < kQueries)
-        g_test_next = true, g_unseen = m.left_out, g_testing = key, g_testing_object = n;
-    if (!settled || !m.left_out) return false;
+    const bool settled = n < m.before, left_out = (settled && m.left_out) || (p && p->left_out);
+    g_stats.known += p != nullptr;
+    if (room && ((settled || p) && (turn || (settled && !m.objects[n].tested) || (p && !p->tested))))
+        g_test_next = true, g_unseen = left_out, g_testing = {key, n, m.objects[n].life, place, p ? p->life : 0, p != nullptr, settled, false};
+    if (!left_out) return false;
     g_stats.left_out[1] += !g_test_next, g_left_out += !g_test_next;
     return !g_test_next;
 }
@@ -203,10 +267,10 @@ uint64_t skip_left_out() { return g_left_out; }
 int32_t skip_test_begin(VkCommandBuffer cb) {
     if (!g_test_next) return -1;
     g_test_next = false;
-    Thing& o = g_meshes[g_testing].objects[g_testing_object];
-    o.tested = true;
+    if (g_testing.in_mesh) g_meshes[g_testing.mesh].objects[g_testing.object].tested = true;
+    if (g_testing.placed) g_placed[g_testing.place].tested = true;
     p_vkCmdBeginQuery(cb, g_slot->pool, uint32_t(g_slot->tests.size()), 0);  // not precise: any pixel is enough
-    g_slot->tests.push_back({g_testing, g_testing_object, o.life});
+    g_slot->tests.push_back(g_testing);
     g_stats.tests++;
     return int32_t(g_slot->tests.size() - 1);
 }

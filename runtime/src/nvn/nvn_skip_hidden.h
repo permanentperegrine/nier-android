@@ -6,16 +6,19 @@
 
 namespace nx::nvn {
 
-enum class SkipPass { None, Depth, Scene };  // of a draw: the depth filled first, the lit scene
+enum class SkipPass { None, Depth, Scene, Shadow };  // of a draw: the depth filled first, the lit scene, a shadow map
 struct SkipDraw {
     SkipPass pass = SkipPass::None;
     uint64_t indices = 0;  // guest address
     uint32_t count = 0, instances = 1;
     int32_t base = 0;
+    uint64_t place = 0;    // where its instances stand (skip_place), for a shadow map with which part of it; 0: not known
 };
 
 // On the replaying thread, under the GPU lock.
 bool skip_hidden_on();
+bool skip_shadows_on();  // the shadow maps as well
+uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of);
 bool skip_hidden_possible();  // on, or the speed test may turn it on: pipelines leave depth writes to set_dynamic
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial);  // no pass open
 bool skip_draw(const SkipDraw& d);                            // true: leave it out

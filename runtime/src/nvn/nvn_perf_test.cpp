@@ -43,11 +43,16 @@ struct Variant {
     int map_rate = 0;   // NX_MAP_RATE; 0: the player's
     bool trusted = false;  // NX_KEEP_UPLOADS=2
     int hints = 100;   // of a frame's work reported to the system, which sets the clocks by it (perf_hint.cpp); 0: none
-    bool skip = false;  // NX_SKIP_HIDDEN
+    int skip = 0;       // NX_SKIP_HIDDEN
+    bool clears = false;     // NX_CLEARS_V2
+    bool trail_off = false;  // no hang diagnosis at all: no marks, no cuts
 };
 constexpr Variant kVariants[] = {
     {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, geometry kept and checked every fourth frame", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true},
-    {"1: as 0, hidden objects left out", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, true},
+    {"1: as 0, hidden objects left out one by one", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 1},
+    {"2: as 1, in the shadow maps too", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 2},
+    {"3: as 2, clears joined with the passes after them", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 2, true},
+    {"4: as 3, without the hang diagnosis", false, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 2, true, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count. The other speed settings stay the player's.
@@ -181,12 +186,22 @@ bool perf_keep_trusted() {
     return test_on() && !power_test() ? variant(g_variant).trusted : set;
 }
 
-bool perf_skip_hidden() {
+int perf_skip_hidden() {
     // NX_PERF_TEST=4 and NX_ZERO_DRAWS put their own queries around the same draws.
-    static const bool set = std::getenv("NX_SKIP_HIDDEN") && std::getenv("NX_SKIP_HIDDEN")[0] == '1' && !std::getenv("NX_ZERO_DRAWS") &&
-                            !(std::getenv("NX_PERF_TEST") && std::strchr("34", std::getenv("NX_PERF_TEST")[0]) && *std::getenv("NX_PERF_TEST"));
+    static const int set = [] {
+        const char *e = std::getenv("NX_SKIP_HIDDEN"), *test = std::getenv("NX_PERF_TEST");
+        if (!e || (e[0] != '1' && e[0] != '2') || std::getenv("NX_ZERO_DRAWS") || (test && (test[0] == '3' || test[0] == '4'))) return 0;
+        return e[0] - '0';
+    }();
     return test_on() && !power_test() ? variant(g_variant).skip : set;
 }
+
+bool perf_clears_v2() {
+    static const bool set = std::getenv("NX_CLEARS_V2") && std::getenv("NX_CLEARS_V2")[0] == '1';
+    return test_on() && !power_test() ? variant(g_variant).clears : set;
+}
+
+bool perf_trail_off() { return test_on() && !power_test() && variant(g_variant).trail_off; }
 
 int perf_map_rate() {
     static const int set = std::getenv("NX_MAP_RATE") ? std::clamp(std::atoi(std::getenv("NX_MAP_RATE")), 5, 60) : 60;
@@ -220,7 +235,7 @@ int perf_shadows() {
 }
 
 bool perf_test_on() { return test_on(); }
-bool perf_time_passes() { return test_on() && !power_test() && g_variant < 2 && counted(); }
+bool perf_time_passes() { return test_on() && !power_test() && g_variant == 2 && counted(); }
 
 static void step();
 
