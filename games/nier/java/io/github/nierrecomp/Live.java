@@ -29,6 +29,8 @@ final class Live {
 
     private static native boolean paused();
 
+    private static native boolean scene();
+
     private static native boolean idle();
 
     private static native int[] logo(int[] size);
@@ -76,6 +78,9 @@ final class Live {
     /** Whether the game is paused or has a menu open. */
     static boolean isPaused() { return loaded && paused(); }
 
+    /** Whether the game shows a film or a scene of its own. Always asked from the same thread. */
+    static boolean isScene() { return loaded && scene(); }
+
     /** Whether there is nothing to show yet: in the main menu, and while the game loads. */
     static boolean isIdle() { return loaded && idle(); }
 
@@ -120,7 +125,11 @@ final class Live {
      * Marks this moment in nx.log: the player saw something, and has held a finger down for `heldMs` since. Answers the
      * mark's number, 0 when there is no log.
      */
-    static int markMoment(int heldMs) { return loaded ? mark(heldMs) : 0; }
+    static int markMoment(int heldMs) {
+        int number = loaded ? mark(heldMs) : 0;
+        if (number > 0) log(LogMarks.START + number + ": the device: " + DeviceMode.text());
+        return number;
+    }
 
     /** A line for nx.log, which the exported logs hold. */
     static void log(String line) { if (loaded) note(line); }
@@ -166,6 +175,7 @@ final class Live {
             int alpha;
             int show;  // PLAIN, ...; and its place and half its size
             float x, y, halfWidth, halfHeight;
+            MapSpot.Piece piece;  // one of the maps, null: a mark
         }
 
         private static final class Picture {
@@ -174,12 +184,12 @@ final class Live {
             long id;
             volatile boolean sharp;
             boolean map;
-            float far;  // its middle from the player
+            float far;  // its middle from the view's
             long used;
         }
 
         private final float[] quads = new float[QUADS * FLOATS];
-        private final long[] ids = new long[QUADS];
+        private final long[] ids = new long[2 * QUADS];
         private final java.util.HashMap<Long, Picture> pictures = new java.util.HashMap<>();
         private final java.util.concurrent.ExecutorService sharpener = java.util.concurrent.Executors.newSingleThreadExecutor(
                 new java.util.concurrent.ThreadFactory() {
@@ -193,6 +203,7 @@ final class Live {
                 });
         volatile Quad[] frame;  // null while there is no map
         volatile boolean seen;  // there has been one
+        volatile float viewX, viewY;  // the middle of what is shown, from the player: the maps near it get sharp ones
 
         // What it costs, for the logs: the time to get the map and to draw it, and the memory of its pictures.
         private long updateNanos, updates, reported;
@@ -243,12 +254,15 @@ final class Live {
                     out.add(quad(area(), quads, f));
                     continue;
                 }
-                Picture p = find(ids[k], quads[f + 8] >= 256 && quads[f + 9] >= 256, now);  // OwnMap::is_map
+                Picture p = find(ids[2 * k], quads[f + 8] >= 256 && quads[f + 9] >= 256, now);  // OwnMap::is_map
                 if (p == null) continue;
                 Quad q = quad(p.small, quads, f);
                 sharp(q, p.large, quads, f);
                 float u = quads[f + 6] + q.halfWidth, v = quads[f + 7] + q.halfHeight;
-                p.far = (float) Math.hypot(quads[f] * u + quads[f + 1] * v + q.x, quads[f + 3] * u + quads[f + 4] * v + q.y);
+                p.far = (float) Math.hypot(quads[f] * u + quads[f + 1] * v + q.x - viewX, quads[f + 3] * u + quads[f + 4] * v + q.y - viewY);
+                if (p.map)
+                    q.piece = new MapSpot.Piece(ids[2 * k + 1], quads[f], quads[f + 1], quads[f + 2], quads[f + 3], quads[f + 4],
+                            quads[f + 5], quads[f + 6], quads[f + 7], quads[f + 8], quads[f + 9]);
                 out.add(q);
             }
             // A large map takes 20 MB, and the open world has many.

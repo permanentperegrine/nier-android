@@ -39,6 +39,7 @@ struct LiveChange {
     const char* name;
     int from, to;
 };
+std::string live_text();  // what is on, without the test: "SKIP_HIDDEN=1 ..."
 std::vector<LiveChange> live_take();  // what was asked for since the last call is on from now
 
 }  // namespace nx::nvn

@@ -20,6 +20,7 @@ int main() {
 #endif
     check(live(Live::SkipHidden) == 2 && live(Live::MinScale) == 8333, "the environment's");
     check(live(Live::Shadows) == 1 && live(Live::TrailSplit) == 1 && live(Live::MapRate) == 60 && live(Live::Test) == 0, "unset ones");
+    check(live_text().starts_with("SKIP_HIDDEN=2 CLEARS_V2=0 ") && live_text().find("PERF_TEST") == std::string::npos, "as text, without the test");
     check(live_take().empty(), "nothing asked for");
     check(live_ask("NX_PERF_TEST", "3") == LiveAnswer::Taken, "the flicker test");
     check(live(Live::Test) == 0 && live_asked(Live::Test) == 3, "not before it is taken");

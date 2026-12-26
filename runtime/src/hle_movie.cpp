@@ -38,6 +38,7 @@
 #include <nx/runtime.h>
 
 #include "diagnostics.h"
+#include "movie_rate.h"
 #include "platform.h"
 
 namespace nx {
@@ -427,6 +428,9 @@ AMediaCodec* make_codec(Decoder& d, bool force_sw) {
 std::atomic<uint64_t> g_movie_gots{0};
 std::atomic<int64_t> g_movie_last_pts{0};
 
+static MovieRate g_movie_rate;
+bool movie_shown() { return g_movie_rate.shown(plat::monotonic_ns()); }
+
 namespace {
 
 // NX_TRACE_VIDEO: each decoder event (acquired, taken, released) with its time, for the film's cadence.
@@ -788,6 +792,7 @@ void DecoderGetOutputBuffer(CPU& c) {
     d->win.got++;
     d->last_got_pts = d->outputs[index].pts;
     g_movie_last_pts = d->last_got_pts, g_movie_gots++;
+    g_movie_rate.taken(t1);
     ev_trace("taken", index, int(reinterpret_cast<uint64_t>(base) & 0xfffffff));
     if (d->last_got_ns) d->win.max_got_gap_ns = std::max(d->win.max_got_gap_ns, t1 - d->last_got_ns);
     d->last_got_ns = t1;
