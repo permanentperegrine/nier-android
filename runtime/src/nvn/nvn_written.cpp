@@ -53,6 +53,18 @@ struct Region {
 using Regions = std::map<const uint8_t*, Region>;
 using It = Regions::iterator;
 Regions g_regions;
+// Every region, and every carried range below, lies within its span: most buffers a draw binds are elsewhere, and are
+// told apart without a search or a lock.
+struct Span {
+    const uint8_t* lo = nullptr;
+    const uint8_t* hi = nullptr;
+    void add(const uint8_t* p, uint64_t size) {
+        if (!lo || p < lo) lo = p;
+        if (p + size > hi) hi = p + size;
+    }
+    bool meets(const uint8_t* p, uint64_t size) const { return p < hi && p + size > lo; }
+};
+Span g_region_span;
 std::vector<std::shared_ptr<std::vector<uint8_t>>> g_before_pool;
 size_t s_before_pool_hint = 0;
 bool g_read = false;  // a copy was bound for reading since the last write_after_read
@@ -89,6 +101,7 @@ std::shared_ptr<std::vector<uint8_t>> alloc_before(const uint8_t* src, uint64_t 
 // The regions overlapping [p, p + size), in address order.
 std::vector<It> overlapping(const uint8_t* p, uint64_t size) {
     std::vector<It> v;
+    if (!g_region_span.meets(p, size)) return v;
     It it = g_regions.upper_bound(p);
     if (it != g_regions.begin() && std::prev(it)->first + std::prev(it)->second.size > p) v.push_back(std::prev(it));
     for (; it != g_regions.end() && it->first < p + size; ++it) v.push_back(it);
@@ -255,6 +268,7 @@ struct Carry {
     std::shared_ptr<std::vector<uint8_t>> expect;
     std::shared_ptr<WriteBackLink> link;  // the region's write-back's (also in its WriteBack)
 };
+Span g_carry_span;
 std::map<const uint8_t*, Carry> g_carries;  // the last deferred submit's, by range start
 VkBuffer g_arena = VK_NULL_HANDLE;
 VkDeviceMemory g_arena_memory = VK_NULL_HANDLE;
@@ -329,7 +343,7 @@ bool arena_alloc(uint64_t bytes, uint64_t& at) {
 // A region of this submit for a carried range covering [p, p + size), made from the carry on the GPU; false when it
 // cannot be used (the old path then applies the write-back and waits).
 bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded) {
-    if (g_carries.empty() || !p || !size || !g_arena) return false;
+    if (g_carries.empty() || !p || !size || !g_arena || !g_carry_span.meets(p, size)) return false;
     WriteBackGuard guard;  // from finding the result pending to linking this region to it
     auto next = g_carries.upper_bound(p);
     if (next == g_carries.begin()) return false;
@@ -359,6 +373,7 @@ bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded)
     p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr,
                            0, nullptr);
     dedup_invalidate(lo, k.size);  // copies of these bytes made earlier in the submit are not what it now reads
+    g_region_span.add(lo, k.size);
     g_regions.emplace(lo, std::move(r));
     g_adopted++;
     return true;
@@ -415,6 +430,7 @@ Upload written_bind(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_
         g_merged++;
     }
     dedup_invalidate(lo, n);  // copies of these bytes made earlier in the submit are not what later work reads
+    g_region_span.add(lo, n);
     It it = g_regions.emplace(lo, r).first;
     return at(it, off);
 }
@@ -724,7 +740,7 @@ std::vector<WriteBack> written_take() {
     std::vector<WriteBack> v;
     v.reserve(g_regions.size());
     for (auto& [p, r] : g_regions) v.push_back({r.up.ptr, const_cast<uint8_t*>(p), r.size, r.before, r.link});
-    g_regions.clear();
+    g_regions.clear(), g_region_span = {};
     return v;
 }
 
@@ -735,7 +751,7 @@ void written_carry(VkCommandBuffer cb) {
     const uint64_t serial = frame_recording_serial();
     for (ArenaUse& u : g_arena_uses)
         if (u.producer < serial && u.free_after == UINT64_MAX) u.free_after = serial;
-    g_carries.clear();
+    g_carries.clear(), g_carry_span = {};
     if (g_regions.empty() || !carry_on() || !arena_make()) return;
     WriteBackGuard guard;  // reads `before`, which an earlier write-back may fill in
     bool any = false;
@@ -750,6 +766,7 @@ void written_carry(VkCommandBuffer cb) {
         p_vkCmdCopyBuffer(cb, r.up.buffer, g_arena, 1, &copy);
         if (!r.expect) r.expect = std::make_shared<std::vector<uint8_t>>(r.before->begin(), r.before->begin() + r.size);
         if (!r.link) r.link = std::make_shared<WriteBackLink>();
+        g_carry_span.add(p, r.size);
         g_carries[p] = Carry{r.size, at, r.expect, r.link};
         g_carried++, g_carry_bytes += r.size;
     }
@@ -762,7 +779,7 @@ void written_carry(VkCommandBuffer cb) {
                            0, nullptr);
 }
 
-void written_reset() { g_regions.clear(), g_read = false; }
+void written_reset() { g_regions.clear(), g_region_span = {}, g_read = false; }
 
 void written_log() {
     if (g_shared + g_merged + g_composed + g_indirect)

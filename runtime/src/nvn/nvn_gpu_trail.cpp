@@ -153,7 +153,10 @@ bool gpu_trail_active() { return g_now != nullptr; }
 void gpu_trail_draw(const TrailDraw& d) {
     if (!g_now) return;
     g_now->draws.push_back(d);
-    g_first_seen.try_emplace({d.vs, d.fs}, g_frame.load());
+    static Pair known[256];  // most draws use a pair seen before
+    const Pair p{d.vs, d.fs};
+    Pair& k = known[(size_t(p.vs) >> 4 ^ size_t(p.fs) >> 6) & 255];
+    if (!(k == p)) k = p, g_first_seen.try_emplace(p, g_frame.load());
 }
 
 // NieR's G-buffer pass (four colour targets) holds ~100 draws of ten materials, and it is where the Adreno 740 hangs:

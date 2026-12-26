@@ -1,9 +1,9 @@
 // The switches of the replay that can change while the game runs, and NX_PERF_TEST=1 (the launcher's "Performance
 // test"), which compares them on a player's device in one run: every 4 s another variant, there and back again
-// (0 1 ... 6 6 ... 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
+// (0 1 2 2 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
-// (variant 1, nvn_gpu_trail.cpp), and after the first round a profile
-// of the replay thread (10 s, variant 2 throughout). Everything here runs on the thread that replays, under the GPU
+// (variant 0, nvn_gpu_trail.cpp), and after the first round a profile
+// of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
 // lock.
 #include <algorithm>
 #include <atomic>
@@ -26,13 +26,9 @@ struct Variant {
     int shadows;       // NX_SHADOWS; -1: the player's
 };
 constexpr Variant kVariants[] = {
-    {"0: passes cut for the hang diagnosis", true, 0, false, -1},
-    {"1: passes whole", false, 0, false, -1},
-    {"2: passes whole, one part queued early", false, 1, false, -1},
-    {"3: passes whole, two parts queued early", false, 2, false, -1},
-    {"4: as 3, the replay on the fastest core", false, 2, true, -1},
-    {"5: as 3, nearby shadows only", false, 2, false, 2},
-    {"6: as 3, no shadows", false, 2, false, 0},
+    {"0: passes whole, nothing queued early", false, 0, false, -1},
+    {"1: passes whole, one part queued early", false, 1, false, -1},
+    {"2: as 1, passes cut for the hang diagnosis", true, 1, false, -1},
 };
 constexpr int kCount = int(std::size(kVariants));
 constexpr uint64_t kStepNs = 4'000'000'000ull;
@@ -111,7 +107,7 @@ int perf_shadows() {
 }
 
 bool perf_test_on() { return test_on(); }
-bool perf_time_passes() { return test_on() && g_variant == 1 && counted(); }
+bool perf_time_passes() { return test_on() && g_variant == 0 && counted(); }
 
 static void step();
 
@@ -134,8 +130,8 @@ static void step() {
         if (at == 0) {
             report();
             // The profile waits until some of it was busy.
-            if (!g_profiled && g_step >= 2 * kCount && g_sums[2].frames >= 120) {
-                g_profiled = true, g_variant = 2, g_profile_until = now + 12'000'000'000ull;
+            if (!g_profiled && g_step >= 2 * kCount && g_sums[1].frames >= 120) {
+                g_profiled = true, g_variant = 1, g_profile_until = now + 12'000'000'000ull;
                 const int64_t tid = plat::current_thread_id();
                 uint64_t lo = 0, hi = 0;
                 plat::thread_stack(lo, hi);

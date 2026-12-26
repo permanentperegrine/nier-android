@@ -12,6 +12,7 @@ import argparse
 import collections
 import glob
 import os
+import re
 import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,8 +51,7 @@ def report_log(path, lib, top):
         if not kind:  # the first line of a profile: the last one in the log counts
             kinds.clear()
             total = int(places.split()[0]) if places.split()[0].isdigit() else 0
-        for p in places.split() if kind else []:
-            k, _, n = p.rpartition('=')
+        for k, n in re.findall(r'(\S.*?)=(\d+)(?=\s|$)', places) if kind else []:  # "libvulkan.so (deleted)=4"
             kinds[kind][k] = int(n)
     print(f'{total} samples')
     for kind in ('modules', 'others'):

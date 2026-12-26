@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <typeinfo>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -85,6 +86,13 @@ struct ReplayScope {
     ~ReplayScope();
 };
 
+// dynamic_cast<T*> for objects that are nearly always exactly a T: the cast compared type names as strings.
+template <typename T>
+T* object_as(Object* o) {
+    if (o && typeid(*o) == typeid(T)) return static_cast<T*>(o);
+    return dynamic_cast<T*>(o);
+}
+
 // A per-thread cache of the last lookups of each type, valid until anything takes the lock alone: a recorded command
 // looks up its command buffer, a replayed draw the same texture 5-10 times, and libc++'s shared lock is a mutex and a
 // condition variable that the game threads and the replay contend on (~20% of the main thread's own CPU in the
@@ -102,13 +110,16 @@ T* get(uint64_t guest) {
             uint64_t guest = 0, serial = 0;
             T* object = nullptr;
         };
-        thread_local Slot table[1024];
-        Slot& s = table[((guest >> 4) ^ (guest >> 14)) & 1023];
-        if (s.serial == serial && s.guest == guest) return s.object;
+        // Two places per object: with one, two textures of a material that met there looked each other up at every draw.
+        thread_local Slot table[2048];
+        Slot* const pair = &table[(guest * 0x9E3779B97F4A7C15ull >> 53) & 2046];
+        if (pair[0].serial == serial && pair[0].guest == guest) return pair[0].object;
+        if (pair[1].serial == serial && pair[1].guest == guest) return pair[1].object;
+        Slot& s = pair[0].serial == serial ? pair[1] : pair[0];
         T* p;
         {
             std::shared_lock lk(objects_lock());
-            p = dynamic_cast<T*>(find_object(guest, t_replay_mark));
+            p = object_as<T>(find_object(guest, t_replay_mark));
         }
         if (p) s = {guest, serial, p};
         return p;
@@ -125,7 +136,7 @@ T* get(uint64_t guest) {
     T* p;
     {
         std::shared_lock lk(ol);
-        p = dynamic_cast<T*>(find_object(guest, mark));
+        p = object_as<T>(find_object(guest, mark));
     }
     e = {guest, gen, mark, p};
     return p;
