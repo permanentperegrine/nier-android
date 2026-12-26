@@ -824,6 +824,11 @@ void watch_quads() {
     nvn::set_ui_quad_watch(std::move(w));
 }
 
+bool markers_known() {
+    std::lock_guard lk(g_own_lock);
+    return g_own.icons().known().size() > 1 && WorldFit(g_fit).solve();
+}
+
 // Where the game keeps all markers of its map: the places of the icons that are known, looked for in the whole memory,
 // what is around them there, and the code and the tables that name the icons' pictures. Asked for with the map of the
 // pause menu open, whose drawing is recorded as well: it shows them all.
@@ -1002,7 +1007,13 @@ void run() {
             loading_recorded = true, record_draws("loading screen without the logo");
         if (command == kRecordScreen) record_screen();
         if (command == kRecordDraws) record_draws("request", "3 20");
-        if (command == kRecordMarkers) record_markers();
+        // The markers' lists: also by itself, once, when the game has been paused for a while with some icons known.
+        static uint64_t paused_since = 0;
+        static bool markers_recorded = false;
+        if (!nier::use::paused()) paused_since = 0;
+        else if (!paused_since) paused_since = plat::monotonic_ns();
+        if (command == kRecordMarkers || (!markers_recorded && paused_since && plat::monotonic_ns() - paused_since > 4000 * kMs && markers_known()))
+            markers_recorded = true, record_markers();
         if (command == kLearnUse) learn_use();
         if (command == kFindItems) {
             status("Looking for your items");
