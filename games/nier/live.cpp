@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -44,6 +45,7 @@
 
 namespace nx::nvn {
 int perf_map_rate();  // nvn_perf_test.cpp
+void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns);
 }
 
 namespace nx {
@@ -618,6 +620,51 @@ int g_fit_of = 0;                       // MapIcons::clears() then
 constexpr double kMapScale = 1024.0 / 560;  // of the map's plane, for a metre
 constexpr uint64_t kPictureAge = 120'000 * kMs;
 
+// Where the camera was in the last seconds, for the player's marks in the log. With g_own_lock.
+struct CameraAt {
+    uint64_t time;
+    float eye[3], look[3];
+};
+std::deque<CameraAt> g_camera;
+
+void keep_camera(const float* v, uint64_t now) {
+    if (!g_camera.empty() && now - g_camera.back().time < 250 * kMs) return;
+    CameraAt c{now, {}, {-v[8], -v[9], -v[10]}};
+    for (int k = 0; k < 3; k++) c.eye[k] = -(v[k] * v[3] + v[4 + k] * v[7] + v[8 + k] * v[11]);
+    g_camera.push_back(c);
+    if (g_camera.size() > 64) g_camera.pop_front();
+}
+
+// The player held a finger on the panel because something was to be seen, `held_ms` ago and a little before that. The
+// log's lines have no time of their own, so what helps to find and to repeat it is all here. Answers the mark's number.
+int mark(int held_ms) {
+    static std::atomic<int> marks{0};
+    const int number = ++marks;
+    const uint64_t now = plat::monotonic_ns(), down = now - uint64_t(std::max(held_ms, 0)) * kMs;
+    char name[24], clock[32] = "";
+    std::snprintf(name, sizeof name, "MARK %d", number);
+    const std::time_t wall = std::time(nullptr);
+    std::tm local{};
+    if (localtime_r(&wall, &local)) std::strftime(clock, sizeof clock, "%Y-%m-%d %H:%M:%S", &local);
+    log("%s: %s, frame %llu%s: the player saw something; the finger came down %.1f s before this line, times below are from then",
+        name, clock, (unsigned long long)g_frame.load(), nier::use::paused() ? ", paused" : "", double(now - down) / 1e9);
+    std::deque<CameraAt> camera;
+    {
+        std::lock_guard lk(g_own_lock);
+        camera = g_camera;
+    }
+    for (const uint64_t before : {6000, 4000, 2000, 0}) {
+        const CameraAt* last = nullptr;
+        for (const CameraAt& c : camera)
+            if (c.time + before * kMs <= down) last = &c;
+        if (last && last->time + (before + 1000) * kMs > down)
+            log("%s: %+.1f s: camera at %.1f %.1f %.1f, looking along %.2f %.2f %.2f", name, (double(last->time) - double(down)) / 1e9,
+                last->eye[0], last->eye[1], last->eye[2], last->look[0], last->look[1], last->look[2]);
+    }
+    nvn::perf_log_settings(name, down, 15'000 * kMs);
+    return number;
+}
+
 // On the thread that replays the game's drawing, with every frame.
 void take_quads(const nvn::UiFrame& frame) {
     static int logged = 0;
@@ -637,6 +684,7 @@ void take_quads(const nvn::UiFrame& frame) {
     std::lock_guard lk(g_own_lock);
     g_own.take(quads, frame.has_view ? frame.view : nullptr, now, frame.has_border);
     g_own_frames++;
+    if (frame.has_view) keep_camera(frame.view, now);
     for (const MapQuad& q : quads)
         if (auto p = g_own_pictures.find(q.picture); p != g_own_pictures.end()) p->second.used = now;
     if (g_own.live()) g_own_seen = true, g_own_live = now;
@@ -1239,6 +1287,9 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_battery(JNIEnv*
                                                                           jint percent, jint tenths, jboolean plugged) {
     nx::plat::battery_sample(current, millivolts, percent, tenths, plugged == JNI_TRUE);
 }
+
+// Marks this moment in the log (nx::mark).
+extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_mark(JNIEnv*, jclass, jint held_ms) { return nx::mark(held_ms); }
 
 // A line of the panel's for nx.log: logcat has often dropped it when the logs are exported.
 extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_note(JNIEnv* env, jclass, jstring text) {

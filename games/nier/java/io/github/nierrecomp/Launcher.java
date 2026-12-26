@@ -1036,9 +1036,9 @@ public class Launcher extends Activity {
         }
     }
 
-    // Download/nier-log.txt: the device, the runtime's logcat lines (its tag is the game id, "nier"), crash dumps
-    // (DEBUG), the Vulkan driver's lines and the end of nx.log (written next to the data by non-release builds); then
-    // the share sheet with the same text (its end, when long).
+    // Download/nier-log.txt: the device, the moments the player marked (LogMarks), the runtime's logcat lines (its tag is
+    // the game id, "nier"), crash dumps (DEBUG), the Vulkan driver's lines and the end of nx.log (written next to the
+    // data by non-release builds); then the share sheet with the same text (its end, when long).
     File driverDir() {
         File dir = new File(getFilesDir(), "gpu_driver");
         dir.mkdirs();
@@ -1186,7 +1186,13 @@ public class Launcher extends Activity {
             }
             sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
             sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
-            sb.append("Date: ").append(new java.util.Date()).append("\n\n=== logcat ===\n");
+            sb.append("Date: ").append(new java.util.Date()).append('\n');
+            for (String name : new String[] {"nx.log", "nx.log.prev"}) {
+                File log = new File(dataDir(), name);
+                String marks = log.canRead() ? LogMarks.of(log, LOG_TAIL) : "";
+                if (!marks.isEmpty()) sb.append("\n=== marks in ").append(name).append(" ===\n").append(marks);
+            }
+            sb.append("\n=== logcat ===\n");
             try {
                 Process p = Runtime.getRuntime().exec(new String[] {"logcat", "-d", "-t", "500"});
                 try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {

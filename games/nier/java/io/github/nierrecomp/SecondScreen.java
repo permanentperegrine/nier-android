@@ -26,6 +26,7 @@ final class SecondScreen extends Presentation {
     private Veil veil;
     private Logo logo;
     private Grid grid;
+    private Marker marker;
 
     SecondScreen(Context context, Display display) { super(context, display, THEME); }
 
@@ -62,6 +63,8 @@ final class SecondScreen extends Presentation {
         grid = new Grid(getContext());
         both.addView(grid);  // over everything but the veil, which has a stronger one
         both.addView(veil);
+        marker = new Marker(getContext());
+        both.addView(marker);  // over all of them: it works everywhere
         setContentView(both);
     }
 
@@ -87,11 +90,19 @@ final class SecondScreen extends Presentation {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (logo.covers()) return true;
-        if (!panel.paused) return super.dispatchTouchEvent(e);
-        // A finger held while the game is paused: a recording for finding all of the map's markers.
-        if (e.getActionMasked() == MotionEvent.ACTION_UP && e.getEventTime() - e.getDownTime() > 1500) Live.send(Live.RECORD_MARKERS);
-        return true;
+        // A finger held anywhere, whatever is shown, marks the moment in the log. The rest of that touch is no tap.
+        if (marker.touch(e)) {
+            if (!marker.ended) {
+                marker.ended = true;
+                MotionEvent end = MotionEvent.obtain(e);
+                end.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(end);
+                end.recycle();
+            }
+            return true;
+        }
+        if (logo.covers() || panel.paused) return true;
+        return super.dispatchTouchEvent(e);
     }
 
     // Controller input here would be input the game lost: counted and shown, so a test on a device tells.
@@ -105,6 +116,100 @@ final class SecondScreen extends Presentation {
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (panel != null) panel.stolen();
         return super.dispatchGenericMotionEvent(e);
+    }
+
+    /**
+     * A finger held still for HOLD ms marks the moment in the log (Live.markMoment), for what the player saw and the log
+     * cannot know. A ring around the finger fills up meanwhile, then a line says that it is done.
+     */
+    static final class Marker extends View {
+        private static final long HOLD = 1500, RING = 400, SAID = 2000;  // ms; the ring shows after RING: a tap has none
+        boolean ended;  // the rest of the panel was told that the touch is over
+        private boolean holding, marked;
+        private float x, y;
+        private long down, said = -SAID;
+        private String text = "";
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Marker(Context c) {
+            super(c);
+            paint.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+            paint.setLetterSpacing(0.08f);
+        }
+
+        private float u() { return Math.min(getWidth(), getHeight()) / 100f; }
+
+        /** Follows the fingers. Whether they have made a mark, and what else they do is nobody's. */
+        boolean touch(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    marked = ended = false;
+                    holding = true;
+                    x = e.getX();
+                    y = e.getY();
+                    down = e.getDownTime();
+                    removeCallbacks(step);
+                    postDelayed(step, RING);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (holding && Math.hypot(e.getX() - x, e.getY() - y) > 3 * u()) letGo();
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN:  // two zoom the map
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    letGo();
+                    break;
+                default:
+            }
+            return marked;
+        }
+
+        private void letGo() {
+            holding = false;
+            invalidate();
+        }
+
+        private final Runnable step = new Runnable() {
+            @Override
+            public void run() {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (holding && now - down >= HOLD) {
+                    holding = false;
+                    marked = true;
+                    int number = Live.markMoment((int) (now - down));
+                    text = number > 0 ? "MARKED IN THE LOG: " + number : "NOT MARKED: THERE IS NO LOG";
+                    said = now;
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                }
+                invalidate();
+                if (holding) postOnAnimation(this);
+                else if (now - said < SAID) postDelayed(this, SAID - (now - said));
+            }
+        };
+
+        @Override
+        protected void onDraw(Canvas c) {
+            long now = android.os.SystemClock.uptimeMillis();
+            float u = u();
+            if (holding && now - down >= RING) {
+                android.graphics.RectF ring = new android.graphics.RectF(x - 13 * u, y - 13 * u, x + 13 * u, y + 13 * u);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(2.4f * u);
+                paint.setColor(Panel.PAPER);
+                c.drawArc(ring, 0, 360, false, paint);
+                paint.setStrokeWidth(1.4f * u);
+                paint.setColor(Panel.INK);
+                c.drawArc(ring, -90, 360f * Math.min(1, (now - down - RING) / (float) (HOLD - RING)), false, paint);
+            }
+            if (now - said >= SAID) return;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextSize(4 * u);
+            float w = paint.measureText(text), left = (getWidth() - w) / 2, base = getHeight() - 11 * u;
+            paint.setColor(Panel.INK);
+            c.drawRect(left - 4 * u, base - 6 * u, left + w + 4 * u, base + 3.4f * u, paint);
+            paint.setColor(Panel.PAPER);
+            c.drawText(text, left, base, paint);
+        }
     }
 
     /**
@@ -545,9 +650,7 @@ final class SecondScreen extends Presentation {
                     lastY = y;
                     break;
                 case MotionEvent.ACTION_UP:
-                    // A finger held on the map: records what the game draws, for finding what is missing here.
-                    if (!dragging && !pinched && tab == 0 && e.getEventTime() - e.getDownTime() > 1500) Live.send(Live.RECORD_DRAWS);
-                    else if (!dragging && !pinched) tap(e.getX(), y);
+                    if (!dragging && !pinched) tap(e.getX(), y);
                     break;
                 default:
             }
