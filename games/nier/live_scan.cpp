@@ -415,17 +415,18 @@ std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t
     return out;
 }
 
-std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables) {
-    static const std::string kKey = "CORE_ITEM_NAME_";
+std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables) { return numbered_texts(tables, "CORE_ITEM_NAME_"); }
+
+std::map<uint32_t, std::string> numbered_texts(const std::vector<TextTable>& tables, const std::string& prefix) {
     std::map<uint32_t, std::string> out;
     for (const bool american : {false, true})
         for (const TextTable& t : tables)
             for (const auto& [key, text] : t.rows) {
-                if (key.compare(0, kKey.size(), kKey) != 0 || text.empty()) continue;
-                size_t k = kKey.size();
+                if (key.compare(0, prefix.size(), prefix) != 0 || text.empty()) continue;
+                size_t k = prefix.size();
                 uint32_t id = 0;
-                for (; k < key.size() && k < kKey.size() + 6 && std::isdigit(uint8_t(key[k])); k++) id = id * 10 + uint32_t(key[k] - '0');
-                if (k == kKey.size() || key.substr(k) != (american ? "_US" : "")) continue;
+                for (; k < key.size() && k < prefix.size() + 6 && std::isdigit(uint8_t(key[k])); k++) id = id * 10 + uint32_t(key[k] - '0');
+                if (k == prefix.size() || key.substr(k) != (american ? "_US" : "")) continue;
                 out[id] = text;
             }
     return out;

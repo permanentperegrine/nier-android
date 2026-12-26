@@ -401,12 +401,21 @@ final class Live {
         String status = "", money;
         final List<String[]> items = new ArrayList<>();  // name, count, kind (SecondScreen.KINDS), id, "1" if usable; by kind
         final List<String[]> quests = new ArrayList<>();  // name, text, state (SecondScreen.QUESTS), number
+        final List<String[]> weapons = new ArrayList<>(), programs = new ArrayList<>();  // name, level, id
+        final List<String[]> chips = new ArrayList<>();  // name, cost, "101": the loadouts that have it, id
+        final List<String[]> sets = new ArrayList<>();   // the two weapons' ids, "0": none; two sets or, with nobody to play, none
+        int loadout = -1;  // the one in use, -1: not known
 
         void parse(String text) {
             status = "";
             money = null;
             items.clear();
             quests.clear();
+            weapons.clear();
+            programs.clear();
+            chips.clear();
+            sets.clear();
+            loadout = -1;
             for (String row : text.split("\n")) {
                 String[] f = row.split("\t", -1);
                 if (f[0].equals("status") && f.length > 1) status = f[1];
@@ -415,6 +424,14 @@ final class Live {
                     items.add(new String[] {name(f[1], f[3]), f[2], f[4], f[1], f[5]});
                 else if (f[0].equals("quest") && f.length > 4)
                     quests.add(new String[] {f[3].isEmpty() ? "Quest " + f[1] : f[3], f[4], f[2], f[1]});
+                else if (f[0].equals("loadout") && f.length > 1) loadout = Integer.parseInt(f[1]);
+                else if (f[0].equals("set") && f.length > 2) sets.add(new String[] {f[1], f[2]});
+                else if (f[0].equals("weapon") && f.length > 3)
+                    weapons.add(new String[] {f[3].isEmpty() ? "Weapon " + f[1] : f[3], f[2], f[1]});
+                else if (f[0].equals("program") && f.length > 3)
+                    programs.add(new String[] {f[3].isEmpty() ? "Program " + f[1] : f[3], f[2], f[1]});
+                else if (f[0].equals("chip") && f.length > 4)
+                    chips.add(new String[] {f[4].isEmpty() ? "Chip " + f[1] : f[4], f[2], f[3], f[1]});
             }
         }
 

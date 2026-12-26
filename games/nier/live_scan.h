@@ -119,6 +119,8 @@ std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t
 
 // The items' names in the game's language, from the rows CORE_ITEM_NAME_<id>; the American wording (.._US) when both exist.
 std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables);
+// The same for any key that is `prefix` and a number.
+std::map<uint32_t, std::string> numbered_texts(const std::vector<TextTable>& tables, const std::string& prefix);
 // The numbers in the keys PAUSE_QUEST_NAME_q<number>.
 std::vector<uint32_t> quest_numbers(const std::vector<TextTable>& tables);
 

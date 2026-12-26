@@ -394,7 +394,7 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
         static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
-        static final String[] TABS = {"MAP", "QUESTS", "ITEMS"};
+        static final String[] TABS = {"MAP", "QUESTS", "ITEMS", "WEAPONS", "SKILLS"};
         // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
         static final String[] KINDS = {"RESTORE", "ENHANCE", "SUPPORT", "MATERIAL", "KEY ITEMS", "FISH", "OTHER"};
 
@@ -402,6 +402,8 @@ final class SecondScreen extends Presentation {
         static final int RUNNING = 1, FAILED = 2, DONE = 3;
         static final String[] QUESTS = {"Active Quests", "All Quests", "Cleared Quests"};
         static final int ACTIVE = 0, ALL = 1, CLEARED = 2;
+
+        static final String[] SKILLS = {"Pod Programs", "Chip Set A", "Chip Set B", "Chip Set C"};
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -506,6 +508,7 @@ final class SecondScreen extends Presentation {
             if (whenSaid != null) whenSaid.run();
             fillRows();
             fillQuests();
+            scroll = Math.max(0, Math.min(maxScroll(), scroll));
             invalidate();
         }
 
@@ -535,9 +538,9 @@ final class SecondScreen extends Presentation {
         // Sizes follow the shorter side, so one layout fits a nearly place lower screen and a wide external one.
         private float u() { return Math.min(getWidth(), getHeight()) / 100f; }
 
-        private float tabLeft(int k) { return 4 * u() + k * (getWidth() - 8 * u()) / TABS.length; }
+        private float tabLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / TABS.length; }
 
-        private float tabRight(int k) { return tabLeft(k + 1) - 2 * u(); }
+        private float tabRight(int k) { return tabLeft(k + 1) - u(); }
 
         private float tabTop() { return 4 * u(); }
 
@@ -646,7 +649,23 @@ final class SecondScreen extends Presentation {
                 QuestRow end = quests.isEmpty() ? null : quests.get(quests.size() - 1);
                 return end == null ? 0 : Math.max(0, end.top + end.height - (listBottom() - itemsTop()));
             }
+            if (tab == 3) return Math.max(0, live.weapons.size() * ROW * u() - (listBottom() - weaponsTop()));
+            if (tab == 4) return Math.max(0, skillRows().size() * ROW * u() - (listBottom() - itemsTop()));
             return Math.max(0, rows.size() * ROW * u() - (listBottom() - itemsTop()));
+        }
+
+        private float weaponsTop() { return 62 * u(); }
+
+        private int skillList;  // of SKILLS
+
+        private float skillLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / SKILLS.length; }
+
+        /** The programs, or the chips of the loadout that is shown. */
+        private java.util.List<String[]> skillRows() {
+            if (skillList == 0) return live.programs;
+            java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
+            for (String[] chip : live.chips) if (chip[2].charAt(skillList - 1) == '1') out.add(chip);
+            return out;
         }
 
         @Override
@@ -759,6 +778,13 @@ final class SecondScreen extends Presentation {
                     chosen = id;
                 }
                 invalidate();
+            } else if (tab == 4 && live.loadout >= 0 && y >= 35 * u() && y < 43.5f * u()) {
+                for (int k = 0; k < SKILLS.length; k++)
+                    if (x >= skillLeft(k) && x < skillLeft(k + 1)) {
+                        skillList = k;
+                        scroll = 0;
+                        invalidate();
+                    }
             } else if (tab == 0 && place.contains(x, y)) {
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - tapped < 350) {
@@ -801,17 +827,18 @@ final class SecondScreen extends Presentation {
             c.drawCircle(w * 0.1f, h * 0.35f, 38 * u, line);
             c.drawCircle(w * 0.95f, h * 0.9f, 30 * u, line);
 
-            text.setTextSize(4.4f * u);
-            text.setLetterSpacing(0.08f);
+            text.setLetterSpacing(0.06f);
             float mid = (tabTop() + tabBottom()) / 2;
             for (int k = 0; k < TABS.length; k++) {
                 boolean on = k == tab;
                 fill.setColor(on ? INK : BAR);
                 c.drawRect(tabLeft(k), tabTop(), tabRight(k), tabBottom(), fill);
                 fill.setColor(on ? PAPER : INK);
-                c.drawRect(tabLeft(k) + 2 * u, mid - 2 * u, tabLeft(k) + 6 * u, mid + 2 * u, fill);
+                c.drawRect(tabLeft(k) + 1.2f * u, mid - 1.3f * u, tabLeft(k) + 3.8f * u, mid + 1.3f * u, fill);
                 text.setColor(on ? PAPER : INK);
-                c.drawText(TABS[k], tabLeft(k) + 8 * u, mid + 1.6f * u, text);
+                text.setTextSize(3.4f * u);
+                text.setTextSize(3.4f * u * Math.min(1, (tabRight(k) - tabLeft(k) - 6 * u) / text.measureText(TABS[k])));
+                c.drawText(TABS[k], tabLeft(k) + 5 * u, mid + 1.2f * u, text);
             }
             ornament(c, 18 * u, 1);
             ornament(c, h - 6 * u, 1);
@@ -829,11 +856,14 @@ final class SecondScreen extends Presentation {
             text.setLetterSpacing(0.04f);
             if (tab == 0) map(c);
             else if (tab == 1) quests(c);
-            else items(c);
+            else if (tab == 2) items(c);
+            else if (tab == 3) weapons(c);
+            else skills(c);
 
             text.setColor(INK);
             text.setTextSize(3.2f * u);
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
+            if (s.isEmpty() && tab > 2 && live.loadout >= 0) s = LOOK_ONLY;
             if (tab == 0) label(c, s);
             else c.drawText(s, w - 4 * u - text.measureText(s), 33 * u, text);
         }
@@ -1055,6 +1085,91 @@ final class SecondScreen extends Presentation {
             c.restore();
             String g = live.money + " G";
             c.drawText(g, w - 4 * u - text.measureText(g), getHeight() - 11 * u, text);
+        }
+
+        /** A name on the left and a word on the right of a bar, y: its top. */
+        private void bar(Canvas c, float left, float right, float y, boolean on, String name, String end) {
+            float u = u();
+            fill.setColor(on ? INK : BAR);
+            c.drawRect(left, y, right, y + 6.8f * u, fill);
+            fill.setColor(on ? PAPER : INK);
+            text.setColor(on ? PAPER : INK);
+            c.drawRect(left + 1.5f * u, y + 2.2f * u, left + 4 * u, y + 4.7f * u, fill);
+            text.setTextSize(3.4f * u);
+            float wide = end.isEmpty() ? 0 : text.measureText(end) + 2 * u;
+            c.drawText(end, right - 2 * u - text.measureText(end), y + 4.7f * u, text);
+            text.setTextSize(4 * u);
+            text.setTextSize(4 * u * Math.min(1, (right - left - 8 * u - wide) / text.measureText(name)));
+            c.drawText(name, left + 6 * u, y + 4.8f * u, text);
+            text.setTextSize(4 * u);
+            text.setColor(INK);
+        }
+
+        private static final String LOOK_ONLY = "View only for now";
+
+        private String weaponName(String id) {
+            for (String[] w : live.weapons) if (w[2].equals(id)) return w[0];
+            return id.equals("0") ? "Nothing" : "Weapon " + id;
+        }
+
+        private void weapons(Canvas c) {
+            float u = u(), w = getWidth();
+            if (live.loadout < 0) {
+                lines(c, "Your weapons will be shown here once a save", "is loaded. This can take a minute.");
+                return;
+            }
+            for (int k = 0; k < live.sets.size(); k++) {
+                float left = k == 0 ? 4 * u : w / 2 + u, right = k == 0 ? w / 2 - u : w - 4 * u;
+                text.setTextSize(3.8f * u);
+                c.drawText("Weapon Set " + (k + 1), left, 41 * u, text);
+                line.setColor(INK);
+                line.setStrokeWidth(0.3f * u);
+                c.drawLine(left, 42.4f * u, right, 42.4f * u, line);
+                for (int j = 0; j < 2; j++) bar(c, left, right, (44 + ROW * j) * u, false, weaponName(live.sets.get(k)[j]), "");
+            }
+            if (live.weapons.isEmpty()) c.drawText("No weapons yet.", 4 * u, weaponsTop() + 5 * u, text);
+            c.save();
+            c.clipRect(0, weaponsTop(), w, listBottom());
+            float y = weaponsTop() - scroll;
+            for (String[] weapon : live.weapons) {
+                boolean worn = false;
+                for (String[] set : live.sets) worn |= set[0].equals(weapon[2]) || set[1].equals(weapon[2]);
+                if (y > weaponsTop() - ROW * u && y < listBottom())
+                    bar(c, 4 * u, w - 4 * u, y, false, weapon[0], (worn ? "EQUIPPED   " : "") + "Lv. " + weapon[1]);
+                y += ROW * u;
+            }
+            c.restore();
+        }
+
+        private void skills(Canvas c) {
+            float u = u(), w = getWidth();
+            if (live.loadout < 0) {
+                lines(c, "Your pod programs and chips will be shown here", "once a save is loaded. This can take a minute.");
+                return;
+            }
+            for (int k = 0; k < SKILLS.length; k++) {
+                boolean on = k == skillList;
+                float left = skillLeft(k), right = skillLeft(k + 1) - u;
+                fill.setColor(on ? INK : BAR);
+                c.drawRect(left, 36 * u, right, 42 * u, fill);
+                text.setColor(on ? PAPER : INK);
+                String name = SKILLS[k] + (k == live.loadout + 1 ? " (in use)" : "");
+                text.setTextSize(3.4f * u);
+                text.setTextSize(3.4f * u * Math.min(1, (right - left - 2 * u) / text.measureText(name)));
+                c.drawText(name, (left + right - text.measureText(name)) / 2, 40.2f * u, text);
+            }
+            text.setColor(INK);
+            text.setTextSize(4 * u);
+            java.util.List<String[]> rows = skillRows();
+            if (rows.isEmpty()) c.drawText(skillList == 0 ? "No programs yet." : "This set is empty.", 4 * u, itemsTop() + 5 * u, text);
+            c.save();
+            c.clipRect(0, itemsTop(), w, listBottom());
+            float y = itemsTop() - scroll;
+            for (String[] row : rows) {
+                if (y > itemsTop() - ROW * u && y < listBottom()) bar(c, 4 * u, w - 4 * u, y, false, row[0], (skillList == 0 ? "Lv. " : "Cost ") + row[1]);
+                y += ROW * u;
+            }
+            c.restore();
         }
     }
 }

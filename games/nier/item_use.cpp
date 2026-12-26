@@ -26,6 +26,7 @@ Answer g_answer = kNone;
 uint64_t g_since = 0;
 std::atomic<bool> g_waiting{false};
 std::atomic<uint64_t> g_present{0};  // the frame since which there is a player in every one that was played, 0: there is none
+std::atomic<uint64_t> g_who{0};      // that player
 std::atomic<uint64_t> g_played{0};  // the last frame that was played, 0: none yet
 
 void answered(Answer a) {
@@ -58,7 +59,9 @@ void tick_hook(CPU& c) {
     g_played.store(std::max<uint64_t>(g_frame.load(std::memory_order_relaxed), 1), std::memory_order_relaxed);
     if (g_player) {
         const uint64_t result = c.x[0], frame = std::max<uint64_t>(g_frame.load(std::memory_order_relaxed), 1);
-        const bool there = run(c, g_player) != 0;
+        const uint64_t player = run(c, g_player);
+        g_who.store(player, std::memory_order_relaxed);
+        const bool there = player != 0;
         c.x[0] = result;
         if (there != (g_present.load(std::memory_order_relaxed) != 0)) {
             g_present.store(there ? frame : 0, std::memory_order_relaxed);
@@ -128,6 +131,8 @@ bool paused() {
 }
 
 bool watched() { return g_played.load(std::memory_order_relaxed) && ready(); }
+
+uint64_t player() { return g_who.load(std::memory_order_relaxed); }
 
 bool player_present() {
     const uint64_t since = g_present.load(std::memory_order_relaxed), played = g_played.load(std::memory_order_relaxed);
