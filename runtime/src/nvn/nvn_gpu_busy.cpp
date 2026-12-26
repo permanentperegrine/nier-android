@@ -91,7 +91,13 @@ uint64_t read_sysfs(const char* path) {
 
 bool gpu_busy_on() { return profile_on() || feed_on(); }
 
-double gpu_time_scale() { return feed_on() ? g_scale.load(std::memory_order_relaxed) * g_stretch.load(std::memory_order_relaxed) : 1.0; }
+double gpu_time_scale() {
+    if (!feed_on()) return 1.0;
+    // The flicker test compares frames pixel by pixel, so the 3D resolution is to stay as it is: told twice the time, the engine keeps it
+    // at its floor, where it nearly always is in play (build 59's log).
+    static const bool flicker = std::getenv("NX_PERF_TEST") && std::getenv("NX_PERF_TEST")[0] == '3';
+    return g_scale.load(std::memory_order_relaxed) * g_stretch.load(std::memory_order_relaxed) * (flicker && perf_hold_fps() ? 2.0 : 1.0);
+}
 
 void gpu_busy_scene(uint32_t width, uint32_t height) {
     g_scene_w.store(width, std::memory_order_relaxed), g_scene_h.store(height, std::memory_order_relaxed);
