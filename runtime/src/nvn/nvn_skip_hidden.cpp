@@ -22,6 +22,9 @@
 // - A cut to another picture: everything is drawn for the next kShowAll submits, before any result says so.
 // NX_SKIP_HIDDEN=2: also what leaves no pixel in a shadow map (44-49% of its draws), by place and part of the map only. A shadow that
 // comes into view can be as late as an object.
+//
+// NX_SKIP_SMALL=<n>, with either of them: objects whose box is lower and narrower than n thousandths of the screen's height are left out,
+// in view or not. That changes the picture: far things come and go. Their shadows stay.
 #include "nvn_skip_hidden.h"
 
 #include <algorithm>
@@ -64,7 +67,7 @@ struct Mesh {
 struct Placed {
     uint32_t life = 0;
     uint8_t hidden = 0, needed = kNeeded;
-    bool tested = false, left_out = false;
+    bool tested = false, left_out = false, small = false;
     uint64_t submit = 0;
     Seen seen;
 };
@@ -164,7 +167,7 @@ bool g_test_next = false;  // the draw skip_draw just let through
 bool g_unseen = false;     // and it is not to be seen
 
 struct {
-    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0;
+    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0, small = 0;
 } g_stats;
 
 void read_results() {
@@ -212,11 +215,11 @@ void report() {
     const double n = double(g_stats.submits);
     log("nvn: hidden objects per frame: left out %.0f of %.0f draws that fill the depth (%.0f with a known place), %.0f of %.0f of the scene, %.0f of %.0f "
         "into shadow maps; %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames; %.0f outside the view, %.1f drawn as they came in "
-        "over its edge, %llu cuts",
+        "over its edge, %llu cuts; %.0f too small",
         double(g_stats.left_out[1]) / n, double(g_stats.draws[1]) / n, double(g_stats.known) / n, double(g_stats.left_out[2]) / n,
         double(g_stats.draws[2]) / n, double(g_stats.left_out[3]) / n, double(g_stats.draws[3]) / n,
         double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n, double(g_stats.outside) / n,
-        double(g_stats.came_in) / n, (unsigned long long)g_stats.cuts);
+        double(g_stats.came_in) / n, (unsigned long long)g_stats.cuts, double(g_stats.small) / n);
     g_stats = {};
 }
 
@@ -289,6 +292,7 @@ bool skip_draw(const SkipDraw& d) {
         g_camera = seen, g_camera_submit = g_submit;
     }
     Placed* p = nullptr;  // its own; not in the scene
+    bool grown = false;   // it was too small to be drawn until now
     if (d.place && d.pass != SkipPass::Scene) {
         p = &g_placed.get(place, kFilling);
         if (p->submit != g_submit) {
@@ -297,6 +301,13 @@ bool skip_draw(const SkipDraw& d) {
             p->left_out = p->hidden >= p->needed && (g_submit >= g_show_until || d.pass == SkipPass::Shadow);
             if (p->left_out && came_in(p->seen, seen)) p->left_out = false, g_stats.came_in++;
             if (seen.outside) p->left_out = true, g_stats.outside++;
+            // NX_SKIP_SMALL. Back a little larger than it went. What was known of it is old by then.
+            const float least = float(perf_skip_small()) / 1000;
+            const bool small = seen.known && seen.size > 0 && !seen.outside && seen.size < (p->small ? 1.15f : 1.0f) * least;
+            grown = p->small && !small && !seen.outside;
+            if (small) p->left_out = true, g_stats.small++;
+            else if (grown) p->left_out = false, p->hidden = 0, p->tested = false;
+            p->small = small || (p->small && seen.outside);
         }
     }
     const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % kEvery == 0, room = g_slot && g_slot->tests.size() < kQueries;
@@ -337,8 +348,13 @@ bool skip_draw(const SkipDraw& d) {
     const uint32_t n = m.seen++;
     if (n >= m.objects.size()) m.objects.resize(n + 1);
     const bool settled = n < m.before;
+    if (p && p->left_out && p->small) {
+        g_stats.left_out[1]++, g_left_out++;
+        return true;
+    }
+    if (grown) m.objects[n].hidden = 0, m.objects[n].tested = false, m.kept = g_submit;
     bool left_out = p && p->left_out;
-    if (!left_out && settled && m.left_out) {
+    if (!left_out && !grown && settled && m.left_out) {
         left_out = !came_in(p && p->hidden ? p->seen : m.objects[n].seen, seen);
         if (!left_out) m.kept = g_submit;  // the scene must not leave it out then
     }

@@ -773,7 +773,7 @@ SkipDraw skip_info(const Targets& t, const Cmd& c) {
             if (const Bounds* box = camera && !written_overlaps(camera, 128) ? mesh_bounds(c) : nullptr) {
                 float rows[32], worlds[64 * 16];
                 std::memcpy(rows, camera, sizeof rows), std::memcpy(worlds, p, size);
-                d.seen = look_at(View(rows), *box, worlds, d.instances), d.shader = vs;
+                d.seen = look_at(View(rows), *box, worlds, d.instances, float(w) / float(h)), d.shader = vs;
             }
         }
     }

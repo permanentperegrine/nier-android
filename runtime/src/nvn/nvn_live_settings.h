@@ -25,6 +25,8 @@ enum class Live : int {
     HideMinimap,  // NX_HIDE_MINIMAP
     ShowFps,      // NX_SHOW_FPS
     Upscale,      // NX_UPSCALE
+    SkipSmall,    // NX_SKIP_SMALL, in thousandths of the screen's height
+    SpareCore,    // NX_SPARE_CORE: nothing of ours runs on the fastest core
     kCount
 };
 

@@ -83,6 +83,13 @@ int main() {
     const Bounds unit{{-1, -1, -1}, {1, 1, 1}};
     if (!cut_between(look_at(View(a), unit, one, 1), look_at(View(b), unit, one, 1))) failed++, std::printf("FAIL: no cut\n");
     if (cut_between(look_at(View(a), unit, one, 1), look_at(View(a), unit, one, 1))) failed++, std::printf("FAIL: a cut of nothing\n");
+    {  // 2 m at 10 m, 1.8 times as large as at a right angle: 9 m in front of its near side, the screen is 10 m high
+        const float size = look_at(View(a), with_room(unit), one, 1).size;
+        if (size < 0.18f || size > 0.26f) failed++, std::printf("FAIL: %.3f of the screen's height\n", size);
+        const float two[32] = {1, 0, 0, -5, 0, 1, 0, 0, 0, 0, 1, -10, 0, 0, 0, 1, 1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, -100, 0, 0, 0, 1};
+        const float both = look_at(View(a), with_room(unit), two, 2).size, far = look_at(View(a), with_room(unit), two + 16, 1).size;
+        if (both < 0.18f || both > 0.32f || far > 0.022f || far < 0.015f) failed++, std::printf("FAIL: copies of %.3f and %.3f\n", both, far);
+    }
     std::printf("%d looked at, %d outside, %d with something coming in, %d announced: %s\n", looked, outside, entered, came, failed ? "FAILED" : "ok");
     return failed != 0;
 }

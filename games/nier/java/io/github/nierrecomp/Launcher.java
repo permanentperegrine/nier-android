@@ -533,6 +533,16 @@ public class Launcher extends Activity {
                 new String[] {"Desactivado", "Activado (menos trabajo; algo que aparece puede verse unos fotogramas tarde)",
                         "Activado, también en las sombras"},
                 new String[] {"Off", "On (less work; something coming into view may show a few frames late)", "On, in shadows too"}, 0));
+        options.add(new Option("NX_SKIP_SMALL", "Omitir objetos lejanos muy pequeños (experimental)",
+                "Leave out tiny distant objects (experimental)", new String[] {"0", "10", "20"},
+                new String[] {"Desactivado", "Los de menos del 1 % de la altura de la imagen (necesita «Omitir objetos ocultos»)",
+                        "Los de menos del 2 % (se nota más cómo aparecen)"},
+                new String[] {"Off", "Those under 1% of the picture's height (needs \"Skip hidden objects\")",
+                        "Those under 2% (easier to see them appear)"}, 0));
+        options.add(new Option("NX_SPARE_CORE", "Dejar libre el núcleo más rápido (experimental)",
+                "Leave the fastest processor core idle (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (menos consumo; menos reserva en los sitios cargados)"},
+                new String[] {"Off", "On (may use less power; less in reserve for busy places)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
@@ -552,11 +562,11 @@ public class Launcher extends Activity {
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
         options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2", "3", "4"},
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
-                        "Consumo (baja una parte de la imagen cada 12 s y mide el consumo; quieto y sin cargador)",
+                        "Consumo (prueba una renuncia cada 12 s y mide el consumo; quieto y sin cargador)",
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)",
                         "General (no cambia ni mide nada; para marcar momentos en el registro)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
-                        "Power (turns one part down every 12 s and measures the watts; stand still, on battery)",
+                        "Power (tries one compromise every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes and measures nothing; for marking moments in the log)"}, 0));
         return options;
