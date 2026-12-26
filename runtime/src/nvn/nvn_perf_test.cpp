@@ -19,6 +19,7 @@
 #include "nvn.h"
 #include "nvn_copy_threads.h"
 #include "nvn_flicker_test.h"
+#include "nvn_setting_history.h"
 #include "nvn_skip_hidden.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -80,6 +81,7 @@ struct Sums {
 };
 Sums g_sums[kMost];
 std::atomic<int> g_variant{0};  // written by the replay, read by the game's thread too
+SettingHistory& g_history = *new SettingHistory;  // of g_variant
 uint64_t g_watts_seen = 0;
 bool g_busy = false;  // the last submit had kBusyDraws or more, with those left out
 uint64_t g_step = 0, g_step_from = 0, g_step_frames = 0, g_last_begin = 0;
@@ -235,12 +237,22 @@ int perf_shadows() {
 }
 
 bool perf_test_on() { return test_on(); }
+
+// For a mark of the player's (games/nier/live.cpp), from any thread: what was on before `at` and until now, a line each.
+void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
+    if (!test_on()) return;
+    const uint64_t now = plat::monotonic_ns();
+    const auto seconds = [&](uint64_t t) { return (double(t) - double(at)) / 1e9; };
+    for (const SettingHistory::Span& s : g_history.between(at > before_ns ? at - before_ns : 0, now))
+        log("%s: %+.1f to %+.1f s: %s test, %s", prefix, seconds(s.from), seconds(s.to), power_test() ? "power" : "speed",
+            variant(s.setting).name);
+}
 bool perf_time_passes() { return test_on() && !power_test() && g_variant == 2 && counted(); }
 
 static void step();
 
 void perf_begin_submit() {
-    if (test_on()) step();
+    if (test_on()) step(), g_history.note(g_variant, plat::monotonic_ns());
     flicker_begin_submit(frame_recording_serial());  // NX_PERF_TEST=3
     place_threads();
     if (test_on() && !power_test()) plat::perf_hint_share(variant(g_variant).hints);

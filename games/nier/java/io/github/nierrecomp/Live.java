@@ -41,6 +41,8 @@ final class Live {
 
     private static native void note(String line);
 
+    private static native int mark(int heldMs);
+
     private static native void battery(long current, int millivolts, int percent, int tenthsCelsius, boolean plugged);
 
     static String read() { return loaded ? state() : ""; }
@@ -91,6 +93,12 @@ final class Live {
 
     /** Has the game use one of the player's items; what became of it is in the next states. */
     static void useItem(int id) { if (loaded) use(id); }
+
+    /**
+     * Marks this moment in nx.log: the player saw something, and has held a finger down for `heldMs` since. Answers the
+     * mark's number, 0 when there is no log.
+     */
+    static int markMoment(int heldMs) { return loaded ? mark(heldMs) : 0; }
 
     /** A line for nx.log, which the exported logs hold. */
     static void log(String line) { if (loaded) note(line); }

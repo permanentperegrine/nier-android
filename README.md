@@ -72,6 +72,9 @@ and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle lan
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
+With a second screen: hold a finger still on it for a second and a half, on any tab, when something looks wrong. That
+marks the moment in the log, with the camera's place and the performance test's settings of the seconds before.
+
 ## Requirements
 
 - An arm64 Android phone or tablet with **Android 10 or newer** and **Vulkan 1.1**, 8 GB of RAM recommended.
