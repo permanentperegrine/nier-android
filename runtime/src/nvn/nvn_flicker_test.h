@@ -17,6 +17,8 @@ bool flicker_snap_wanted(const Targets& t, const ShaderInfo* vs, const ShaderInf
 void flicker_snap(VkCommandBuffer cb, const Targets& t);
 // A uniform of the draw flicker_draw got last, where the GPU reads it.
 void flicker_bound(int stage, int slot, const Upload& u, uint64_t size);
+// Texels the CPU wrote go to an image.
+void flicker_texels(const GpuImage& img, const Texture::TexelWrite& w);
 void flicker_dispatch(const ShaderInfo* cs);
 void flicker_end_submit(VkCommandBuffer cb);         // no pass open
 void flicker_present(VkCommandBuffer cb, GpuImage& shown);
