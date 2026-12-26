@@ -127,6 +127,8 @@ bool paused() {
     return now;
 }
 
+bool watched() { return g_played.load(std::memory_order_relaxed) && ready(); }
+
 bool player_present() {
     const uint64_t since = g_present.load(std::memory_order_relaxed), played = g_played.load(std::memory_order_relaxed);
     return since && played >= since + 60 && g_frame.load(std::memory_order_relaxed) < played + kPausedFrames;
