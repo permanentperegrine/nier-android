@@ -7,6 +7,7 @@
 #include <atomic>
 #include <array>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 #include <cstring>
@@ -652,6 +653,97 @@ bool places_by_uniform_11(const ShaderInfo* vs) {
     return it->second;
 }
 
+// Those that place vertices by the instance's number. The others with that uniform have a body's bones in it.
+bool rigid(const ShaderInfo* vs) {
+    static std::unordered_map<const ShaderInfo*, bool> known;  // the replaying thread's
+    const auto [it, made] = known.emplace(vs, false);
+    if (made)
+        for (uint32_t b : vs->refl.builtins_in) it->second |= b == 43;  // InstanceIndex
+    return it->second;
+}
+
+// The box of a draw's vertices, position in attribute 0, read once from the game's memory. A few of the vertices are compared from
+// time to time, and when it was not drawn for a while: another area's meshes can lie where the last one's were.
+const Bounds* mesh_bounds(const Cmd& c) {
+    struct Key {
+        uint64_t indices, vertices;
+        uint32_t count;
+        int32_t base;
+        bool operator==(const Key&) const = default;
+    };
+    struct KeyHash {
+        size_t operator()(const Key& k) const {
+            const uint64_t h = (k.indices ^ (k.vertices * 0x9E3779B97F4A7C15ull) ^ (uint64_t(k.count) << 32 | uint32_t(k.base))) * 0xC2B2AE3D27D4EB4Full;
+            return size_t(h ^ h >> 31);
+        }
+    };
+    struct Entry {
+        Bounds box;
+        bool good = false;
+        uint64_t at[3] = {}, sample[3] = {};  // offsets of vertices, and what they start with
+        uint64_t checked = 0, asked = 0;      // submits
+    };
+    constexpr uint32_t kMostRead = 200'000;   // indices a submit: a new area takes a few frames
+    static std::unordered_map<Key, Entry, KeyHash> known;
+    static uint64_t submit = 0;
+    static uint32_t read = 0;
+    if (const uint64_t s = frame_recording_serial(); s != submit) {
+        submit = s, read = 0;
+        if (known.size() > 20'000) known.clear();
+    }
+    if (g_state.attribs.empty()) return nullptr;
+    const VertexAttrib& va = g_state.attribs[0];
+    if (va.stream >= g_state.streams.size() || va.stream >= 16) return nullptr;
+    const VkFormat f = vk_vertex_format(va.format);
+    if (f != VK_FORMAT_R32G32B32_SFLOAT && f != VK_FORMAT_R32G32B32A32_SFLOAT) return nullptr;
+    const Range& vb = g_state.vertex_buffers[va.stream];
+    const uint8_t* const vertices = vb.address ? guest_bytes(vb.address) : nullptr;
+    const uint32_t count = uint32_t(c.i[0]), stride = g_state.streams[va.stream].stride, wide = index_size(c.mask);
+    if (!vertices || !count || !stride || g_state.streams[va.stream].divisor) return nullptr;
+    const auto [it, made] = known.try_emplace(Key{c.a[0], vb.address + va.offset, count, c.i[1]});
+    Entry& e = it->second;
+    const auto sample = [&](uint64_t at) {
+        uint64_t v = 0;
+        if (at + 12 <= vb.size) std::memcpy(&v, vertices + at, 8);
+        return v;
+    };
+    bool fresh = made;
+    if (!made && (e.asked + 1 < submit || e.checked + 32 <= submit)) {
+        for (int k = 0; k < 3; k++) fresh |= sample(e.at[k]) != e.sample[k];
+        e.checked = submit;
+    }
+    e.asked = submit;
+    if (!fresh) return e.good ? &e.box : nullptr;
+    e.good = false;
+    const uint8_t* const indices = guest_bytes(c.a[0]);
+    if (!indices || count > 500'000) return nullptr;
+    if (read && read + count > kMostRead) {
+        known.erase(it);
+        return nullptr;
+    }
+    read += count;
+    Bounds b{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    e.checked = submit;
+    for (uint32_t k = 0; k < count; k++) {
+        uint32_t v = 0;
+        std::memcpy(&v, indices + uint64_t(k) * wide, wide);
+        if (g_state.restart && v == g_state.restart_index) continue;
+        const uint64_t at = uint64_t(int64_t(v) + c.i[1]) * stride + va.offset;
+        float p[3];
+        if (at + sizeof p > vb.size) return nullptr;
+        std::memcpy(p, vertices + at, sizeof p);
+        for (int j = 0; j < 3; j++) {
+            if (!std::isfinite(p[j])) return nullptr;
+            b.lo[j] = std::min(b.lo[j], p[j]), b.hi[j] = std::max(b.hi[j], p[j]);
+        }
+        for (int j = 0; j < 3; j++)
+            if (k == uint64_t(count - 1) * uint32_t(j) / 2) e.at[j] = at, e.sample[j] = sample(at);
+    }
+    if (b.lo[0] > b.hi[0]) return nullptr;
+    e.box = with_room(b), e.good = true;
+    return &e.box;
+}
+
 SkipDraw skip_info(const Targets& t, const Cmd& c) {
     SkipDraw d;
     if (!t.depth || !g_state.depth.depth_test || !g_state.has_viewport || g_state.color.blend_enable[0] || g_state.depth.stencil_test) return d;
@@ -675,7 +767,16 @@ SkipDraw skip_info(const Targets& t, const Cmd& c) {
         const uint8_t* p = vs && places_by_uniform_11(vs) ? guest_bytes(r.address) : nullptr;
         // The cascades are parts of one map.
         const uint64_t part = d.pass == SkipPass::Shadow ? t.depth ^ uint64_t(uint32_t(g_state.viewport[0])) << 32 ^ uint64_t(uint32_t(g_state.viewport[1])) << 48 ^ uint64_t(t.views.layer[8]) << 20 ^ uint64_t(uint32_t(w)) : 0;
-        if (p && !written_overlaps(p, size)) d.place = skip_place(p, size, part);
+        if (p && !written_overlaps(p, size)) {
+            d.place = skip_place(p, size, part);
+            const Range& block = g_state.uniforms[0][0];
+            const uint8_t* camera = d.pass == SkipPass::Depth && rigid(vs) && block.address && block.size >= 128 ? guest_bytes(block.address) : nullptr;
+            if (const Bounds* box = camera && !written_overlaps(camera, 128) ? mesh_bounds(c) : nullptr) {
+                float rows[32], worlds[64 * 16];
+                std::memcpy(rows, camera, sizeof rows), std::memcpy(worlds, p, size);
+                d.seen = look_at(View(rows), *box, worlds, d.instances), d.shader = vs;
+            }
+        }
     }
     return d;
 }

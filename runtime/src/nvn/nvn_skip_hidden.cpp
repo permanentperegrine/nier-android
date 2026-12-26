@@ -15,6 +15,11 @@
 // - One that shows up after having been left out must stay hidden for four times as many tests before it is left out again.
 // - When several show up at once the camera is turning: everything is drawn for the next kShowAll submits.
 // - When there are more or fewer objects of a mesh than in the submit before, all of them start again.
+// Where the mesh's box is on the screen is known for most (nvn_skip_bounds.h). Outside the view an object leaves no pixel either, and in
+// builds 58 to 65 it came back late when the camera turned to it (Sara saw it at the edge of the view). So with a known box:
+// - Wholly outside: left out at once. It is still tested, and a vertex shader that puts pixels on the screen from there is not trusted again.
+// - Part of it came in over an edge since its last test: drawn, until a test has seen that part too.
+// - A cut to another picture: everything is drawn for the next kShowAll submits, before any result says so.
 // NX_SKIP_HIDDEN=2: also what leaves no pixel in a shadow map (44-49% of its draws), by place and part of the map only. A shadow that
 // comes into view can be as late as an object.
 #include "nvn_skip_hidden.h"
@@ -23,6 +28,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "nvn_draw_state.h"
@@ -44,12 +50,14 @@ struct Thing {
     uint8_t hidden = 0;     // tests in a row without a pixel, up to needed
     uint8_t needed = kNeeded;
     bool tested = false;
+    Seen seen;              // when it was last found hidden
 };
 struct Mesh {
     std::vector<Thing> objects;
     uint64_t submit = 0;               // the last one it was drawn in
     uint32_t seen = 0, before = 0;     // how many of it in that submit so far, and in the one before
     bool left_out = false;             // in that submit
+    uint64_t kept = 0;                 // the last submit in which one was drawn although left_out
     uint64_t scene_submit = 0;
     uint32_t scene_seen = 0, scene_before = 0;
 };
@@ -58,6 +66,7 @@ struct Placed {
     uint8_t hidden = 0, needed = kNeeded;
     bool tested = false, left_out = false;
     uint64_t submit = 0;
+    Seen seen;
 };
 struct Key {
     uint64_t a, b;
@@ -68,6 +77,9 @@ struct KeyHash {
 };
 std::unordered_map<Key, Mesh, KeyHash> g_meshes;
 std::unordered_map<Key, Placed, KeyHash> g_placed;
+std::unordered_set<const void*> g_distrusted;  // vertex shaders
+Seen g_camera;            // of the last submit that had one
+uint64_t g_camera_submit = 0;
 
 struct Test {
     Key mesh;
@@ -75,6 +87,9 @@ struct Test {
     Key place{};
     uint32_t place_life = 0;
     bool placed = false, in_mesh = true, shadow = false;
+    bool left_out = false;  // drawn for the test only
+    Seen seen;
+    const void* shader = nullptr;
 };
 struct Slot {
     VkQueryPool pool = VK_NULL_HANDLE;
@@ -91,7 +106,7 @@ bool g_test_next = false;  // the draw skip_draw just let through
 bool g_unseen = false;     // and it is not to be seen
 
 struct {
-    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0;
+    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0;
 } g_stats;
 
 void read_results() {
@@ -111,12 +126,14 @@ void read_results() {
         for (size_t k = 0; k < pixels.size(); k++) {
             const Test& t = s->tests[k];
             bool came = false;
+            if (pixels[k] && t.seen.outside && g_distrusted.insert(t.shader).second)
+                log("nvn: hidden objects: a mesh that should be outside the view left %llu pixels; its vertex shader's boxes are not used", (unsigned long long)pixels[k]);
             const auto result = [&](auto& o) {
                 if (!pixels[k]) {
-                    o.hidden = std::min<uint8_t>(o.hidden + 1, o.needed);
+                    o.hidden = std::min<uint8_t>(o.hidden + 1, o.needed), o.seen = t.seen;
                     return;
                 }
-                if (o.hidden >= o.needed) came = true, o.needed = std::min<uint8_t>(o.needed * 4, kNeededMost);
+                if (o.hidden >= o.needed && t.left_out) came = true, o.needed = std::min<uint8_t>(o.needed * 4, kNeededMost);
                 o.hidden = 0;
             };
             if (t.placed)
@@ -136,10 +153,12 @@ void read_results() {
 void report() {
     const double n = double(g_stats.submits);
     log("nvn: hidden objects per frame: left out %.0f of %.0f draws that fill the depth (%.0f with a known place), %.0f of %.0f of the scene, %.0f of %.0f "
-        "into shadow maps; %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames",
+        "into shadow maps; %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames; %.0f outside the view, %.1f drawn as they came in "
+        "over its edge, %llu cuts",
         double(g_stats.left_out[1]) / n, double(g_stats.draws[1]) / n, double(g_stats.known) / n, double(g_stats.left_out[2]) / n,
         double(g_stats.draws[2]) / n, double(g_stats.left_out[3]) / n, double(g_stats.draws[3]) / n,
-        double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n);
+        double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n, double(g_stats.outside) / n,
+        double(g_stats.came_in) / n, (unsigned long long)g_stats.cuts);
     g_stats = {};
 }
 
@@ -167,7 +186,7 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     static bool was = false;
     g_test_next = g_unseen = false, g_slot = nullptr, g_left_out = 0;
     if (!skip_hidden_on()) {
-        if (was) g_meshes.clear(), g_placed.clear();
+        if (was) g_meshes.clear(), g_placed.clear(), g_camera_submit = 0;
         was = false;
         return;
     }
@@ -203,6 +222,11 @@ bool skip_draw(const SkipDraw& d) {
     g_stats.draws[int(d.pass)]++;
     const Key key{d.indices, (uint64_t(d.count) << 32 | uint32_t(d.base)) ^ uint64_t(d.instances) << 20};
     const Key place{key.a ^ d.place, key.b + d.place};
+    const Seen seen = d.seen.known && !g_distrusted.count(d.shader) ? d.seen : Seen{};
+    if (seen.known && g_camera_submit != g_submit) {
+        if (g_camera_submit && cut_between(g_camera, seen)) g_show_until = g_submit + kShowAll, g_stats.cuts++;
+        g_camera = seen, g_camera_submit = g_submit;
+    }
     Placed* p = nullptr;  // its own; not in the scene
     if (d.place && d.pass != SkipPass::Scene) {
         p = &g_placed[place];
@@ -210,12 +234,14 @@ bool skip_draw(const SkipDraw& d) {
             if (p->submit + 1 != g_submit) p->life++, p->hidden = 0, p->tested = false;  // it was away
             p->submit = g_submit;
             p->left_out = p->hidden >= p->needed && (g_submit >= g_show_until || d.pass == SkipPass::Shadow);
+            if (p->left_out && came_in(p->seen, seen)) p->left_out = false, g_stats.came_in++;
+            if (seen.outside) p->left_out = true, g_stats.outside++;
         }
     }
     const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % kEvery == 0, room = g_slot && g_slot->tests.size() < kQueries;
     if (d.pass == SkipPass::Shadow) {
         if (!p) return false;
-        if (room && (turn || !p->tested)) g_test_next = true, g_unseen = p->left_out, g_testing = {{}, 0, 0, place, p->life, true, false, true};
+        if (room && (turn || !p->tested)) g_test_next = true, g_unseen = p->left_out, g_testing = {{}, 0, 0, place, p->life, true, false, true, p->left_out, {}, nullptr};
         g_stats.left_out[3] += p->left_out && !g_test_next, g_left_out += p->left_out && !g_test_next;
         return p->left_out && !g_test_next;
     }
@@ -231,7 +257,7 @@ bool skip_draw(const SkipDraw& d) {
         Mesh& m = it->second;
         scene_count(m);
         // More of them in the scene than in the depth: some draw no depth first.
-        if (m.scene_seen > m.seen || m.submit != g_submit || m.scene_before != m.before || m.seen != m.before || !m.left_out) return false;
+        if (m.scene_seen > m.seen || m.submit != g_submit || m.scene_before != m.before || m.kept == g_submit || m.seen != m.before || !m.left_out) return false;
         g_stats.left_out[2]++, g_left_out++;
         return true;
     }
@@ -247,10 +273,15 @@ bool skip_draw(const SkipDraw& d) {
     }
     const uint32_t n = m.seen++;
     if (n >= m.objects.size()) m.objects.resize(n + 1);
-    const bool settled = n < m.before, left_out = (settled && m.left_out) || (p && p->left_out);
+    const bool settled = n < m.before;
+    bool left_out = p && p->left_out;
+    if (!left_out && settled && m.left_out) {
+        left_out = !came_in(p && p->hidden ? p->seen : m.objects[n].seen, seen);
+        if (!left_out) m.kept = g_submit;  // the scene must not leave it out then
+    }
     g_stats.known += p != nullptr;
     if (room && ((settled || p) && (turn || (settled && !m.objects[n].tested) || (p && !p->tested))))
-        g_test_next = true, g_unseen = left_out, g_testing = {key, n, m.objects[n].life, place, p ? p->life : 0, p != nullptr, settled, false};
+        g_test_next = true, g_unseen = left_out, g_testing = {key, n, m.objects[n].life, place, p ? p->life : 0, p != nullptr, settled, false, left_out, seen, d.shader};
     if (!left_out) return false;
     g_stats.left_out[1] += !g_test_next, g_left_out += !g_test_next;
     return !g_test_next;
