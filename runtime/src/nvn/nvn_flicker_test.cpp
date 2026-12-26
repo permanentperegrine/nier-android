@@ -8,7 +8,11 @@
 //   another in all lighter ones. Some are by chance; what is there in every recording is not;
 // - the scene's picture is also copied before some of its draws. The first copy that goes with the light says between which
 //   two draws it comes in, and the next recording looks closer there, until one draw is left. That one is logged with its
-//   shaders, and the recordings after it copy the pictures it reads.
+//   shaders, and the recordings after it copy the pictures it reads;
+// - on a Thor many draws had it at once: what they share is the light. So the log also gets, for some places that flicker and
+//   for each frame ("flicker light"), what the scene's shaders look up there: the two light probes and their weights that a pass at
+//   half size (fs e81544bc) picks per pixel, the lists that pass and the lights' culling (cs a686f644) read, the culling's list for
+//   that tile, and which of the probes' small pictures changed.
 // The game's memory is only read.
 #include "nvn_flicker_test.h"
 
@@ -61,7 +65,7 @@ struct Input {
 struct Drawn {
     std::string key;
     std::vector<Input> inputs;
-    const ShaderInfo *vs = nullptr, *fs = nullptr;
+    const ShaderInfo *vs = nullptr, *fs = nullptr, *cs = nullptr;
     bool scene = false;  // into the scene's lit picture
 };
 struct Frame {
@@ -72,8 +76,10 @@ struct Frame {
     std::map<std::pair<uint64_t, uint64_t>, int> at;  // guest range -> blob, until it is written again
     std::vector<std::vector<uint8_t>> blobs;
     std::map<std::string, Cells> pictures;
+    std::map<std::string, std::vector<uint8_t>> raw;  // "picks", "tiles", "probes": as they are
     Cells screen{};
     bool shown = false;  // screen is there
+    uint32_t w = 0, h = 0;  // the scene's
     uint64_t bytes = 0;
 };
 using Frames = std::vector<std::unique_ptr<Frame>>;
@@ -116,8 +122,13 @@ struct Copy {
     uint32_t w = 0, h = 0, bytes = 4;
     VkFormat format = VK_FORMAT_UNDEFINED;
     std::string name;
+    bool raw = false;
 };
 std::vector<std::unique_ptr<Copy>> g_copies;
+
+uint64_t g_picks = 0, g_probes = 0;  // textures of this submit
+replay::Range g_tiles;
+constexpr uint32_t kProbeBytes = 1024, kProbeLevel = 5;  // of a probe's side
 
 uint32_t texel_bytes(VkFormat f) {
     switch (f) {
@@ -329,6 +340,129 @@ void search(const Frames& f, const Split& s, const std::vector<std::string>& sna
     if (written++ < 3) write_shader("vs", first->vs), write_shader("fs", first->fs);
 }
 
+// A buffer in every frame: whole in the first, then what is new in each.
+void write_blobs(int n, const std::string& name, const std::vector<const std::vector<uint8_t>*>& b) {
+    std::vector<uint32_t> last;
+    for (size_t j = 0; j < b.size(); j++) {
+        std::vector<uint32_t> now(b[j]->size() / 4);
+        std::memcpy(now.data(), b[j]->data(), now.size() * 4);
+        last.resize(now.size());
+        std::string line;
+        const auto flush = [&] {
+            if (!line.empty()) log("flicker light %d.%zu %s:%s", n, j, name.c_str(), line.c_str()), line.clear();
+        };
+        bool run = false;
+        for (size_t k = 0; k < now.size(); k++) {
+            if (now[k] == last[k]) {
+                run = false;
+                continue;
+            }
+            char text[40];
+            if (run) std::snprintf(text, sizeof text, ",%x", now[k]);
+            else std::snprintf(text, sizeof text, " %zu=%x", k, now[k]);
+            line += text, run = true;
+            if (line.size() > 900) flush(), run = false;
+        }
+        flush();
+        last = std::move(now);
+    }
+}
+
+// What the scene's shaders look up for their light, in some of the places that flicker.
+void light(const Frames& f, const Split& s, int n) {
+    std::vector<int> places;
+    int nth = 0;
+    for (int k = 0; k < kCells; k++)
+        if (s.in[size_t(k)] && nth++ % std::max(1, s.cells / 6) == 0 && places.size() < 6) places.push_back(k);
+    const auto raw = [&](const char* name) {
+        std::vector<const std::vector<uint8_t>*> out;
+        for (const auto& x : f)
+            if (const auto it = x->raw.find(name); it != x->raw.end() && (out.empty() || it->second.size() == out[0]->size())) out.push_back(&it->second);
+        if (out.size() != f.size()) log("flicker light %d: no %s in %zu frames", n, name, f.size() - out.size()), out.clear();
+        return out;
+    };
+    if (const auto p = raw("picks"); !p.empty()) {
+        const size_t w = p[0]->size() / 4 / kLines;
+        for (int cell : places)
+            for (int part = 1; part < 4; part += 2) {  // two texels of it
+                const size_t at = (size_t(cell / kColumns) * w + (size_t(cell % kColumns) * 4 + size_t(part)) * w / (4 * kColumns)) * 4;
+                std::string line;
+                for (const auto* x : p) {
+                    char text[32];
+                    std::snprintf(text, sizeof text, " %u/%u/%u/%u", (*x)[at], (*x)[at + 1], (*x)[at + 2], (*x)[at + 3]);
+                    line += text;
+                }
+                log("flicker light %d: place %d.%d: probes and weights:%s", n, cell, part, line.c_str());
+            }
+        int with[4] = {}, changed[4] = {};
+        for (size_t at = 0; at < p[0]->size(); at++) {
+            int lo[2] = {255, 255}, hi[2] = {0, 0};
+            for (size_t j = 0; j < p.size(); j++) lo[s.light[j]] = std::min<int>(lo[s.light[j]], (*p[j])[at]), hi[s.light[j]] = std::max<int>(hi[s.light[j]], (*p[j])[at]);
+            with[at % 4] += hi[0] < lo[1] || hi[1] < lo[0], changed[at % 4] += lo[0] != hi[1] || lo[1] != hi[0];
+        }
+        log("flicker light %d: probes and weights: of %zu places %d/%d/%d/%d change, %d/%d/%d/%d go with it", n, p[0]->size() / 4, changed[0], changed[1], changed[2],
+            changed[3], with[0], with[1], with[2], with[3]);
+    }
+    if (const auto p = raw("probes"); !p.empty()) {
+        std::string line;
+        int changed = 0;
+        for (size_t at = 0; at + kProbeBytes <= p[0]->size(); at += kProbeBytes) {
+            std::string kinds;  // a letter per frame, the same for the same bytes
+            std::vector<size_t> first;
+            for (size_t j = 0; j < p.size(); j++) {
+                size_t k = 0;
+                while (k < first.size() && std::memcmp(p[first[k]]->data() + at, p[j]->data() + at, kProbeBytes)) k++;
+                if (k == first.size()) first.push_back(j);
+                kinds += char('a' + k);
+            }
+            if (first.size() > 1 && changed++ < 60) line += " " + std::to_string(at / kProbeBytes / 6) + "." + std::to_string(at / kProbeBytes % 6) + "=" + kinds;
+        }
+        log("flicker light %d: %d of %zu sides of probes change:%s", n, changed, p[0]->size() / kProbeBytes, line.c_str());
+    }
+    if (const auto p = raw("tiles"); !p.empty()) {
+        const size_t each = p[0]->size() / 4 / (60 * 34);  // words per tile of 32 x 32 pixels at 1920x1080
+        log("flicker light %d: tiles: %zu bytes, %zu words each", n, p[0]->size(), each);
+        for (int cell : places) {
+            for (size_t j = 0; j < p.size() && each; j++) {
+                // The scene is drawn in a part of its picture that changes with the load.
+                const uint32_t w = f[j]->w ? f[j]->w : 1920, h = f[j]->h ? f[j]->h : 1080;
+                const size_t x = (size_t(cell % kColumns) * 2 + 1) * w / (2 * kColumns) / 32, y = (size_t(cell / kColumns) * 2 + 1) * h / (2 * kLines) / 32;
+                std::string line;
+                for (size_t k = 0; k < std::min<size_t>(each, 24); k++) {
+                    uint32_t v;
+                    std::memcpy(&v, p[j]->data() + ((y * 60 + x) * each + k) * 4, 4);
+                    char text[16];
+                    std::snprintf(text, sizeof text, " %x", v);
+                    line += text;
+                }
+                log("flicker light %d.%zu: place %d: tile %zu, %zu:%s", n, j, cell, x, y, line.c_str());
+            }
+        }
+    }
+    static bool shaders = false;
+    bool scene = false;
+    for (const Drawn& d : f[0]->draws) {
+        const bool picks = d.fs && d.fs->hash.starts_with("e81544bc"), culling = d.cs && d.cs->hash.starts_with("a686f644");
+        const bool lit = !scene && d.scene && std::any_of(d.inputs.begin(), d.inputs.end(), [](const Input& i) { return i.name == "fs uniform 11" && i.size >= 0x1900; });
+        if (!picks && !culling && !lit) continue;
+        scene |= lit;
+        if (!shaders && picks) write_shader("vs", d.vs), write_shader("fs", d.fs);
+        if (!shaders && culling) write_shader("cs", d.cs);
+        for (const Input& i : d.inputs) {
+            if (i.blob < 0 || (lit && !i.name.starts_with("fs uniform"))) continue;
+            std::vector<const std::vector<uint8_t>*> b;
+            for (const auto& x : f) {
+                const auto at = x->keys.find(d.key);
+                if (at == x->keys.end()) break;
+                for (const Input& o : x->draws[size_t(at->second)].inputs)
+                    if (o.name == i.name && o.blob >= 0) b.push_back(&x->blobs[size_t(o.blob)]);
+            }
+            if (b.size() == f.size()) write_blobs(n, d.key + " " + i.name, b);
+        }
+    }
+    shaders = true;
+}
+
 void compare(Frames f, Split s, std::vector<std::string> snaps) {
     std::map<std::string, std::string> found;
     std::string pattern;
@@ -408,6 +542,7 @@ void compare(Frames f, Split s, std::vector<std::string> snaps) {
         log("flicker test:   %d of %d: %s: %s", most[k].first, n, most[k].second->c_str(), g_found[*most[k].second].example.c_str());
     lk.unlock();
     search(f, s, snaps);
+    if (n <= 4) light(f, s, n);
 }
 
 // ---- under g_lock ----
@@ -437,6 +572,12 @@ void compare_kept() {
 }
 
 void picture_seen(const Copy& c) {
+    if (c.raw) {
+        const auto* p = reinterpret_cast<const uint8_t*>(c.r.texels);
+        for (const auto& f : g_frames)
+            if (f->serial == c.of) f->raw[c.name].assign(p, p + c.bytes);
+        return;
+    }
     Cells now{};
     const auto* p = reinterpret_cast<const uint8_t*>(c.r.texels);
     std::array<uint32_t, kCells> n{};
@@ -476,18 +617,76 @@ void collect() {
     compare_kept();
 }
 
+Copy* free_copy(uint64_t size) {
+    Copy* c = nullptr;
+    for (auto& k : g_copies)
+        if (!k->r.busy && (!c || (c->r.size < size && k->r.size >= size))) c = k.get();
+    if (!c || (c->r.size && c->r.size < size && g_copies.size() < kPictures)) {
+        if (g_copies.size() >= 8 * (kPictures + kSnaps + 4)) return nullptr;  // the GPU is far behind
+        g_copies.push_back(std::make_unique<Copy>()), c = g_copies.back().get();
+    }
+    if (c->r.size < size && !readback_make(c->r, size)) return nullptr;
+    c->raw = false;
+    return c;
+}
+void to_cpu(VkCommandBuffer cb, Copy& c) {
+    VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
+    c.r.busy = true, c.r.serial = frame_recording_serial(), c.of = g_serial;
+}
+void copy_raw(VkCommandBuffer cb, const char* name, GpuImage& img, const std::vector<VkBufferImageCopy>& regions, uint64_t size) {
+    Copy* c = !regions.empty() && img.image && img.layout != VK_IMAGE_LAYOUT_UNDEFINED ? free_copy(size) : nullptr;
+    if (!c) return;
+    const VkImageLayout back = img.layout;
+    transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    std::memset(c->r.texels, 0, size);  // what no copy fills
+    p_vkCmdCopyImageToBuffer(cb, img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, c->r.buffer, uint32_t(regions.size()), regions.data());
+    transition(cb, img, back);
+    to_cpu(cb, *c);
+    c->raw = true, c->order = 0, c->name = name, c->bytes = uint32_t(size);
+}
+// What the scene's shaders look their light up in, as it is at the end of the submit.
+void copy_light(VkCommandBuffer cb) {
+    if (GpuImage* img = g_picks ? image_of(g_picks) : nullptr; img && texel_bytes(img->format) == 4 && img->height >= uint32_t(kLines)) {
+        std::vector<VkBufferImageCopy> lines(size_t(kLines), VkBufferImageCopy{});
+        for (uint32_t y = 0; y < uint32_t(kLines); y++) {
+            lines[y].bufferOffset = uint64_t(y) * img->width * 4;
+            lines[y].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            lines[y].imageOffset = {0, int32_t((2 * y + 1) * img->height / (2 * kLines)), 0};
+            lines[y].imageExtent = {img->width, 1, 1};
+        }
+        copy_raw(cb, "picks", *img, lines, uint64_t(img->width) * kLines * 4);
+    }
+    if (GpuImage* img = g_probes ? image_of(g_probes) : nullptr; img && img->levels) {
+        const uint32_t level = std::min(kProbeLevel, img->levels - 1), side = std::max(1u, img->width >> level);
+        std::vector<VkBufferImageCopy> sides;
+        for (uint32_t k = 0; k < std::min(img->layers, 768u) && side <= 8; k++) {
+            VkBufferImageCopy r{};
+            r.bufferOffset = uint64_t(k) * kProbeBytes;
+            r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, k, 1};
+            r.imageExtent = {side, side, 1};
+            sides.push_back(r);
+        }
+        copy_raw(cb, "probes", *img, sides, uint64_t(sides.size()) * kProbeBytes);
+    }
+    const uint8_t* p = g_tiles.address ? replay::guest_bytes(g_tiles.address) : nullptr;
+    const uint64_t size = std::min<uint64_t>(g_tiles.size & ~3ull, 2u << 20);
+    Upload u;
+    if (!p || !size || !replay::written_read(cb, p, size, size, 16, u)) return;
+    if (Copy* c = free_copy(size)) {
+        VkBufferCopy r{u.offset, 0, size};
+        p_vkCmdCopyBuffer(cb, u.buffer, c->r.buffer, 1, &r);
+        to_cpu(cb, *c);
+        c->raw = true, c->order = 0, c->name = "tiles", c->bytes = uint32_t(size);
+    }
+}
+
 void copy_lines(VkCommandBuffer cb, GpuImage& img, const std::string& name, int order, uint32_t w, uint32_t h) {
     const uint32_t bytes = texel_bytes(img.format);
     if (!bytes || !img.image || img.layout == VK_IMAGE_LAYOUT_UNDEFINED || w > img.width || h > img.height || h < uint32_t(kLines)) return;
-    Copy* c = nullptr;
-    for (auto& k : g_copies)
-        if (!k->r.busy) { c = k.get(); break; }
-    if (!c) {
-        if (g_copies.size() >= 8 * (kPictures + kSnaps + 1)) return;  // the GPU is far behind
-        g_copies.push_back(std::make_unique<Copy>()), c = g_copies.back().get();
-    }
-    const uint64_t size = uint64_t(img.width) * kLines * bytes;
-    if (c->r.size < size && !readback_make(c->r, std::max<uint64_t>(size, 1920ull * kLines * 4))) return;
+    Copy* c = free_copy(std::max<uint64_t>(uint64_t(img.width) * kLines * bytes, 1920ull * kLines * 4));
+    if (!c) return;
     const VkImageLayout back = img.layout;
     transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy lines[kLines]{};
@@ -498,12 +697,10 @@ void copy_lines(VkCommandBuffer cb, GpuImage& img, const std::string& name, int 
         lines[y].imageExtent = {w, 1, 1};
     }
     p_vkCmdCopyImageToBuffer(cb, img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, c->r.buffer, kLines, lines);
-    VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-    b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, b.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-    p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &b, 0, nullptr, 0, nullptr);
     transition(cb, img, back);
-    c->r.busy = true, c->r.serial = frame_recording_serial(), c->r.width = int(w), c->r.height = kLines;
-    c->of = g_serial, c->order = order, c->w = w, c->h = h, c->bytes = bytes, c->format = img.format, c->name = name;
+    to_cpu(cb, *c);
+    c->r.width = int(w), c->r.height = kLines;
+    c->order = order, c->w = w, c->h = h, c->bytes = bytes, c->format = img.format, c->name = name;
 }
 
 int kept_blob(Frame& f, const uint8_t* p, uint64_t address, uint64_t size) {
@@ -586,7 +783,7 @@ void flicker_begin_submit(uint64_t serial) {
     std::lock_guard lk(g_lock);
     collect();
     if (g_rest) g_rest--;
-    g_serial = serial, g_targets.clear(), g_order = 0;
+    g_serial = serial, g_targets.clear(), g_order = 0, g_picks = g_probes = 0, g_tiles = {};
     if (g_keep) {
         g_keep--;
         g_frames.push_back(std::make_unique<Frame>());
@@ -598,7 +795,17 @@ void flicker_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, 
     if (!flicker_test_on() || !fs || !t.color_count) return;
     std::lock_guard lk(g_lock);
     if (g_frames.empty() || g_frames.back()->serial != g_serial) return;
-    if (Drawn* d = keep_drawn(kind_of(vs, fs, indices, count), {{0, "vs"}, {1, "fs"}}, true)) d->vs = vs, d->fs = fs, d->scene = into_scene(t);
+    if (Drawn* d = keep_drawn(kind_of(vs, fs, indices, count), {{0, "vs"}, {1, "fs"}}, true)) {
+        d->vs = vs, d->fs = fs, d->scene = into_scene(t);
+        if (fs->hash.starts_with("e81544bc")) g_picks = t.colors[0];
+        if (d->scene) {
+            g_frames.back()->w = uint32_t(g_state.viewport[2]), g_frames.back()->h = uint32_t(g_state.viewport[3]);
+            for (size_t k = 0; k < replay::g_textures.resolved.size() && !g_probes; k++) {
+                const uint64_t texture = replay::g_textures.resolved[k].texture;
+                if (const GpuImage* img = texture ? image_of(texture) : nullptr; img && img->layers >= 12 && img->width == img->height) g_probes = texture;
+            }
+        }
+    }
     if (!g_state.has_viewport || g_state.viewport[0] || g_state.viewport[1]) return;
     const uint32_t w = uint32_t(g_state.viewport[2]), h = uint32_t(g_state.viewport[3]);
     if (w < 600 || h < 330 || w <= h) return;
@@ -647,7 +854,8 @@ void flicker_snap(VkCommandBuffer cb, const Targets& t) {
 void flicker_dispatch(const ShaderInfo* cs) {
     if (!flicker_test_on()) return;
     std::lock_guard lk(g_lock);
-    keep_drawn("cs " + cs->hash.substr(0, 8), {{5, "cs"}}, false);  // its textures are not known yet
+    if (Drawn* d = keep_drawn("cs " + cs->hash.substr(0, 8), {{5, "cs"}}, false)) d->cs = cs;  // its textures are not known yet
+    if (cs->hash.starts_with("a686f644")) g_tiles = g_state.storage[5][0];
 }
 
 void flicker_end_submit(VkCommandBuffer cb) {
@@ -657,6 +865,7 @@ void flicker_end_submit(VkCommandBuffer cb) {
     // size changes with the load).
     std::map<std::string, int> same;
     if (!g_frames.empty() && g_frames.back()->serial == g_serial && g_keep == kKeep) return choose_snaps();
+    if (!g_frames.empty() && g_frames.back()->serial == g_serial) copy_light(cb);
     for (const Target& t : g_targets) {
         if (GpuImage* img = image_of(t.texture)) {
             char text[96];
