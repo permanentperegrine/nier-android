@@ -129,6 +129,7 @@ void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb) {
     g_now = nullptr;
     if (!trail_on() || slot >= kSlots) return;
     Trail& t = g_trails[slot];
+    if (perf_trail_off()) return void(t.timed = false);
     if (!t.pool) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;

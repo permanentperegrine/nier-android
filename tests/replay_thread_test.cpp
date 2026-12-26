@@ -203,7 +203,7 @@ void forget_image_views(const GpuImage&) {}
 int perf_early_parts() { static const int n = std::getenv("NX_EARLY_SUBMIT") ? std::atoi(std::getenv("NX_EARLY_SUBMIT")) : 0; return n; }
 void gpu_busy_log(uint64_t) {}
 uint32_t upload_memory_type(uint32_t) { return 0; }
-bool perf_skip_hidden() { return false; }
+int perf_skip_hidden() { return 0; }
 bool perf_keep_trusted() { return false; }
 bool perf_keep_uploads() { return std::getenv("NX_KEEP_UPLOADS") != nullptr; }
 void gpu_busy_retired(uint32_t, uint32_t, bool, uint64_t) {}

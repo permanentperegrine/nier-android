@@ -477,7 +477,9 @@ bool perf_hold_fps();            // NX_HOLD_FPS (nvn_perf_test.cpp)
 int perf_frame_cap();            // frames a second at most, 0: what the present interval gives (nvn_perf_test.cpp)
 int perf_map_rate();             // NX_MAP_RATE: how often a second screen's map is drawn, times a second
 bool perf_keep_uploads();        // NX_KEEP_UPLOADS (nvn_kept_uploads.cpp)
-bool perf_skip_hidden();         // NX_SKIP_HIDDEN
+int perf_skip_hidden();          // NX_SKIP_HIDDEN: 0, 1, or 2 with the shadow maps
+bool perf_clears_v2();           // NX_CLEARS_V2 (nvn_clears.cpp)
+bool perf_trail_off();           // no hang diagnosis for now (nvn_gpu_trail.cpp)
 bool perf_keep_trusted();        // NX_KEEP_UPLOADS=2
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
 void worker_finish();

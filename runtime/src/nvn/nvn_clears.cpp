@@ -44,13 +44,7 @@ uint64_t g_scissored = 0, g_masked = 0, g_mask_fallback = 0, g_scissor_lost = 0;
 // pass on more targets than they were made with (the same images, views and area). P5R clears its depth buffers with
 // only the depth bound and then draws with colours too; and clears both shadow maps before drawing either. Without
 // it every one of those clears ran alone (a transfer clear) and the pass then loaded what it had just cleared.
-bool clears_v2() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_CLEARS_V2");
-        return e && e[0] == '1';
-    }();
-    return on;
-}
+bool clears_v2() { return perf_clears_v2(); }  // the same within a submit
 
 // begin_rendering's render area for these targets: the smallest attachment at its level.
 VkExtent2D targets_extent(const Targets& t) {

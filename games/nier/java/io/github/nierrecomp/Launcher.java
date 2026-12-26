@@ -501,9 +501,14 @@ public class Launcher extends Activity {
                 new String[] {"Off", "On (fewer copies, up to 192 MB more memory)",
                         "On, checked every fourth frame (less power; a change may show 3 frames late)"}, 0));
         options.add(new Option("NX_SKIP_HIDDEN", "Omitir objetos ocultos (experimental)",
-                "Skip hidden objects (experimental)", new String[] {"0", "1"},
-                new String[] {"Desactivado", "Activado (menos trabajo; algo que aparece puede verse unos fotogramas tarde)"},
-                new String[] {"Off", "On (less work; something coming into view may show a few frames late)"}, 0));
+                "Skip hidden objects (experimental)", new String[] {"0", "1", "2"},
+                new String[] {"Desactivado", "Activado (menos trabajo; algo que aparece puede verse unos fotogramas tarde)",
+                        "Activado, también en las sombras"},
+                new String[] {"Off", "On (less work; something coming into view may show a few frames late)", "On, in shadows too"}, 0));
+        options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
+                "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
+                new String[] {"Off", "On (less memory traffic for the GPU)"}, 0));
         options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
                 "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)"},

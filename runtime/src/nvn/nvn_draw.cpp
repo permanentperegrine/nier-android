@@ -646,6 +646,15 @@ bool live_ui_draw(const Targets& t) {
 }
 
 // NX_SKIP_HIDDEN: which of NieR's passes a draw belongs to, and its mesh.
+// NieR's vertex shaders take the matrices of their instances, 64 bytes each, from uniform 11 (c14).
+bool places_by_uniform_11(const ShaderInfo* vs) {
+    static std::unordered_map<const ShaderInfo*, bool> known;  // the replaying thread's
+    const auto [it, made] = known.emplace(vs, false);
+    if (made)
+        for (const DescriptorBinding& b : vs->refl.bindings) it->second |= b.nvn.source == NvnSource::UniformBlock && b.nvn.index == 11;
+    return it->second;
+}
+
 SkipDraw skip_info(const Targets& t, const Cmd& c) {
     SkipDraw d;
     if (!t.depth || !g_state.depth.depth_test || !g_state.has_viewport || g_state.color.blend_enable[0] || g_state.depth.stencil_test) return d;
@@ -653,8 +662,24 @@ SkipDraw skip_info(const Targets& t, const Cmd& c) {
     const GpuImage* img = t.color_count && t.colors[0] ? image_of(t.colors[0]) : nullptr;
     if (w > h && h >= 330 && img && img->format == VK_FORMAT_R32_SFLOAT && g_state.depth.depth_write) d.pass = SkipPass::Depth;
     else if (w > h && h >= 330 && img && img->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) d.pass = SkipPass::Scene;
+    else if (const GpuImage* map = skip_shadows_on() && g_state.depth.depth_write ? image_of(t.depth) : nullptr;
+             map && map->width == map->height && map->width >= 1024 && !(map->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) d.pass = SkipPass::Shadow;
     else return d;
     d.indices = c.a[0], d.count = uint32_t(c.i[0]), d.base = c.i[1], d.instances = uint32_t(std::max(1, c.i[3]));
+    const Range& r = g_state.uniforms[0][11];
+    const uint64_t size = uint64_t(d.instances) * 64;
+    if (r.address && size <= r.size && size <= 4096) {
+        static thread_local std::vector<const ShaderInfo*> combined;
+        const auto* shaders = bound_graphics_shaders(combined);
+        const ShaderInfo* vs = nullptr;
+        if (shaders)
+            for (const ShaderInfo* s : *shaders)
+                if (s->stage == ShaderStage::Vertex) vs = s;
+        const uint8_t* p = vs && places_by_uniform_11(vs) ? guest_bytes(r.address) : nullptr;
+        // The cascades are parts of one map.
+        const uint64_t part = d.pass == SkipPass::Shadow ? t.depth ^ uint64_t(uint32_t(g_state.viewport[0])) << 32 ^ uint64_t(uint32_t(g_state.viewport[1])) << 48 ^ uint64_t(t.views.layer[8]) << 20 ^ uint64_t(uint32_t(w)) : 0;
+        if (p && !written_overlaps(p, size)) d.place = skip_place(p, size, part);
+    }
     return d;
 }
 
