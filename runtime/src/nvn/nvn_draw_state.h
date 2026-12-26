@@ -100,8 +100,9 @@ void dispatch_call(VkCommandBuffer cb, const Cmd& c);
 
 namespace nx::nvn::replay {
 
-// nvn_dedup.cpp: one copy per submit of the same guest bytes (padded to `padded` with zeros).
-Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align);
+// nvn_dedup.cpp: one copy per submit of the same guest bytes (padded to `padded` with zeros). `from`: the bytes the caller
+// wants to go back from the copy's offset (draw_inputs binds a vertex pool's start); not promised.
+Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, uint64_t from = 0);
 struct IndexSpan {
     uint32_t index_bytes = 0;  // 0: not known
     uint32_t lo = 0, hi = 0;
@@ -117,11 +118,14 @@ extern UploadKind g_upload_kind;  // also: only guest buffers (not kUploadOther)
 bool cache_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, Upload& out);
 void cache_begin_submit();  // frees the copies retired submits read
 void cache_log();
+// nvn_kept_uploads.cpp: vertex and index copies that later submits use again, checked by the copy helpers.
+bool kept_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, uint64_t from, Upload& out);
+void kept_begin_submit();
+void kept_log();
 // [from, end) of a vertex pool in an allocation that starts with the pool's first byte (`out`), shared by the submit's
 // draws. False when there is none yet and `make` is false.
 bool sparse_upload(const uint8_t* pool, uint64_t size, uint64_t from, uint64_t end, bool make, Upload& out);
 void dedup_reset();                                     // at each submit
-void dedup_sample_submit();  // at each submit's start: the speed test's comparison with the frame before
 void dedup_invalidate(const uint8_t* p, uint64_t size);  // guest bytes written during the replay
 void dedup_log();
 // nvn_written.cpp: compute results within a submit (docs/nvn/GLITCH-PLAN.md G5), one copy per written guest range.

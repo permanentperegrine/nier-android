@@ -487,6 +487,10 @@ public class Launcher extends Activity {
                 new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
                 new String[] {"Off", "On (less memory traffic for the GPU)"}, 0));
+        options.add(new Option("NX_KEEP_UPLOADS", "Reutilizar la geometría sin cambios (experimental)",
+                "Reuse unchanged geometry (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (menos copias, hasta 192 MB más de memoria)"},
+                new String[] {"Off", "On (fewer copies, up to 192 MB more memory)"}, 0));
         options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
                 "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)"},
@@ -495,9 +499,9 @@ public class Launcher extends Activity {
                 new String[] {"Desactivada", "Activada (más calor y batería)"},
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
         options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2"},
-                new String[] {"Desactivada", "Velocidad (alterna ajustes cada 4 s y los mide en el registro)",
+                new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
                         "Consumo (alterna 60, 40 y 30 fps cada 12 s, sin cargador)"},
-                new String[] {"Off", "Speed (switches settings every 4 s and measures them in the log)",
+                new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
                         "Power (switches between 60, 40 and 30 fps every 12 s, on battery)"}, 0));
         build();
     }

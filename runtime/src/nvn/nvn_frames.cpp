@@ -838,6 +838,37 @@ Upload frame_upload_alloc(uint64_t size, uint64_t align) {
     return {g_ring, off, g_ring_ptr + off};
 }
 
+void frame_wait_submits(uint64_t serial) {
+    for (uint32_t k = 0; k < g_slot_count; k++) {
+        if (!g_slots[k].serial || g_slots[k].serial > serial) continue;
+        VkFence fences[kMaxParts];
+        wait_fences(fences, queued_fences(g_slots[k], kMaxParts, fences));
+    }
+}
+
+bool kept_block(VkBuffer& buffer, uint8_t*& ptr) {
+    VkDevice d = vk_device();
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = kKeptBlock;
+    bi.usage = kUploadUsage;
+    if (p_vkCreateBuffer(d, &bi, nullptr, &buffer) != VK_SUCCESS) return false;
+    VkMemoryRequirements req{};
+    p_vkGetBufferMemoryRequirements(d, buffer, &req);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = upload_memory_type(req.memoryTypeBits);  // as the ring
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    void* p = nullptr;
+    if (p_vkAllocateMemory(d, &ai, nullptr, &memory) != VK_SUCCESS || p_vkBindBufferMemory(d, buffer, memory, 0) ||
+        p_vkMapMemory(d, memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
+        p_vkDestroyBuffer(d, buffer, nullptr);
+        if (memory) p_vkFreeMemory(d, memory, nullptr);
+        return false;
+    }
+    ptr = static_cast<uint8_t*>(p);
+    return true;
+}
+
 VkDescriptorSet frame_descriptor_set(VkDescriptorSetLayout layout) {
     if (!g_current) return VK_NULL_HANDLE;
     Slot& s = *g_current;

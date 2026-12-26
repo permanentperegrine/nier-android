@@ -21,6 +21,10 @@
 #include <mutex>
 #include <thread>
 
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 #include <nx/runtime.h>
 
 #include "platform.h"
@@ -46,7 +50,10 @@ struct Copy {
     uint8_t* mid = nullptr;      // copy_async_kept: src goes here first, dst and also (unless null) are made from it
     uint8_t* also = nullptr;
     const uint8_t* with = nullptr;  // copy_same: src is compared with this, nothing is copied
+    PieceHash* piece = nullptr;     // hashed: copied to dst, or (null) only checked
 };
+std::atomic<bool> g_marked{false};  // copy_check: a piece differs
+void (*g_repair)() = nullptr;
 std::atomic<bool> g_differs{false};  // copy_same: a piece was not the same
 Copy g_copies[kSlots];
 alignas(64) std::atomic<uint64_t> g_head{0};     // next slot to fill
@@ -75,7 +82,64 @@ void relax() {
 #endif
 }
 
+// Of the bytes at `src`, copied to `dst` on the way unless that is null: both see the same bytes. To notice changes, not
+// against anybody who makes collisions. 64 bytes a step in eight lanes (clang made scalar code of the loop, so NEON does
+// the same sums by hand): each lane takes the product of its keyed halves and its neighbour's bytes, and the keys move on with every step, so that
+// the order counts.
+uint64_t hash_through(uint8_t* dst, const uint8_t* src, uint64_t size) {
+    constexpr uint64_t kStep = 0x9E3779B97F4A7C15ull;
+    alignas(64) uint64_t sum[8] = {}, key[8] = {0xBE4BA423396CFEB8ull, 0x1CAD21F72C81017Cull, 0xDB979083E96DD4DEull,
+                                                0x1F67B3B7A4A44072ull, 0x78E5C0CC4EE679CBull, 0x2172FFCC7DD05A82ull,
+                                                0x8E2443F7744608B8ull, 0x4C263A81E69035E0ull};
+    const auto step = [&](const uint64_t (&v)[8]) {
+        for (int k = 0; k < 8; k++) {
+            const uint64_t x = v[k] ^ key[k];
+            sum[k] += (x & 0xFFFFFFFFu) * (x >> 32) + v[k ^ 1];
+        }
+        for (int k = 0; k < 8; k++) key[k] += kStep;
+    };
+    uint64_t at = 0;
+#if defined(__aarch64__)
+    uint64x2_t s[4], q[4];
+    for (int k = 0; k < 4; k++) s[k] = vdupq_n_u64(0), q[k] = vld1q_u64(key + 2 * k);
+    const uint64x2_t on = vdupq_n_u64(kStep);
+    for (; at + 64 <= size; at += 64) {
+        const uint8x16x4_t v = vld1q_u8_x4(src + at);
+        if (dst) vst1q_u8_x4(dst + at, v);
+        for (int k = 0; k < 4; k++) {
+            const uint64x2_t d = vreinterpretq_u64_u8(v.val[k]), x = veorq_u64(d, q[k]);
+            s[k] = vmlal_u32(vaddq_u64(s[k], vextq_u64(d, d, 1)), vmovn_u64(x), vshrn_n_u64(x, 32));
+            q[k] = vaddq_u64(q[k], on);
+        }
+    }
+    for (int k = 0; k < 4; k++) vst1q_u64(sum + 2 * k, s[k]), vst1q_u64(key + 2 * k, q[k]);
+#endif
+    for (; at + 64 <= size; at += 64) {
+        uint64_t v[8];
+        std::memcpy(v, src + at, 64);
+        if (dst) std::memcpy(dst + at, v, 64);
+        step(v);
+    }
+    if (at < size) {
+        uint64_t v[8] = {};
+        std::memcpy(v, src + at, size - at);
+        if (dst) std::memcpy(dst + at, v, size - at);
+        step(v);
+    }
+    uint64_t h = size * kStep;
+    for (int k = 0; k < 8; k++) h = (h ^ sum[k] ^ sum[k] >> 29) * 0xBF58476D1CE4E5B9ull, h ^= h >> 32;
+    return h;
+}
+
 void run(const Copy& c) {
+    if (c.piece) {
+        const uint64_t h = hash_through(c.dst, c.src, c.size);
+        if (h == c.piece->hash) return;
+        c.piece->differs = true;
+        if (c.dst) c.piece->hash = h;
+        else g_marked.store(true, std::memory_order_release);
+        return;
+    }
     if (c.with) {
         if (!g_differs.load(std::memory_order_relaxed) && std::memcmp(c.src, c.with, c.size) != 0)
             g_differs.store(true, std::memory_order_relaxed);
@@ -132,17 +196,18 @@ void helper() {
 }
 
 void queue(uint8_t* dst, const uint8_t* src, uint64_t size, uint8_t* mid = nullptr, uint8_t* also = nullptr,
-           const uint8_t* with = nullptr) {
+           const uint8_t* with = nullptr, PieceHash* piece = nullptr) {
     const uint64_t h = g_head.load(std::memory_order_relaxed);
     Copy& c = g_copies[h % kSlots];
     if (c.busy.load(std::memory_order_acquire)) {  // full: a copy a lap ago is still not done
         Copy now;
         now.dst = dst, now.src = src, now.size = size, now.mid = mid, now.also = also, now.with = with;
+        now.piece = piece;
         run(now);
         g_stats.inline_bytes += size;
         return;
     }
-    c.dst = dst, c.src = src, c.size = size, c.mid = mid, c.also = also, c.with = with;
+    c.dst = dst, c.src = src, c.size = size, c.mid = mid, c.also = also, c.with = with, c.piece = piece;
     c.busy.store(true, std::memory_order_relaxed);
     g_pending.fetch_add(1, std::memory_order_relaxed);
     g_head.store(h + 1, std::memory_order_seq_cst);
@@ -230,8 +295,41 @@ bool copy_same(const uint8_t* a, const uint8_t* b, uint64_t size) {
     return !g_differs.load(std::memory_order_relaxed);
 }
 
+uint32_t copy_pieces(uint64_t size) { return uint32_t((size + kPiece - 1) / kPiece); }
+
+static void hashed(uint8_t* dst, const uint8_t* src, uint64_t size, PieceHash* pieces) {
+    const bool here = size <= kSmall || !copy_threads();
+    for (uint64_t at = 0; at < size; at += kPiece, pieces++) {
+        const uint64_t n = std::min(kPiece, size - at);
+        uint8_t* const to = dst ? dst + at : nullptr;
+        if (!here) {
+            queue(to, src + at, n, nullptr, nullptr, nullptr, pieces);
+            continue;
+        }
+        Copy now;
+        now.dst = to, now.src = src + at, now.size = n, now.piece = pieces;
+        run(now);
+        g_stats.inline_bytes += n;
+    }
+}
+
+void copy_async_hashed(uint8_t* dst, const uint8_t* src, uint64_t size, PieceHash* pieces) { hashed(dst, src, size, pieces); }
+void copy_check(const uint8_t* src, uint64_t size, PieceHash* pieces) { hashed(nullptr, src, size, pieces); }
+void copy_on_difference(void (*repair)()) { g_repair = repair; }
+
+void copy_differing(uint8_t* dst, const uint8_t* src, uint64_t size, PieceHash* pieces) {
+    for (uint64_t at = 0; at < size; at += kPiece, pieces++)
+        if (pieces->differs) pieces->hash = hash_through(dst + at, src + at, std::min(kPiece, size - at));
+}
+
+static void join_queued();
+
 void copy_join() {
-    if (!g_lo) return;  // nothing queued since the last join
+    if (g_lo) join_queued();  // else nothing was queued since the last join
+    if (g_marked.exchange(false, std::memory_order_acquire) && g_repair) g_repair();
+}
+
+static void join_queued() {
     const uint64_t t0 = plat::monotonic_ns();
     while (take_one()) {
     }
@@ -244,8 +342,11 @@ void copy_join() {
 }
 
 void copy_before_write(const uint8_t* p, uint64_t size) {
+    // A check that found other bytes is dealt with before they are written over (copy_join).
+    const auto repair_first = [] { if (g_marked.load(std::memory_order_acquire)) copy_join(); };
+    if (size) repair_first();
     if (!g_lo || !size || p >= g_hi || p + size <= g_lo) return;
-    if (!g_pending.load(std::memory_order_acquire)) return;
+    if (!g_pending.load(std::memory_order_acquire)) return repair_first();
     const uint64_t h = g_head.load(std::memory_order_relaxed);
     g_oldest = std::max(g_oldest, h > kSlots ? h - kSlots : 0);
     while (g_oldest < h && !g_copies[g_oldest % kSlots].busy.load(std::memory_order_acquire)) g_oldest++;
@@ -257,6 +358,7 @@ void copy_before_write(const uint8_t* p, uint64_t size) {
             return;
         }
     }
+    repair_first();
 }
 
 void copy_log(uint64_t frames) {

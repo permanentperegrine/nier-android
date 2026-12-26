@@ -649,7 +649,7 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
         if (ranged && from < end && end <= size && (from > 0 || end + 4096 < size) && !written_overlaps(p, size)) {
             Upload u;
             if (!sparse_upload(p, size, from, end, false, u)) {
-                u = dedup_upload(p + from, end - from, (end - from + 15) & ~15ull, 16);
+                u = dedup_upload(p + from, end - from, (end - from + 15) & ~15ull, 16, from);
                 if (u.offset >= from) u.offset -= from, u.ptr -= from;
                 else sparse_upload(p, size, from, end, true, u);  // too near the ring's start to bind at offset - from
             }

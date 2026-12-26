@@ -13,6 +13,17 @@ void copy_async(uint8_t* dst, const uint8_t* src, uint64_t size);
 void copy_async_kept(uint8_t* dst, uint8_t* mid, uint8_t* also, const uint8_t* src, uint64_t size);
 // Whether the two hold the same bytes, now: big ones are compared by the helpers and this thread together.
 bool copy_same(const uint8_t* a, const uint8_t* b, uint64_t size);
+// Copies and checks in pieces, each with a hash of the bytes read (nvn_kept_uploads.cpp). `pieces` holds copy_pieces(size)
+// of them and belongs to the helpers until copy_join.
+struct PieceHash {
+    uint64_t hash = 0;
+    bool differs = false;  // set when the bytes were not those of the hash before
+};
+uint32_t copy_pieces(uint64_t size);
+void copy_async_hashed(uint8_t* dst, const uint8_t* src, uint64_t size, PieceHash* pieces);  // copy_async, with new hashes
+void copy_check(const uint8_t* src, uint64_t size, PieceHash* pieces);  // only read: marks the pieces that differ
+void copy_on_difference(void (*repair)());  // called by copy_join, on its thread, when a check marked any
+void copy_differing(uint8_t* dst, const uint8_t* src, uint64_t size, PieceHash* pieces);  // the marked ones, now
 void copy_join();  // every copy queued so far is done; takes part in what is left
 // Before [p, p + size) of guest memory is written: joins when a queued copy may still read it.
 void copy_before_write(const uint8_t* p, uint64_t size);

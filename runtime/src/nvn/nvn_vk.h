@@ -229,6 +229,9 @@ uint64_t frame_upload_used();
 uint64_t frame_ring_size();  // the slots' upload ring (0: synchronous submits, no ring)
 uint64_t frame_completed();  // the serial of the last retired submit (for free_retired_images)
 Upload frame_upload_alloc(uint64_t size, uint64_t align);
+void frame_wait_submits(uint64_t serial);  // the GPU is done with the submits up to `serial` (they are not retired yet)
+constexpr uint64_t kKeptBlock = 64ull << 20;
+bool kept_block(VkBuffer& buffer, uint8_t*& ptr);  // mapped upload memory of kKeptBlock bytes, never freed (nvn_kept_uploads.cpp)
 VkDescriptorSet frame_descriptor_set(VkDescriptorSetLayout layout);
 // Pipelined: a submit with dispatches is split after the last one; its first part is queued at once and carries the
 // write-backs. frame_plan_split counts the submit's DispatchCompute commands and returns the last top-level list that

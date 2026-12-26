@@ -202,7 +202,8 @@ uint64_t hash_memory(const uint8_t*, uint64_t) { return 0; }
 void forget_image_views(const GpuImage&) {}
 int perf_early_parts() { static const int n = std::getenv("NX_EARLY_SUBMIT") ? std::atoi(std::getenv("NX_EARLY_SUBMIT")) : 0; return n; }
 void gpu_busy_log(uint64_t) {}
-int perf_compare_uploads() { return 0; }
+uint32_t upload_memory_type(uint32_t) { return 0; }
+bool perf_keep_uploads() { return std::getenv("NX_KEEP_UPLOADS") != nullptr; }
 void gpu_busy_retired(uint32_t, uint32_t, bool, uint64_t) {}
 void gpu_busy_part_begin(uint32_t, uint32_t, VkCommandBuffer) {}
 void gpu_busy_part_end(uint32_t, uint32_t, VkCommandBuffer) {}
