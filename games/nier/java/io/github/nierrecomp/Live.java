@@ -41,7 +41,14 @@ final class Live {
 
     private static native void note(String line);
 
+    private static native void battery(long current, int millivolts, int percent, int tenthsCelsius, boolean plugged);
+
     static String read() { return loaded ? state() : ""; }
+
+    /** The battery's state once a second, for the log and the performance test (runtime power_log.cpp). */
+    static void power(long current, int millivolts, int percent, int tenthsCelsius, boolean plugged) {
+        if (loaded) battery(current, millivolts, percent, tenthsCelsius, plugged);
+    }
 
     static void send(int command) { if (loaded) command(command); }
 

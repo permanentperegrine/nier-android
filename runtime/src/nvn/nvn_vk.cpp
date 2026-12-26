@@ -55,6 +55,7 @@ VkFormat g_sc_format = VK_FORMAT_B8G8R8A8_UNORM;
 VkSemaphore g_acquired = VK_NULL_HANDLE, g_rendered = VK_NULL_HANDLE;
 VkBool32 g_depth_clip_control = VK_FALSE;
 bool g_indirect_count = false;  // VK_KHR_draw_indirect_count (P5R's occlusion culling, nvn_occlusion.cpp)
+bool g_load_store_none = false;  // VK_EXT_load_store_op_none (NX_PASS_TRIM, nvn_pass_trim.cpp)
 bool g_list_restart = false;  // VK_EXT_primitive_topology_list_restart (P5R's primitive restart, nvn_draw.cpp)
 // VK_GOOGLE_display_timing: each present carries an id; its frame's origin (the game's logic time, frame_origin_ns)
 // waits here until the driver says when the picture reached the screen.
@@ -231,6 +232,9 @@ bool init() {
     // Draws counted by an occlusion query's result (nvn_occlusion.cpp): core in 1.2, an extension on the Adreno 610.
     const bool indirect_count = has_extension(dext, "VK_KHR_draw_indirect_count");
     if (indirect_count) dexts.push_back("VK_KHR_draw_indirect_count");
+    // Attachments neither loaded nor stored (NX_PASS_TRIM, nvn_pass_trim.cpp).
+    g_load_store_none = has_extension(dext, "VK_EXT_load_store_op_none");
+    if (g_load_store_none) dexts.push_back("VK_EXT_load_store_op_none");
     // When each frame reached the screen (A/V sync, picture_latency_ns). NX_DISPLAY_TIMING=0: not asked.
     const bool display_timing = has_extension(dext, "VK_GOOGLE_display_timing") &&
                                 !(std::getenv("NX_DISPLAY_TIMING") && std::getenv("NX_DISPLAY_TIMING")[0] == '0');
@@ -505,6 +509,7 @@ uint32_t vk_queue_family() { return g_family; }
 bool vk_depth_clip_control() { return g_depth_clip_control; }
 bool vk_indirect_count() { return g_indirect_count; }
 bool vk_list_restart() { return g_list_restart; }
+bool vk_load_store_none() { return g_load_store_none; }
 bool vk_dynamic_rendering() { return g_dynamic_rendering; }
 const VkPhysicalDeviceFeatures& vk_features() { return g_features; }
 bool is_xclipse() {

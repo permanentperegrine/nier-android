@@ -20,13 +20,14 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private DisplayManager displays;
     private SecondScreen second;
     private boolean started;
+    private PowerSampler power;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Live.load();
         String on = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt")).get("NX_SECOND_SCREEN");
         if ("0".equals(on)) return;
-        Live.load();
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
     }
 
@@ -34,6 +35,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     protected void onStart() {
         super.onStart();
         started = true;
+        power = new PowerSampler(this);
         if (displays == null) return;
         displays.registerDisplayListener(this, null);
         update();
@@ -42,6 +44,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     @Override
     protected void onStop() {
         started = false;
+        if (power != null) power.stop();
+        power = null;
         if (displays != null) displays.unregisterDisplayListener(this);
         close();
         super.onStop();
