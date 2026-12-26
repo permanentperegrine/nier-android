@@ -64,6 +64,7 @@ import java.util.Map;
  *   FPS counter off (default) or on (NX_SHOW_FPS)
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
  *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
+ *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
@@ -109,6 +110,12 @@ public class Launcher extends Activity {
             this.labelsEs = labelsEs;
             this.labelsEn = labelsEn;
             this.pick = pick;
+        }
+
+        /** The one with this value; without such a one it stays as it is. */
+        void pick(String value) {
+            for (int k = 0; value != null && k < values.length; k++)
+                if (values[k].equals(value)) pick = k;
         }
     }
 
@@ -385,10 +392,9 @@ public class Launcher extends Activity {
         return "?";
     }
 
-    @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    /** Every setting, each at its default; for the menu during play too (GameMenu). */
+    static List<Option> allOptions() {
+        List<Option> options = new ArrayList<>();
         // The game's texts (runtime language.h): its own language names, as a console lists them.
         options.add(new Option("language", "Idioma de textos y subtítulos", "Text and subtitle language",
                 new String[] {"auto", "en-US", "es", "fr", "de", "it", "ja", "ko", "zh-Hans", "zh-Hant"},
@@ -441,6 +447,8 @@ public class Launcher extends Activity {
                 new String[] {"0", "1"},
                 new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},
                 new String[] {"Shown", "Hidden (while the second screen shows it)"}, 0));
+        options.add(new Option("NX_BACK_MENU", "Botón Atrás en el juego", "Back button in the game", new String[] {"1", "0"},
+                new String[] {"Menú de ajustes", "Botón menos"}, new String[] {"Settings menu", "Minus button"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
                 new String[] {"Activados", "Desactivados"}, new String[] {"On", "Off"}, 0));
         options.add(new Option("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls",
@@ -529,6 +537,14 @@ public class Launcher extends Activity {
                         "Power (switches 60 and 40 fps and distant shadows every 12 s, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "Hidden objects (counts what is drawn but never seen)"}, 0));
+        return options;
+    }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        options.addAll(allOptions());
         build();
     }
 
@@ -775,8 +791,7 @@ public class Launcher extends Activity {
                     else v = "720p";
                 }
             }
-            for (int k = 0; v != null && k < o.values.length; k++)
-                if (o.values[k].equals(v)) o.pick = k;
+            o.pick(v);
         }
         showFastest();
         updateButtons(getWindow().getDecorView());
@@ -1313,12 +1328,8 @@ public class Launcher extends Activity {
         config.putAll(readConfig(new File(dataDir(), "config.txt")));
     }
 
-    void save() {
-        if (!hasAccess()) return;
-        dataDir().mkdirs();
-        if (!dataDir().isDirectory()) return;
-        load();
-        for (Option o : options) config.put(o.key, o.values[o.pick]);
+    /** The lines that follow from RESOLUTION and GRAPHICS. */
+    static void derive(Map<String, String> config) {
         final String res = config.get("RESOLUTION");
         if ("360p".equals(res)) {
             config.put("NX_HANDHELD", "1");
@@ -1346,6 +1357,15 @@ public class Launcher extends Activity {
         final String preset = config.get("GRAPHICS");
         if ("low".equals(preset)) config.put("NX_LOD_BIAS", "1");
         else if ("medium".equals(preset)) config.put("NX_LOD_BIAS", "0.5");
+    }
+
+    void save() {
+        if (!hasAccess()) return;
+        dataDir().mkdirs();
+        if (!dataDir().isDirectory()) return;
+        load();
+        for (Option o : options) config.put(o.key, o.values[o.pick]);
+        derive(config);
         writeConfig(new File(dataDir(), "config.txt"), config);
     }
 

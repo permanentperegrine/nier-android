@@ -12,6 +12,7 @@
 #include <nx/runtime.h>
 
 #include "item_use.h"
+#include "nvn/nvn_live_settings.h"
 #include "platform.h"
 
 namespace nx {
@@ -99,11 +100,10 @@ void vsync_hook(CPU& c) {
 // game sets it: main+9bf670). At 720p that floor was 1056x594 and the Adreno 610 stays there. NX_NIER_MIN_SCALE
 // (0.3..1, default 0.6) is written into the override every frame: on a GPU that keeps up nothing changes.
 void resolution_floor() {
-    static const float floor = [] {
-        const char *e = std::getenv("NX_NIER_MIN_SCALE"), *test = std::getenv("NX_PERF_TEST");
-        const float set = std::clamp(e ? float(std::atof(e)) : 0.6f, 0.3f, 1.0f);
+    const float floor = [] {
+        const float set = float(nvn::live(nvn::Live::MinScale)) / 10000;
         // The speed test compares NX_HOLD_FPS (runtime nvn_gpu_busy.cpp: lowered to hold 60 fps, not 30) down to 75%.
-        return test && test[0] == '1' ? std::max(set, 0.75f) : set;
+        return nvn::live(nvn::Live::Test) == 1 ? std::max(set, 0.75f) : set;
     }();
     if (const uint64_t override_min = (g_main && g_floor_slot_offset) ? ld<uint64_t>(g_main + g_floor_slot_offset) : 0) {
         uint32_t u;

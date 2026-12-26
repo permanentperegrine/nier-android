@@ -5,7 +5,8 @@
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
 // lock. NX_PERF_TEST=2 (its "Power test") compares frame rate limits instead, with the battery's power (power_log.cpp);
-// 3, its "Flicker test", is nvn_flicker_test.cpp.
+// 3, its "Flicker test", is nvn_flicker_test.cpp. The test and the player's own settings can change during play
+// (nvn_live_settings.h): perf_begin_submit takes them.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -19,6 +20,7 @@
 #include "nvn.h"
 #include "nvn_copy_threads.h"
 #include "nvn_flicker_test.h"
+#include "nvn_live_settings.h"
 #include "nvn_setting_history.h"
 #include "nvn_skip_hidden.h"
 #include "nvn_vk.h"
@@ -65,13 +67,16 @@ constexpr Variant kPower[] = {
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
-    static const bool on = std::getenv("NX_PERF_TEST") && std::getenv("NX_PERF_TEST")[0] == '2';
-    return on;
+    return live(Live::Test) == 2;
 }
-const Variant& variant(int k) { return power_test() ? kPower[k] : kVariants[k]; }
+// Within the list: another thread may ask just as the test changes.
+const Variant& variant(int k) {
+    return power_test() ? kPower[std::min(k, int(std::size(kPower)) - 1)] : kVariants[std::min(k, int(std::size(kVariants)) - 1)];
+}
 int variants() { return power_test() ? int(std::size(kPower)) : int(std::size(kVariants)); }
 uint64_t step_ns() { return power_test() ? 12'000'000'000ull : 8'000'000'000ull; }
 uint64_t watts_after_ns() { return power_test() ? 4'000'000'000ull : 3'000'000'000ull; }
+constexpr const char* kTests[] = {"no", "speed", "power", "flicker", "hidden objects"};  // by NX_PERF_TEST
 constexpr uint64_t kSettle = 45;     // frames left out after a change (submits in flight, the dynamic resolution)
 constexpr uint64_t kBusyDraws = 600;  // lighter frames run at the frame limit whatever the variant
 
@@ -89,8 +94,8 @@ uint64_t g_profile_until = 0;
 bool g_profiled = false;
 
 bool test_on() {
-    static const bool on = std::getenv("NX_PERF_TEST") && (std::getenv("NX_PERF_TEST")[0] == '1' || power_test());
-    return on;
+    const int test = live(Live::Test);
+    return test == 1 || test == 2;
 }
 
 bool counted() { return g_step_frames > kSettle && !g_profile_until; }
@@ -157,95 +162,73 @@ void place_threads() {
 }  // namespace
 
 bool perf_trail_split() {
-    static const bool set = !(std::getenv("NX_GPU_TRAIL_SPLIT") && std::getenv("NX_GPU_TRAIL_SPLIT")[0] == '0');
-    return test_on() ? variant(g_variant).trail_split : set;
+    return test_on() ? variant(g_variant).trail_split : live(Live::TrailSplit) != 0;
 }
 
 int perf_early_parts() {
-    static const int set = std::getenv("NX_EARLY_SUBMIT") ? std::clamp(std::atoi(std::getenv("NX_EARLY_SUBMIT")), 0, 3) : 0;
-    return test_on() ? variant(g_variant).early : set;
+    return test_on() ? variant(g_variant).early : live(Live::EarlyParts);
 }
 
 bool perf_late_results() {
-    static const bool set = std::getenv("NX_LATE_RESULTS") && std::getenv("NX_LATE_RESULTS")[0] == '1';
-    return test_on() && !power_test() ? variant(g_variant).late : set;
+    return test_on() && !power_test() ? variant(g_variant).late : live(Live::LateResults) != 0;
 }
 
 // The games' dynamic resolution is made to hold the frame rate (nvn_gpu_busy.cpp). 0: off. How far
 // down it may go is the game's own setting (NieR: NX_NIER_MIN_SCALE).
 bool perf_hold_fps() {
-    static const bool set = std::getenv("NX_HOLD_FPS") && std::atoi(std::getenv("NX_HOLD_FPS")) > 0;
-    return test_on() && !power_test() ? variant(g_variant).hold : set;
+    return test_on() && !power_test() ? variant(g_variant).hold : live(Live::HoldFps) != 0;
 }
 
 bool perf_keep_uploads() {
-    static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::strchr("12", std::getenv("NX_KEEP_UPLOADS")[0]) && *std::getenv("NX_KEEP_UPLOADS");
-    return test_on() && !power_test() ? variant(g_variant).keep : set;
+    return test_on() && !power_test() ? variant(g_variant).keep : live(Live::KeepUploads) != 0;
 }
 
 bool perf_keep_trusted() {
-    static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::getenv("NX_KEEP_UPLOADS")[0] == '2';
-    return test_on() && !power_test() ? variant(g_variant).trusted : set;
+    return test_on() && !power_test() ? variant(g_variant).trusted : live(Live::KeepUploads) == 2;
 }
 
 int perf_skip_hidden() {
     // NX_PERF_TEST=4 and NX_ZERO_DRAWS put their own queries around the same draws.
-    static const int set = [] {
-        const char *e = std::getenv("NX_SKIP_HIDDEN"), *test = std::getenv("NX_PERF_TEST");
-        if (!e || (e[0] != '1' && e[0] != '2') || std::getenv("NX_ZERO_DRAWS") || (test && (test[0] == '3' || test[0] == '4'))) return 0;
-        return e[0] - '0';
-    }();
-    return test_on() && !power_test() ? variant(g_variant).skip : set;
+    static const bool own_queries = std::getenv("NX_ZERO_DRAWS") != nullptr;
+    const int test = live(Live::Test);
+    if (own_queries || test == 3 || test == 4 || !skip_hidden_possible()) return 0;
+    return test == 1 ? variant(g_variant).skip : live(Live::SkipHidden);
 }
 
 bool perf_clears_v2() {
-    static const bool set = std::getenv("NX_CLEARS_V2") && std::getenv("NX_CLEARS_V2")[0] == '1';
-    return test_on() && !power_test() ? variant(g_variant).clears : set;
+    return test_on() && !power_test() ? variant(g_variant).clears : live(Live::Clears) != 0;
 }
 
 bool perf_trail_off() { return test_on() && !power_test() && variant(g_variant).trail_off; }
 
 int perf_map_rate() {
-    static const int set = std::getenv("NX_MAP_RATE") ? std::clamp(std::atoi(std::getenv("NX_MAP_RATE")), 5, 60) : 60;
     const int v = test_on() && !power_test() ? variant(g_variant).map_rate : 0;
-    return v ? v : set;
+    return v ? v : live(Live::MapRate);
 }
 
 bool perf_pass_trim() {
-    static const bool set = std::getenv("NX_PASS_TRIM") && std::getenv("NX_PASS_TRIM")[0] == '1';
-    return test_on() ? variant(g_variant).trim : set;
+    return test_on() ? variant(g_variant).trim : live(Live::PassTrim) != 0;
 }
 
 int perf_frame_cap() {
-    if (test_on() && variant(g_variant).cap) return variant(g_variant).cap;
-    static const int set = [] {  // 30 and 60: the present interval (nvn_queue.cpp, the games' hooks)
-        const char* e = std::getenv("NX_FPS_CAP");
-        const int v = e ? std::atoi(e) : 0;
-        if (v > 30 && v < 60) log("nvn: at most %d frames a second (NX_FPS_CAP)", v);
-        return v > 30 && v < 60 ? v : 0;
-    }();
-    return set;
+    if (const int cap = test_on() ? variant(g_variant).cap : 0) return cap;
+    const int v = live(Live::FpsCap);  // 30 and 60: the present interval (nvn_queue.cpp, the games' hooks)
+    return v > 30 && v < 60 ? v : 0;
 }
 
 int perf_shadows() {
-    static const int set = [] {
-        const char* e = std::getenv("NX_SHADOWS");
-        return e && (e[0] == '0' || e[0] == '2') ? e[0] - '0' : 1;
-    }();
     const int v = test_on() ? variant(g_variant).shadows : -1;
-    return v < 0 ? set : v;
+    return v < 0 ? live(Live::Shadows) : v;
 }
 
 bool perf_test_on() { return test_on(); }
 
 // NX_PERF_TEST, 0: none of the tests. From any thread.
-int perf_test_mode() {
-    static const int mode = std::getenv("NX_PERF_TEST") ? std::atoi(std::getenv("NX_PERF_TEST")) : 0;
-    return mode;
-}
+int perf_test_mode() { return live(Live::Test); }
 
 // For a mark of the player's (games/nier/live.cpp), from any thread: what was on before `at` and until now, a line each.
 void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
+    if (const int test = live(Live::Test); test == 3 || test == 4) log("%s: the %s test is on", prefix, kTests[test]);
     if (!test_on()) return;
     const uint64_t now = plat::monotonic_ns();
     const auto seconds = [&](uint64_t t) { return (double(t) - double(at)) / 1e9; };
@@ -257,7 +240,27 @@ bool perf_time_passes() { return test_on() && !power_test() && g_variant == 2 &&
 
 static void step();
 
+// What the player changed in the game's menu since the last submit. Each goes into the log, whose exported part starts with
+// the marks and these (LogMarks.java). A test starts from nothing, and one that ends says what it has.
+static void take_changes() {
+    const int was = live(Live::Test), next = live_asked(Live::Test);
+    if (was != next && (was == 1 || was == 2)) report();
+    const std::vector<LiveChange> changes = live_take();
+    for (const LiveChange& c : changes) {
+        if (c.which == Live::Test) log("SETTING: %s test -> %s test, frame %llu", kTests[c.from], kTests[c.to], (unsigned long long)g_frame.load());
+        else log("SETTING: %s %d -> %d, frame %llu", c.name, c.from, c.to, (unsigned long long)g_frame.load());
+        if (c.which != Live::Test) continue;
+        std::fill(std::begin(g_sums), std::end(g_sums), Sums{});
+        g_variant = 0, g_step = g_step_from = g_step_frames = g_last_begin = g_profile_until = 0;
+        g_busy = g_profiled = false;
+        g_history.clear();
+        plat::perf_hint_share(100);
+        flicker_restart();
+    }
+}
+
 void perf_begin_submit() {
+    take_changes();
     if (test_on()) step(), g_history.note(g_variant, plat::monotonic_ns());
     flicker_begin_submit(frame_recording_serial());  // NX_PERF_TEST=3
     place_threads();

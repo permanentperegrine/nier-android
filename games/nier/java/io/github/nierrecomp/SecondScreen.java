@@ -27,6 +27,8 @@ final class SecondScreen extends Presentation {
     private Logo logo;
     private Grid grid;
     private Marker marker;
+    private GameMenu menu;
+    Runnable whenBack;  // Back, should it come here and not to the game's window; null: it does nothing
 
     SecondScreen(Context context, Display display) { super(context, display, THEME); }
 
@@ -63,9 +65,26 @@ final class SecondScreen extends Presentation {
         grid = new Grid(getContext());
         both.addView(grid);  // over everything but the veil, which has a stronger one
         both.addView(veil);
+        menu = new GameMenu(getContext(), new Runnable() {
+            @Override
+            public void run() { menu.setVisibility(View.GONE); }
+        });
+        menu.setVisibility(View.GONE);
+        both.addView(menu);
         marker = new Marker(getContext());
         both.addView(marker);  // over all of them: it works everywhere
         setContentView(both);
+    }
+
+    /** The settings over whatever is shown, or away again. */
+    void toggleMenu() {
+        if (menu.getVisibility() == View.VISIBLE) {
+            menu.setVisibility(View.GONE);
+            return;
+        }
+        panel.letGo();
+        menu.open();
+        menu.setVisibility(View.VISIBLE);
     }
 
     /** The logo over the panel, also before there is one to show: then only the menu's paper. No touches meanwhile. */
@@ -102,13 +121,17 @@ final class SecondScreen extends Presentation {
             }
             return true;
         }
-        if (logo.covers() || panel.paused) return true;
+        if (menu.getVisibility() != View.VISIBLE && (logo.covers() || panel.paused)) return true;
         return super.dispatchTouchEvent(e);
     }
 
     // Controller input here would be input the game lost: counted and shown, so a test on a device tells.
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && whenBack != null) {
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) whenBack.run();
+            return true;
+        }
         if (panel != null && e.getAction() == KeyEvent.ACTION_DOWN) panel.stolen();
         return super.dispatchKeyEvent(e);
     }

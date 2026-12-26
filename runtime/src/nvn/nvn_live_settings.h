@@ -1,0 +1,43 @@
+#pragma once
+// The NX_* switches that can change while the game runs (NieR's menu on the back button, GameMenu.java). Each starts as the
+// environment has it; a new value is only asked for with live_ask, from any thread, and taken by the replay between two
+// submits (live_take, perf_begin_submit in nvn_perf_test.cpp), so that a submit is replayed with one value throughout.
+#include <string>
+#include <vector>
+
+namespace nx::nvn {
+
+enum class Live : int {
+    Test,         // NX_PERF_TEST, 0: none
+    SkipHidden,   // NX_SKIP_HIDDEN
+    Clears,       // NX_CLEARS_V2
+    KeepUploads,  // NX_KEEP_UPLOADS
+    LateResults,  // NX_LATE_RESULTS
+    EarlyParts,   // NX_EARLY_SUBMIT
+    PassTrim,     // NX_PASS_TRIM
+    TrailSplit,   // NX_GPU_TRAIL_SPLIT
+    HoldFps,      // NX_HOLD_FPS
+    Shadows,      // NX_SHADOWS
+    MapRate,      // NX_MAP_RATE
+    MinScale,     // NX_NIER_MIN_SCALE, in ten thousandths
+    FpsCap,       // NX_FPS_CAP; 0: not set
+    NoBloom,      // NX_DISABLE_BLOOM
+    HideMinimap,  // NX_HIDE_MINIMAP
+    ShowFps,      // NX_SHOW_FPS
+    kCount
+};
+
+int live(Live k);  // from any thread; the environment is read with the first call
+
+enum class LiveAnswer { Taken, Restart };  // Restart: not one of these, or not from the value the game started with
+LiveAnswer live_ask(const std::string& name, const std::string& value);
+int live_asked(Live k);  // what it will be after the next live_take
+
+struct LiveChange {
+    Live which;
+    const char* name;
+    int from, to;
+};
+std::vector<LiveChange> live_take();  // what was asked for since the last call is on from now
+
+}  // namespace nx::nvn

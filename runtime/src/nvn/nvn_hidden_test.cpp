@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "nvn_draw_state.h"
+#include "nvn_live_settings.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -56,8 +57,7 @@ std::map<std::string, Pass> g_passes;
 std::map<std::string, Object> g_objects;  // pass and object
 
 bool on() {
-    static const bool v = std::getenv("NX_PERF_TEST") && std::getenv("NX_PERF_TEST")[0] == '4';
-    return v;
+    return live(Live::Test) == 4;
 }
 
 void report() {
@@ -122,8 +122,8 @@ void read_samples() {
 }  // namespace
 
 void hidden_begin_submit(VkCommandBuffer cb, uint64_t serial) {
-    if (!on()) return;
     g_now = -1;
+    if (!on()) return;
     const uint64_t at = g_submits++ % kEvery;
     if (g_samples[0].waiting && g_samples[1].waiting && frame_completed() >= g_samples[1].serial) read_samples();
     const uint64_t t = plat::monotonic_ns();

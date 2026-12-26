@@ -9,6 +9,7 @@
 namespace nx::nvn {
 
 bool flicker_test_on();
+void flicker_restart();  // the test was switched on or off: nothing kept from before counts
 // On the replaying thread, under the GPU lock.
 void flicker_begin_submit(uint64_t serial);          // the serial it will get
 void flicker_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, uint64_t indices, uint32_t count);  // g_state holds its buffers

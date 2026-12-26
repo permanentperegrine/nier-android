@@ -652,7 +652,7 @@ void pace_present(int interval) {
                               std::atoi(std::getenv("NX_FPS_CAP")) <= 30;
     static int told = -1;
     if (cap != told) {  // the time a frame's work may take; a game that falls back to 30 by itself is still pushed to 60
-        if (cap) plat::display_rate_for(cap);
+        if (cap || told > 0) plat::display_rate_for(cap ? cap : 60);
         plat::perf_hint_target(cap ? 1'000'000'000 / cap : cap30 ? 33'333'333 : 16'666'667);
         told = cap;
     }
