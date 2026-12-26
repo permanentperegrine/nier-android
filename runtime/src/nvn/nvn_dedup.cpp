@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
 
 namespace nx::nvn {
@@ -29,7 +30,7 @@ struct Entry {
 };
 // By host address; several sizes of one address are rare, so the latest one is kept.
 std::map<const uint8_t*, Entry> g_copies;
-uint64_t g_saved = 0, g_copied = 0;
+uint64_t g_saved = 0, g_copied = 0, g_covered = 0;  // g_covered: of g_saved, parts of a bigger copy
 
 // In front of the map (a tree walk per bound buffer of every draw, and most are hits): a slot per address hash with a
 // copy of that address's entry in g_copies. A slot of the current generation always equals the map's entry: both are
@@ -96,6 +97,18 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         g_saved += padded;
         return e->upload;
     }
+    // Vertices: a copy that holds more than these bytes serves as well (nothing reads past what a draw fetches). NieR's
+    // draws fetch overlapping parts of the same pools. The map keeps the bigger copy.
+    if (!off && g_upload_kind == kUploadVertex) {
+        if (auto it = g_copies.upper_bound(p); it != g_copies.begin()) {
+            const auto& [from, big] = *std::prev(it);
+            const uint64_t at = uint64_t(p - from);
+            if (at + size <= big.size && (big.upload.offset + at) % align == 0) {
+                g_saved += padded, g_covered += padded;
+                return {big.upload.buffer, big.upload.offset + at, big.upload.ptr + at};
+            }
+        }
+    }
     Upload u;
     if (g_upload_kind != kUploadOther && cache_upload(p, size, padded, align, u)) {  // nvn_buffer_cache.cpp
         g_copies[p] = {size, padded, u};
@@ -103,7 +116,7 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         return u;
     }
     u = upload_alloc(padded, align);
-    std::memcpy(u.ptr, p, size);
+    copy_async(u.ptr, p, size);  // helper threads (nvn_copy_threads.cpp): u.ptr must not be read before copy_join
     if (padded > size) std::memset(u.ptr + size, 0, padded - size);
     if (upload_stats_on()) count_copy(p, size);
     g_copies[p] = {size, padded, u};
@@ -112,9 +125,40 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
     return u;
 }
 
-void dedup_reset() { g_copies.clear(), g_generation++; }
+// Parts of a vertex pool at their own places in one allocation, for draws whose copy lies too near a buffer's start to be
+// bound at (offset - from). Each of those draws used to take [0, end) of the pool for itself: many MB for a few KB of
+// vertices. In a spill buffer, where every offset is small, that filled buffer after buffer (scene loads on the Thor,
+// and 20 GB in 60 frames with NX_BUFFER_CACHE=1).
+struct Sparse {
+    Upload upload;  // the pool's first byte
+    uint64_t extent = 0;
+    std::vector<std::pair<uint64_t, uint64_t>> filled;  // [from, end) of the pool, copied
+};
+static std::unordered_map<const uint8_t*, Sparse> g_sparse;  // by the pool's address, this submit's
+
+bool sparse_upload(const uint8_t* pool, uint64_t size, uint64_t from, uint64_t end, bool make, Upload& out) {
+    auto it = g_sparse.find(pool);
+    if (it == g_sparse.end() || it->second.extent < end) {
+        if (!make) return false;
+        const uint64_t extent = size <= (16ull << 20) ? size : end;  // room for the pool's other draws
+        const Upload u = upload_alloc((extent + 15) & ~15ull, 16);
+        it = g_sparse.insert_or_assign(pool, Sparse{u, extent, {}}).first;
+    }
+    Sparse& s = it->second;
+    out = s.upload;
+    for (const auto& [lo, hi] : s.filled)
+        if (lo <= from && end <= hi) return true;
+    frame_guest_read(pool + from, end - from, kReadVertex);
+    copy_async(s.upload.ptr + from, pool + from, end - from);
+    s.filled.push_back({from, end});
+    return true;
+}
+
+void dedup_reset() { g_copies.clear(), g_sparse.clear(), g_generation++; }
 
 void dedup_invalidate(const uint8_t* p, uint64_t size) {
+    if (!g_sparse.empty())  // earlier draws keep the old bytes: later ones get an allocation of their own
+        std::erase_if(g_sparse, [&](const auto& s) { return s.first < p + size && s.first + s.second.extent > p; });
     // Entries starting before p may still reach into it: look back over the few that can.
     auto it = g_copies.lower_bound(p + size);
     while (it != g_copies.begin()) {
@@ -153,8 +197,9 @@ std::array<uint8_t, 0x1000> driver_constants(ShaderStage stage, int st) {
 
 void dedup_log() {
     if (g_copied + g_saved)
-        log("nvn: uploads copied %.1f MB, reused %.1f MB", double(g_copied) / 1e6, double(g_saved) / 1e6);
-    g_copied = g_saved = 0;
+        log("nvn: uploads copied %.1f MB, reused %.1f MB (%.1f MB as parts of a bigger copy)", double(g_copied) / 1e6,
+            double(g_saved) / 1e6, double(g_covered) / 1e6);
+    g_copied = g_saved = g_covered = 0;
     static const char* names[kUploadKinds] = {"other", "vertex", "index", "uniform/storage"};
     for (int k = 0; k < kUploadKinds; k++) {
         KindStats& s = g_kind[k];

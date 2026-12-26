@@ -66,6 +66,11 @@ import java.util.Map;
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
  *               the drawn left stick and the camera drag go for the same thumb travel (platform_android_input.cpp)
+ *   copies on several cores  NX_COPY_THREADS: helpers for the upload copies (auto, default: 2 with 6 cores or more; 0 off)
+ *   drawing on its own thread  experimental: NX_REPLAY_THREAD=1 replays the game's commands beside the game, not in it
+ *   GPU hang diagnosis  detailed (NX_GPU_TRAIL_SPLIT=1, default: the G-buffer pass is cut so that a hang can be placed)
+ *               or reduced (0: whole passes, less work for the GPU)
+ *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
  *   gamepad     physical controller buttons by position, Nintendo (NX_GAMEPAD_LAYOUT=0, default: the bottom button is
  *               B) or by label, Xbox / PC (1: the bottom button is A)
  * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), installs
@@ -448,6 +453,20 @@ public class Launcher extends Activity {
                         "128 MB (Mapas grandes / 8 GB+ RAM)", "256 MB (12 GB+ RAM)"},
                 new String[] {"Automatic (by the device's RAM)", "64 MB (4-6 GB devices)",
                         "128 MB (Large maps / 8 GB+ RAM)", "256 MB (12 GB+ RAM)"}, 0));
+        options.add(new Option("NX_COPY_THREADS", "Copias en varios núcleos", "Copies on several cores",
+                new String[] {"auto", "0", "1", "2", "3"},
+                new String[] {"Automático", "Desactivado", "1 núcleo más", "2 núcleos más", "3 núcleos más"},
+                new String[] {"Automatic", "Off", "1 more core", "2 more cores", "3 more cores"}, 0));
+        options.add(new Option("NX_REPLAY_THREAD", "Dibujo en un hilo aparte (experimental)",
+                "Drawing on its own thread (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
+        options.add(new Option("NX_GPU_TRAIL_SPLIT", "Diagnóstico de bloqueos de la GPU", "GPU hang diagnosis",
+                new String[] {"1", "0"},
+                new String[] {"Detallado (normal)", "Reducido (más rápido, experimental)"},
+                new String[] {"Detailed (normal)", "Reduced (faster, experimental)"}, 0));
+        options.add(new Option("NX_GPU_TURBO", "GPU a máxima frecuencia", "GPU at full clock", new String[] {"0", "1"},
+                new String[] {"Desactivada", "Activada (más calor y batería)"},
+                new String[] {"Off", "On (more heat and battery use)"}, 0));
         build();
     }
 

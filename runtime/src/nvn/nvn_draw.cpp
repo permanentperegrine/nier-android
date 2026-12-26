@@ -1093,7 +1093,7 @@ void linear_targets_write_back(VkCommandBuffer cb) {  // before the submit ends,
                            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, uint32_t(to.size()), to.data());
     for (const Copy& c : todo) {
         const uint64_t size = uint64_t(c.tx->stride) * (c.tx->height - 1) + uint64_t(c.tx->width) * c.texel;
-        Upload up = upload_alloc(size, 16);
+        Upload up = replay::results_upload(size);
         VkBufferImageCopy r{};
         r.bufferOffset = up.offset;
         r.bufferRowLength = c.tx->stride / c.texel;

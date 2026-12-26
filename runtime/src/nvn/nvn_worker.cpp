@@ -36,6 +36,8 @@ bool enabled() {
 
 void run() {
     plat::set_thread_name("nvn replay");
+    plat::perf_hint_thread();  // the longest part of a frame now runs here (perf_hint.cpp)
+    plat::place_fast_cores();
     for (;;) {
         std::pair<uint64_t, std::function<void()>> job;
         {

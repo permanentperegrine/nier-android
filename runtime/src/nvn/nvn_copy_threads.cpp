@@ -1,0 +1,215 @@
+// Upload copies on helper threads. A replayed frame copies 55-90 MB of vertices, indices and constants from guest
+// memory to the upload ring in NieR's busy scenes. The ring is uncached (write-combined) memory on Adreno, where one
+// core writes a few GB/s, so on an AYN Thor (Snapdragon 8 Gen 2) the replay took ~0.24 ms per MB: most of the 17-25 ms
+// that held those scenes at 26-34 fps, on one core, with four other big cores mostly idle. Nothing on the replay thread
+// looks at the copied bytes, so the big copies go to a queue which helper threads empty while the replay goes on
+// recording, and everything is joined before the GPU is given a command buffer that reads them.
+//
+// The queue has one producer (the replay, under the GPU lock) and several consumers. A slot is taken by advancing
+// g_tail and is free again when its copy is done, so a slot in use always describes a copy that may still be running:
+// that is what copy_before_write looks through. The producer never waits for a helper to wake up: when the queue is full
+// it copies itself, and copy_join takes the copies that nobody started.
+//
+// NX_COPY_THREADS=<n>: helpers, 0-4 (0: off). Default ("auto"): 2 on Android devices with at least 6 cores, else 0.
+#include "nvn_copy_threads.h"
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <thread>
+
+#include <nx/runtime.h>
+
+#include "platform.h"
+
+namespace nx::nvn {
+
+namespace {
+
+constexpr uint32_t kSlots = 1024;
+constexpr uint64_t kSmall = 4096;        // up to this a copy costs about as much as queueing it
+constexpr uint64_t kPiece = 128 * 1024;  // bigger copies are cut, so that several cores share them
+constexpr uint64_t kWakeBytes = 64 * 1024;       // a sleeping helper is woken for this much, not for every copy
+constexpr uint64_t kSpinNs = 50'000;             // how long an idle helper looks for work before it sleeps
+
+struct Copy {
+    std::atomic<bool> busy{false};  // queued or running
+    uint8_t* dst = nullptr;
+    const uint8_t* src = nullptr;
+    uint64_t size = 0;
+};
+Copy g_copies[kSlots];
+alignas(64) std::atomic<uint64_t> g_head{0};     // next slot to fill
+alignas(64) std::atomic<uint64_t> g_tail{0};     // next slot to take
+alignas(64) std::atomic<uint64_t> g_pending{0};  // queued and not done
+// Never destroyed: helpers may be asleep on them when the process ends.
+std::mutex& g_lock = *new std::mutex;
+std::condition_variable& g_cv = *new std::condition_variable;
+std::atomic<uint32_t> g_asleep{0};
+
+// The producer's own.
+uint64_t g_oldest = 0;                  // every slot before this one is done
+uint64_t g_unannounced = 0;             // bytes queued since a helper was last woken
+const uint8_t* g_lo = nullptr;          // span of the sources queued since the last join
+const uint8_t* g_hi = nullptr;
+struct Stats {
+    uint64_t queued = 0, queued_bytes = 0, inline_bytes = 0, joins = 0, join_ns = 0, before_writes = 0;
+} g_stats;
+std::atomic<uint64_t> g_helped_bytes{0}, g_helper_ns{0};
+
+void relax() {
+#if defined(__aarch64__)
+    __asm__ __volatile__("isb");  // ~20 cycles on Cortex-A7xx, where yield is a nop
+#else
+    std::this_thread::yield();
+#endif
+}
+
+// One queued copy, if there is one. Returns its size, 0 when the queue is empty.
+uint64_t take_one() {
+    uint64_t t = g_tail.load(std::memory_order_relaxed);
+    do {
+        if (t >= g_head.load(std::memory_order_acquire)) return 0;
+    } while (!g_tail.compare_exchange_weak(t, t + 1, std::memory_order_acq_rel, std::memory_order_relaxed));
+    Copy& c = g_copies[t % kSlots];
+    const uint64_t size = c.size;
+    std::memcpy(c.dst, c.src, size);
+#if defined(__aarch64__)
+    // The barrier the driver issues before it starts the GPU runs on the replay's core and does not drain this core's
+    // write-combining buffer.
+    __asm__ __volatile__("dsb st" ::: "memory");
+#endif
+    c.busy.store(false, std::memory_order_release);
+    g_pending.fetch_sub(1, std::memory_order_release);
+    return size;
+}
+
+bool work() { return g_tail.load(std::memory_order_seq_cst) < g_head.load(std::memory_order_seq_cst); }
+
+void helper() {
+    plat::set_thread_name("nvn copy");
+    for (uint64_t naps = 0;; naps++) {
+        if (naps % 256 == 0) plat::place_fast_cores();  // again now and then: Android moves threads between cpusets
+        uint64_t idle_from = 0;
+        for (;;) {
+            const uint64_t t0 = plat::monotonic_ns();
+            if (uint64_t n = take_one()) {
+                g_helped_bytes.fetch_add(n, std::memory_order_relaxed);
+                g_helper_ns.fetch_add(plat::monotonic_ns() - t0, std::memory_order_relaxed);
+                idle_from = 0;
+                continue;
+            }
+            if (!idle_from) idle_from = t0;
+            if (t0 - idle_from > kSpinNs) break;
+            for (int k = 0; k < 16; k++) relax();
+        }
+        std::unique_lock lk(g_lock);
+        g_asleep.fetch_add(1, std::memory_order_seq_cst);
+        g_cv.wait(lk, work);
+        g_asleep.fetch_sub(1, std::memory_order_seq_cst);
+    }
+}
+
+void queue(uint8_t* dst, const uint8_t* src, uint64_t size) {
+    const uint64_t h = g_head.load(std::memory_order_relaxed);
+    Copy& c = g_copies[h % kSlots];
+    if (c.busy.load(std::memory_order_acquire)) {  // full: a copy a lap ago is still not done
+        std::memcpy(dst, src, size);
+        g_stats.inline_bytes += size;
+        return;
+    }
+    c.dst = dst, c.src = src, c.size = size;
+    c.busy.store(true, std::memory_order_relaxed);
+    g_pending.fetch_add(1, std::memory_order_relaxed);
+    g_head.store(h + 1, std::memory_order_seq_cst);
+    g_stats.queued++, g_stats.queued_bytes += size;
+    if (!g_lo || src < g_lo) g_lo = src;
+    if (src + size > g_hi) g_hi = src + size;
+    g_unannounced += size;
+    if (g_unannounced >= kWakeBytes && g_asleep.load(std::memory_order_seq_cst)) {
+        g_unannounced = 0;
+        { std::lock_guard lk(g_lock); }  // pairs with the sleeper's check of the queue
+        g_cv.notify_one();
+    }
+}
+
+}  // namespace
+
+uint32_t copy_threads() {
+    static const uint32_t n = [] {
+        const uint32_t cores = std::thread::hardware_concurrency();
+        const char* e = std::getenv("NX_COPY_THREADS");
+        uint32_t k = 0;
+        if (e && *e >= '0' && *e <= '9') {
+            k = uint32_t(std::clamp(std::atoi(e), 0, 4));
+        } else {
+#if defined(__ANDROID__)
+            k = cores >= 6 ? 2 : 0;
+#endif
+        }
+        for (uint32_t i = 0; i < k; i++) std::thread(helper).detach();
+        log("nvn: upload copies on %u helper threads (%u cores, NX_COPY_THREADS)", k, cores);
+        return k;
+    }();
+    return n;
+}
+
+void copy_async(uint8_t* dst, const uint8_t* src, uint64_t size) {
+    if (size <= kSmall || !copy_threads()) {
+        std::memcpy(dst, src, size);
+        g_stats.inline_bytes += size;
+        return;
+    }
+    while (size > kPiece + kPiece / 2) {
+        queue(dst, src, kPiece);
+        dst += kPiece, src += kPiece, size -= kPiece;
+    }
+    queue(dst, src, size);
+}
+
+void copy_join() {
+    if (!g_lo) return;  // nothing queued since the last join
+    const uint64_t t0 = plat::monotonic_ns();
+    while (take_one()) {
+    }
+    for (uint32_t spins = 0; g_pending.load(std::memory_order_acquire); spins++) {
+        if (spins < 4096) relax();
+        else plat::yield();  // a helper lost its core in the middle of a copy
+    }
+    g_lo = g_hi = nullptr, g_unannounced = 0;
+    g_stats.joins++, g_stats.join_ns += plat::monotonic_ns() - t0;
+}
+
+void copy_before_write(const uint8_t* p, uint64_t size) {
+    if (!g_lo || !size || p >= g_hi || p + size <= g_lo) return;
+    if (!g_pending.load(std::memory_order_acquire)) return;
+    const uint64_t h = g_head.load(std::memory_order_relaxed);
+    g_oldest = std::max(g_oldest, h > kSlots ? h - kSlots : 0);
+    while (g_oldest < h && !g_copies[g_oldest % kSlots].busy.load(std::memory_order_acquire)) g_oldest++;
+    for (uint64_t k = g_oldest; k < h; k++) {
+        const Copy& c = g_copies[k % kSlots];
+        if (c.busy.load(std::memory_order_acquire) && c.src < p + size && c.src + c.size > p) {
+            g_stats.before_writes++;
+            copy_join();
+            return;
+        }
+    }
+}
+
+void copy_log(uint64_t frames) {
+    const uint64_t helped = g_helped_bytes.exchange(0), ns = g_helper_ns.exchange(0);
+    if (g_stats.queued && frames) {
+        const double f = double(frames);
+        log("nvn: upload copies per frame: %.2f MB queued in %.0f copies (%.2f MB done by the helpers in %.2f ms of "
+            "their time), %.2f MB copied by the replay itself; %.1f joins, %.2f ms, %.1f before a guest write",
+            double(g_stats.queued_bytes) / 1e6 / f, double(g_stats.queued) / f, double(helped) / 1e6 / f,
+            double(ns) / 1e6 / f, double(g_stats.inline_bytes) / 1e6 / f, double(g_stats.joins) / f,
+            double(g_stats.join_ns) / 1e6 / f, double(g_stats.before_writes) / f);
+    }
+    g_stats = {};
+}
+
+}  // namespace nx::nvn
