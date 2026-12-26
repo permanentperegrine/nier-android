@@ -33,7 +33,8 @@ constexpr uint32_t kSlots = 1024;
 constexpr uint64_t kSmall = 4096;        // up to this a copy costs about as much as queueing it
 constexpr uint64_t kPiece = 128 * 1024;  // bigger copies are cut, so that several cores share them
 constexpr uint64_t kWakeBytes = 64 * 1024;       // a sleeping helper is woken for this much, not for every copy
-constexpr uint64_t kSpinNs = 50'000;             // how long an idle helper looks for work before it sleeps
+constexpr uint64_t kBacklog = 8;                // copies waiting before a second helper is woken beside the first
+constexpr uint64_t kSpinNs = 100'000;            // how long an idle helper looks for work before it sleeps
 
 struct Copy {
     std::atomic<bool> busy{false};  // queued or running
@@ -56,7 +57,7 @@ uint64_t g_unannounced = 0;             // bytes queued since a helper was last 
 const uint8_t* g_lo = nullptr;          // span of the sources queued since the last join
 const uint8_t* g_hi = nullptr;
 struct Stats {
-    uint64_t queued = 0, queued_bytes = 0, inline_bytes = 0, joins = 0, join_ns = 0, before_writes = 0;
+    uint64_t wakes = 0, queued = 0, queued_bytes = 0, inline_bytes = 0, joins = 0, join_ns = 0, before_writes = 0;
 } g_stats;
 std::atomic<uint64_t> g_helped_bytes{0}, g_helper_ns{0};
 
@@ -129,7 +130,12 @@ void queue(uint8_t* dst, const uint8_t* src, uint64_t size) {
     if (!g_lo || src < g_lo) g_lo = src;
     if (src + size > g_hi) g_hi = src + size;
     g_unannounced += size;
-    if (g_unannounced >= kWakeBytes && g_asleep.load(std::memory_order_seq_cst)) {
+    if (g_unannounced < kWakeBytes) return;
+    const uint32_t asleep = g_asleep.load(std::memory_order_seq_cst);
+    // One awake that keeps up is enough: waking the others for every 64 KB, to find the queue empty and sleep again, cost
+    // the replay thread ~5% (a futex call each). One about to sleep looks at the queue once more first.
+    if (asleep && (asleep >= copy_threads() || h + 1 >= g_tail.load(std::memory_order_relaxed) + kBacklog)) {
+        g_stats.wakes++;
         g_unannounced = 0;
         { std::lock_guard lk(g_lock); }  // pairs with the sleeper's check of the queue
         g_cv.notify_one();
@@ -204,10 +210,11 @@ void copy_log(uint64_t frames) {
     if (g_stats.queued && frames) {
         const double f = double(frames);
         log("nvn: upload copies per frame: %.2f MB queued in %.0f copies (%.2f MB done by the helpers in %.2f ms of "
-            "their time), %.2f MB copied by the replay itself; %.1f joins, %.2f ms, %.1f before a guest write",
+            "their time), %.2f MB copied by the replay itself; %.1f joins, %.2f ms, %.1f before a guest write, %.1f wakes",
             double(g_stats.queued_bytes) / 1e6 / f, double(g_stats.queued) / f, double(helped) / 1e6 / f,
             double(ns) / 1e6 / f, double(g_stats.inline_bytes) / 1e6 / f, double(g_stats.joins) / f,
-            double(g_stats.join_ns) / 1e6 / f, double(g_stats.before_writes) / f);
+            double(g_stats.join_ns) / 1e6 / f, double(g_stats.before_writes) / f,
+            double(g_stats.wakes) / f);
     }
     g_stats = {};
 }

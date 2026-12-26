@@ -5,6 +5,7 @@
 // BC6H (HDR) is not decoded: its images stay unsupported, and are logged.
 // NX_FORCE_BC_DECODE=1: decode even where the GPU has BC (checking it on the Mac against the native path).
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 
@@ -202,7 +203,7 @@ bool bc_view_format(const GpuImage& img, uint32_t nvn, VkFormat& out) {
     return true;
 }
 
-bool bc_host_decode(uint32_t nvn_format) {
+static bool host_decode(uint32_t nvn_format) {
     Kind k = kind(nvn_format);
     if (k == kNone || k == kBc6) return false;
     static const bool force = std::getenv("NX_FORCE_BC_DECODE") != nullptr;
@@ -215,6 +216,15 @@ bool bc_host_decode(uint32_t nvn_format) {
         if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) return true;
     }
     return false;
+}
+
+// Asked for every texture of every draw, and the driver with it: each format's answer is kept.
+bool bc_host_decode(uint32_t nvn_format) {
+    static std::atomic<uint8_t> known[256];  // 0: not asked yet, 1: no, 2: yes
+    if (nvn_format >= 256 || !vk_device()) return host_decode(nvn_format);
+    uint8_t k = known[nvn_format].load(std::memory_order_relaxed);
+    if (!k) known[nvn_format].store(k = host_decode(nvn_format) ? 2 : 1, std::memory_order_relaxed);
+    return k == 2;
 }
 
 VkFormat bc_decoded_format(uint32_t nvn_format) {
