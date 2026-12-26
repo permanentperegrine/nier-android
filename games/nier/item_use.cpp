@@ -132,6 +132,15 @@ bool player_present() {
     return since && played >= since + 60 && g_frame.load(std::memory_order_relaxed) < played + kPausedFrames;
 }
 
+// Either of these two flags: with them the game's own code leaves out its notices and the marks on its map, has no pause
+// menu but only the pause, and, it seems, offers to skip (main+631184, +6c8164, +7cf270). They were never set in the 300 pauses, loads
+// and returns to play that the logs from a device have; a scene has not been recorded yet. The play itself goes on meanwhile.
+bool in_event(uint32_t (&flags)[2]) {
+    const uint64_t at = g_played.load(std::memory_order_relaxed) ? ld<uint64_t>(g_flags) : 0;
+    flags[0] = at ? ld<uint32_t>(at) : 0, flags[1] = at ? ld<uint32_t>(at + 4) : 0;
+    return (flags[0] & 0x60000000u) != 0;
+}
+
 // The play has stopped with these two flags set: so in each of the loads recorded on a device, from the menu's "load" to the
 // first frame of play.
 bool loading() {
