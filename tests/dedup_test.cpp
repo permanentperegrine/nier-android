@@ -43,6 +43,8 @@ uint32_t index_size(uint32_t type) { return type == 0 ? 1 : type == 1 ? 2 : 4; }
 uint64_t hash_memory(const uint8_t*, uint64_t) { return 0; }
 static bool g_keep = false;
 bool perf_keep_uploads() { return g_keep; }
+bool g_trust = false;
+bool perf_keep_trusted() { return g_trust; }
 bool async_gpu() { return true; }
 struct Want {
     const uint8_t* at;
@@ -158,6 +160,32 @@ int main() {
     }
     frame_wait_submits(g_serial);
     dedup_log(), kept_log();
+    // NX_KEEP_UPLOADS=2: a change shows within three submits, and at once when the submit before did not draw it. The
+    // GPU's view is compared here, not by frame_wait_submits.
+    g_trust = true;
+    std::vector<std::vector<uint8_t>> meshes(8, std::vector<uint8_t>(50000, 1));
+    int late = 0, unchecked = 0;
+    for (int submit = 0; submit < 4000; submit++) {
+        auto& mesh = meshes[size_t(submit / 500)];  // one that changed is not kept for a while
+        const int round = submit / 500, at = submit % 500;
+        g_used = 0;
+        dedup_reset(), kept_begin_submit();
+        const bool skipped = round % 2 && at == 200;  // the odd ones are not drawn while they change
+        if (at == 200 + (round % 2 ? 0 : round / 2)) mesh[submit % mesh.size()]++, late = 0;
+        if (skipped) {  // one without the mesh
+            g_serial++;
+            continue;
+        }
+        g_upload_kind = kUploadVertex;
+        const Upload u = dedup_upload(mesh.data(), mesh.size(), mesh.size(), 16, 0);
+        copy_join();
+        ++g_serial;
+        if (std::memcmp(u.ptr, mesh.data(), mesh.size()) == 0) { late = 0; continue; }
+        unchecked++;
+        if (++late > 3 || round % 2) return std::printf("submit %d: an old copy %d times\n", submit, late), 1;
+    }
+    kept_log();
+    if (!unchecked) return std::printf("every copy was checked\n"), 1;
     std::printf("ok: %llu draws, %llu from a shared pool copy, %llu known index spans\n", (unsigned long long)draws,
                 (unsigned long long)sparse, (unsigned long long)spans);
     return 0;

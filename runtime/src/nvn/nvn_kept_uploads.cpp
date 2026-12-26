@@ -10,6 +10,11 @@
 // submits before this one that read the copy are waited for, the changed pieces are copied again (repair), and the
 // range goes back to the ring for a while. That wait should be rare: data that changes does not get here.
 //
+// NX_KEEP_UPLOADS=2 checks less: a copy found right kTrusted times in a row is checked in one submit of four from then
+// on, so a change may be seen up to three submits late. In a whole session on a Thor (log 31) no kept copy ever changed.
+// Every copy is checked again for a while after one did change, and any that the submit before did not draw (its memory may
+// have been given to something else since).
+//
 // Nothing relies on being told about guest writes, unlike page protection, which also makes system calls that write into
 // a protected page fail (a file read into a pool). The older NX_BUFFER_CACHE hashed on the replay thread, and its copies
 // lay too near a buffer's start: a draw binds a vertex pool at (offset - from), so a copy needs `from` bytes before it.
@@ -41,6 +46,8 @@ constexpr uint64_t kStale = 600;          // submits without a draw that asks fo
 constexpr uint64_t kStaleWhenFull = 30;
 constexpr uint64_t kChangedWait = 600;    // submits in the ring after the bytes changed; doubled each time
 constexpr uint64_t kFullWait = 60;
+constexpr uint32_t kTrusted = 60;
+constexpr uint64_t kWary = 120;           // submits, after a change
 
 struct Slot {
     uint32_t block = 0;
@@ -63,6 +70,7 @@ struct Entry {
     std::unique_ptr<PieceHash[]> pieces;  // written by the helpers until the join
     uint32_t copies = 0;                  // made in a row with hashes; a slot after two that were the same
     uint32_t changes = 0;
+    uint32_t right = 0;                   // checks passed since the slot was filled
     uint64_t padded = 0;
     Slot slot;
     uint64_t asked = 0, until = 0;        // submits (g_submits): the last that asked, and in the ring until this one
@@ -82,10 +90,11 @@ struct Retired {
     Slot slot;
 };
 std::vector<Retired> g_retired;
-uint64_t g_submits = 1, g_used = 0;
+uint64_t g_submits = 1, g_used = 0, g_wary_until = 0;
 bool g_full = false, g_no_memory = false;
 
 struct {
+    uint64_t trusted_bytes = 0;
     uint64_t submits = 0, checked = 0, checked_bytes = 0, made = 0, repaired = 0, waits = 0, full = 0;
 } g_count;
 
@@ -153,7 +162,7 @@ void give_back(const Slot& s) {
 // Its slot is free once the submits that read it are done.
 void drop_slot(Entry& e) {
     if (e.slot.size) g_retired.push_back({e.bound, e.slot});
-    e.slot = {}, e.copies = 0;
+    e.slot = {}, e.copies = 0, e.right = 0;
 }
 
 void changed(Entry& e) {
@@ -179,6 +188,7 @@ void repair() {
     for (const auto& [key, e] : g_checked)
         if (e->slot.size && !same_as_before(*e, key.size)) serial = std::max(serial, e->bound_before);
     frame_wait_submits(serial), g_count.waits++;
+    g_wary_until = g_submits + kWary;
     for (const auto& [key, e] : g_checked) {
         if (!e->slot.size || same_as_before(*e, key.size)) continue;
         copy_differing(g_blocks[e->slot.block].ptr + e->slot.offset, key.p, key.size, e->pieces.get());
@@ -197,16 +207,23 @@ bool kept_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t alig
     Entry& e = g_entries[{p, size}];
     // Asked for again in one submit: the guest wrote it in between. Earlier draws read the slot as it was.
     if (e.asked == g_submits) return false;
+    const bool drawn_before = e.asked + 1 == g_submits;
     e.asked = g_submits;
     if (g_submits < e.until) return false;
     if (e.padded != padded) drop_slot(e), e.padded = padded;
     if (e.slot.size) {
         if (e.slot.offset < from) return false;
         e.bound_before = e.bound, e.bound = frame_recording_serial();
-        g_checked.push_back({{p, size}, &e});
-        clear_marks(e, size);  // the copy into the slot may have found newer bytes than the one before it
-        copy_check(p, size, e.pieces.get());
         g_count.checked++, g_count.checked_bytes += size;
+        if (e.right >= kTrusted && drawn_before && g_submits >= g_wary_until && perf_keep_trusted() &&
+            (g_submits + (uintptr_t(p) >> 8)) % 4) {
+            g_count.trusted_bytes += size;
+        } else {
+            g_checked.push_back({{p, size}, &e});
+            clear_marks(e, size);  // the copy into the slot may have found newer bytes than the one before it
+            copy_check(p, size, e.pieces.get());
+            e.right++;  // taken back by repair (drop_slot) when it was not
+        }
         const Block& b = g_blocks[e.slot.block];
         out = {b.buffer, e.slot.offset, b.ptr + e.slot.offset};
         return true;
@@ -260,9 +277,10 @@ void kept_begin_submit() {
 
 void kept_log() {
     if (g_count.submits && (g_count.checked || g_count.made || g_count.full))
-        log("nvn: kept uploads per submit: %.2f MB in %.0f copies not made again; %llu new ones, %llu changed and copied "
+        log("nvn: kept uploads per submit: %.2f MB in %.0f copies not made again (%.2f MB of it not checked); %llu new ones, %llu changed and copied "
             "again (%llu waits for the GPU), %llu without room; %zu ranges known, %.1f of %zu MB in use",
             double(g_count.checked_bytes) / 1e6 / double(g_count.submits), double(g_count.checked) / double(g_count.submits),
+            double(g_count.trusted_bytes) / 1e6 / double(g_count.submits),
             (unsigned long long)g_count.made, (unsigned long long)g_count.repaired, (unsigned long long)g_count.waits,
             (unsigned long long)g_count.full, g_entries.size(), double(g_used) / 1e6,
             size_t(g_blocks.size() * kKeptBlock >> 20));
