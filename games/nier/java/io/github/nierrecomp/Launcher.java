@@ -809,10 +809,11 @@ public class Launcher extends Activity {
         }
     }
 
-    // What the speed tests on an AYN Thor found fastest together (docs/nvn/android-perf/THOR-2612.md). Off, each goes back to
+    // What the speed tests on an AYN Thor found fastest together (docs/nvn/android-perf/THOR-2612.md), with the hang diagnosis as
+    // it normally is: without its cuts the prologue may hang again, for ~0.6 ms. Off, each goes back to
     // its first value, the normal one. The last lowers the 3D resolution in busy places, down to NX_NIER_MIN_SCALE.
     static final String[][] FASTEST = {{"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"},
-            {"NX_GPU_TRAIL_SPLIT", "0"}, {"NX_KEEP_UPLOADS", "1"}, {"NX_HOLD_FPS", "1"}};
+            {"NX_GPU_TRAIL_SPLIT", "1"}, {"NX_HOLD_FPS", "1"}};
 
     void setFastest(boolean on) {
         for (Option o : options)

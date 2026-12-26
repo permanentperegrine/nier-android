@@ -13,6 +13,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "nvn_input_watch.h"
 #include "nvn_draw_state.h"
 #include "nvn_pass_trim.h"
 #include "nvn_ultrawide.h"
@@ -768,6 +769,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         GpuImage* hi = t.color_count && t.colors[0] ? image_of(t.colors[0]) : (t.depth ? image_of(t.depth) : nullptr);
         g_hud_target = hi && hi->hud;
     }
+    if (fs) watch_draw(fs->hash, g_state.uniforms[1], 18);  // NX_WATCH_LIST
     bool need_break = gathered & kNeedBreak;
     if (gathered & kSampledPending) clears_flush_reason(11), clears_flush(cb);  // cleared (and stored) before it is sampled
     static const bool bytes = std::getenv("NX_TARGETS_MEMCMP") != nullptr;  // bisecting
