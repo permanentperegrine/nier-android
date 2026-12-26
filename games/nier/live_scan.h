@@ -183,12 +183,14 @@ class WorldFit {
 public:
     // Where the camera is and looks (x, z), and where the player is on the plane. Those near the last one are left out.
     void add(double eye_x, double eye_z, double look_x, double look_z, double plane_x, double plane_y);
-    // False until they have walked some way.
-    bool solve();
+    // False until they have walked some way. `known`: the scale that the game's map has, taken instead of one that is
+    // measured to be nearly that: a small error in it is a large one far from the player.
+    bool solve(double known = 0);
     void clear() { *this = WorldFit(); }
 
     double scale = 0, distance = 0, left = 0, top = 0;
     int count = 0;
+    bool sure = false;  // it has the known scale, and the camera has turned: right to about a metre everywhere
 
 private:
     double a_[4][4] = {}, b_[4] = {};

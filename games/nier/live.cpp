@@ -609,6 +609,7 @@ std::atomic<bool> g_own_seen{false};
 std::atomic<uint64_t> g_own_live{0};   // when the game last drew its map
 WorldFit g_fit;                         // of g_own's map in the world
 int g_fit_of = 0;                       // MapIcons::clears() then
+constexpr double kMapScale = 1024.0 / 560;  // of the map's plane, for a metre
 constexpr uint64_t kPictureAge = 120'000 * kMs;
 
 // On the thread that replays the game's drawing, with every frame.
@@ -796,11 +797,6 @@ void watch_quads() {
     nvn::set_ui_quad_watch(std::move(w));
 }
 
-bool markers_known() {
-    std::lock_guard lk(g_own_lock);
-    return g_own.icons().known().size() > 1 && WorldFit(g_fit).solve();
-}
-
 // ---- the game's own list of the map's icons (map_store.h) ----
 
 const MapStore* map_store() {
@@ -823,12 +819,15 @@ const MapStore* map_store() {
 // Its entries now. `address`: where it is.
 bool read_markers(std::vector<StoredMarker>& out, uint64_t& address) {
     const MapStore* s = map_store();
-    uint64_t flags = 0;
+    uint64_t flags = 0, options = 0;
+    uint32_t hidden = 0;
     uint8_t world = 0;
-    if (!s || !read_memory(main_module()->base + s->lists, &address, 8) || !read_memory(main_module()->base + s->flags, &flags, 8)) return false;
+    if (!s || !read_memory(main_module()->base + s->lists, &address, 8) || !read_memory(main_module()->base + s->flags, &flags, 8) ||
+        !read_memory(main_module()->base + s->options, &options, 8)) return false;
     std::vector<uint8_t> data(kStoreSize);
-    if (!address || !flags || !read_memory(address, data.data(), data.size()) || !read_memory(flags + 2, &world, 1)) return false;
-    return read_map_store(address, data.data(), world >> 6 & 1, out);
+    if (!address || !flags || !read_memory(address, data.data(), data.size()) || !read_memory(flags + 2, &world, 1) ||
+        !options || !read_memory(options + kOptionsAt, &hidden, sizeof hidden)) return false;
+    return read_map_store(address, data.data(), world >> 6 & 1, hidden, out);
 }
 
 void poll_markers() {
@@ -850,18 +849,20 @@ void poll_markers() {
     std::vector<MapMarker> markers;
     for (const StoredMarker& m : stored) markers.push_back({double(m.x), double(m.z), m.kind(), m.id()});
     MapIcons::MarkerCounts c;
+    bool sure = false;
     {
         std::lock_guard lk(g_own_lock);
         WorldFit fit = g_fit;
-        if (g_fit_of != g_own.icons().clears() || !fit.solve()) return;
-        g_own.set_markers(markers, fit.scale, fit.left, fit.top);
+        if (g_fit_of != g_own.icons().clears() || !fit.solve(kMapScale)) return;
+        g_own.set_markers(markers, fit.scale, fit.left, fit.top, fit.sure);
+        sure = fit.sure;
         c = g_own.icons().markers();
     }
     static uint64_t reported = 0;
     if (const uint64_t now = plat::monotonic_ns(); now - reported > 20'000 * kMs) {
         reported = now;
-        log("live: own map: icons from the game's list: %d listed, %d places agree (off by %.1f %.1f), %d of %d kinds known, %d shown, %d not drawn by the game",
-            c.listed, c.agree, c.off_x, c.off_y, c.known_kinds, c.kinds, c.shown, c.refused);
+        log("live: own map: icons from the game's list: %d listed, their places %s, %d agree (off by %.1f %.1f), %d of %d kinds known, %d shown, %d not drawn by the game",
+            c.listed, sure ? "known" : "not sure", c.agree, c.off_x, c.off_y, c.known_kinds, c.kinds, c.shown, c.refused);
     }
 }
 
@@ -881,7 +882,7 @@ void record_markers() {
     report_header(r, "markers 2");
     const Module m = module_ranges();
     const uint64_t base = main_module()->base;
-    const bool solved = fit.solve();
+    const bool solved = fit.solve(kMapScale);
     r.line("-- world: %s, %d points, scale %.5f, camera %.2f in front, plane at %.2f %.2f", solved ? "known" : "not known",
            fit.count, fit.scale, fit.distance, fit.left, fit.top);
     for (const MapIcons::Known& k : known)
@@ -960,13 +961,7 @@ void run() {
             loading_recorded = true, record_draws("loading screen without the logo");
         if (command == kRecordScreen) record_screen();
         if (command == kRecordDraws) record_draws("request", "3 20");
-        // The markers' lists: also by itself, once, when the game has been paused for a while with some icons known.
-        static uint64_t paused_since = 0;
-        static bool markers_recorded = false;
-        if (!nier::use::paused()) paused_since = 0;
-        else if (!paused_since) paused_since = plat::monotonic_ns();
-        if (command == kRecordMarkers || (!markers_recorded && paused_since && plat::monotonic_ns() - paused_since > 4000 * kMs && markers_known()))
-            markers_recorded = true, record_markers();
+        if (command == kRecordMarkers) record_markers();
         if (command == kLearnUse) learn_use();
         if (command == kFindItems) {
             status("Looking for your items");

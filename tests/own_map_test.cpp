@@ -442,6 +442,37 @@ int main() {
         right &= nearest < 0.3;
     }
     check(right, "in their places");
+    // From a recording: few places near the player, so that nothing but the known scale says where the others are.
+    {
+        OwnMap few;
+        const std::vector<MapMarker> some = {{-157.99, 10.06, 1, 1}, {-178.07, 21.30, 2, 2}, {-9.73, 330.36, 2, 3}, {97.89, 91.18, 3, 4}};
+        const double at[2][2] = {{588.62, -662.22}, {551.51, -641.45}};
+        const auto stand = [&](double px, double py, double by, bool sure) {
+            const auto put = [&](double x, double y) { return std::pair{float(1440 + 0.39 * (x - px)), float(760 + 0.39 * (y - py))}; };
+            const auto [ox, oy] = put(0, 0);
+            std::vector<MapQuad> q = {quad(500, 0.39f, 0, ox, oy, 3000, 3000, 1024)};
+            for (int k = 0; k < 2; k++) {
+                const auto [x, y] = put(at[k][0], at[k][1]);
+                if (std::max(std::fabs(x - 1440), std::fabs(y - 760)) > 110) continue;
+                MapQuad i;
+                i.icon = true, i.picture = i.part = 700 + uint64_t(k);
+                const float m[6] = {1, 0, x, 0, 1, y};
+                std::copy(m, m + 6, i.m);
+                i.left = i.top = -8, i.right = i.bottom = 8;
+                q.push_back(i);
+            }
+            few.take(q, nullptr, t += 16 * ms);
+            few.set_markers(some, 1024.0 / 560, 877.5 + by, -680.5, sure);
+            return few.now();
+        };
+        for (int k = 0; k < 40; k++) stand(570, -650, 0, false);
+        check(few.icons().markers().listed == 0, "two places are not enough when the scale is not sure");
+        for (int k = 0; k < 40; k++) stand(570, -650, 0, true);
+        const auto shown = stand(570, -650, 0, true);
+        const auto far = std::find_if(shown.begin(), shown.end(), [](const MapQuad& q) { return q.icon && q.m[5] > 100; });
+        check(few.icons().markers().agree == 2 && icons_of(shown, 701) == 2 && icons_of(shown, 700) == 1, "with a sure one, the far icon of a kind seen here is shown");
+        check(far != shown.end() && std::hypot(far->m[2] - (860.23 - 570) * 0.39, far->m[5] - (-76.49 + 650) * 0.39) < 1, "where the game drew it later");
+    }
     markers.resize(30);
     pass(250, true);
     check(icons_of(pass(250, true), 600) == 10, "and gone with the game's list");

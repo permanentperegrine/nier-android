@@ -35,7 +35,16 @@ bool find_map_store(const std::function<uint32_t(uint64_t)>& word, MapStore& out
     for (int k = 0; k < 6; k++)
         if (word(0x80b9c0 + 4 * uint64_t(k)) != walk[k]) return why = "the walk over the entries", false;
     out.flags = loaded_from(0x80b980, word(0x80b980), word(0x80b984));
-    return out.flags ? true : (why = "the flags", false);
+    if (!out.flags) return why = "the flags", false;
+    // Which kinds are off: asked before each list with its number (mov w1).
+    static const uint32_t off[] = {0x53057c28, 0x8b284928, 0x52912c89, 0x72a00069, 0xb8696908, 0x1ac12108, 0x531f7d00};
+    static const uint64_t asks[kStoreLists] = {0x80af34, 0x80aefc, 0x80af64, 0x80af9c, 0x80afd4, 0x80b054, 0x80b00c, 0};
+    for (int k = 0; k < 7; k++)
+        if (word(0x61b4e0 + 4 * uint64_t(k)) != off[k]) return why = "the kinds that are off", false;
+    for (int l = 0; l < kStoreLists; l++)
+        if (asks[l] && word(asks[l]) != (0x52800001u | uint32_t(kOptionOf[l]) << 5)) return why = "a kind's number", false;
+    out.options = loaded_from(0x61b4d8, word(0x61b4d8), word(0x61b4dc));
+    return out.options ? true : (why = "the options", false);
 }
 
 uint32_t StoredMarker::kind() const {
@@ -53,18 +62,19 @@ uint64_t StoredMarker::id() const {
     return h;
 }
 
-bool read_map_store(uint64_t address, const uint8_t* data, bool other, std::vector<StoredMarker>& out) {
+bool read_map_store(uint64_t address, const uint8_t* data, bool other, uint32_t hidden, std::vector<StoredMarker>& out) {
     out.clear();
     for (int l = 0; l < kStoreLists; l++) {
         const uint8_t* list = data + kStoreOffsets[l];
         uint64_t head[4];  // functions, entries, how many, room for
         std::memcpy(head, list, sizeof head);
         if (head[1] != address + kStoreOffsets[l] + kHead || head[2] > kStoreEntries || head[3] != kStoreEntries) return false;
+        if (kOptionOf[l] >= 0 && hidden << kOptionOf[l] >> 31) continue;
         for (uint64_t k = 0; k < head[2]; k++) {
             StoredMarker m;
             m.list = l;
             std::memcpy(m.words, list + kHead + k * kEntry, sizeof m.words);
-            if ((m.words[11] != 0) != other) continue;
+            if (!m.words[8] || (m.words[11] != 0) != other) continue;  // the map's screen asks the same
             std::memcpy(&m.x, m.words, 12);
             if (!std::isfinite(m.x) || !std::isfinite(m.y) || !std::isfinite(m.z) || std::fabs(m.x) > 1e5f || std::fabs(m.z) > 1e5f) continue;
             out.push_back(m);
