@@ -91,6 +91,7 @@ struct Bound {
     VkRect2D scissor{};
     float blend[4] = {};
     uint32_t raster[10] = {};  // raster_dynamic's inputs: stencil reference and masks per face, the depth bias
+    bool depth_write = false;    // only with NX_SKIP_HIDDEN
 } g_bound;
 uint64_t g_state_set = 0, g_state_kept = 0;  // state commands recorded and left out, for the log
 
@@ -125,6 +126,10 @@ void set_dynamic(VkCommandBuffer cb, const VkViewport& vp, const VkRect2D& sc) {
     if (differs(!same_bytes(b.scissor, sc))) p_vkCmdSetScissor(cb, 0, 1, &sc), b.scissor = sc;
     if (differs(std::memcmp(b.blend, s.blend_color, sizeof b.blend) != 0))
         p_vkCmdSetBlendConstants(cb, s.blend_color), std::memcpy(b.blend, s.blend_color, sizeof b.blend);
+    if (static const bool on = skip_hidden_possible(); on) {  // NX_SKIP_HIDDEN
+        const bool write = s.depth.depth_write && !skip_unseen();
+        if (differs(b.depth_write != write)) p_vkCmdSetDepthWriteEnable(cb, write), b.depth_write = write;
+    }
     if (differs(std::memcmp(b.raster, raster, sizeof raster) != 0))  // stencil reference and masks, depth bias
         raster_dynamic(cb, slack), std::memcpy(b.raster, raster, sizeof raster);  // (nvn_raster.cpp)
 }
@@ -646,12 +651,10 @@ SkipDraw skip_info(const Targets& t, const Cmd& c) {
     if (!t.depth || !g_state.depth.depth_test || !g_state.has_viewport || g_state.color.blend_enable[0] || g_state.depth.stencil_test) return d;
     const int32_t w = g_state.viewport[2], h = g_state.viewport[3];
     const GpuImage* img = t.color_count && t.colors[0] ? image_of(t.colors[0]) : nullptr;
-    if (w == h && w >= 512 && g_state.depth.depth_write) d.pass = SkipPass::Shadow;
-    else if (w > h && h >= 330 && img && img->format == VK_FORMAT_R32_SFLOAT && g_state.depth.depth_write) d.pass = SkipPass::Depth;
+    if (w > h && h >= 330 && img && img->format == VK_FORMAT_R32_SFLOAT && g_state.depth.depth_write) d.pass = SkipPass::Depth;
     else if (w > h && h >= 330 && img && img->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) d.pass = SkipPass::Scene;
     else return d;
     d.indices = c.a[0], d.count = uint32_t(c.i[0]), d.base = c.i[1], d.instances = uint32_t(std::max(1, c.i[3]));
-    d.target = t.depth ^ uint64_t(t.views.layer[8]) << 56 ^ uint64_t(uint32_t(g_state.viewport[0])) << 32 ^ uint64_t(uint32_t(g_state.viewport[1])) << 44;
     return d;
 }
 
