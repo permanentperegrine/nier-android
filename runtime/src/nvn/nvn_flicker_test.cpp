@@ -6,7 +6,9 @@
 //   every large picture;
 // - a thread of its own then finds the numbers, textures, draws and pictures that are one thing in all darker frames and
 //   another in all lighter ones. Some are by chance; what is there in every recording is not;
-// - what the light culling and the shadows read is written out for the first recordings, to be compared as lists.
+// - the scene's picture is also copied before some of its draws. The first copy that goes with the light says between which
+//   two draws it comes in, and the next recording looks closer there, until one draw is left. That one is logged with its
+//   shaders, and the recordings after it copy the pictures it reads.
 // The game's memory is only read.
 #include "nvn_flicker_test.h"
 
@@ -40,8 +42,8 @@ constexpr int kLines = 18, kColumns = 32, kCells = kLines * kColumns;
 constexpr size_t kPictures = 20;     // per submit
 constexpr uint64_t kBytes = 12288;   // of a buffer
 constexpr int kKeep = 16;            // frames kept at a time
-constexpr int kRest = 180;           // frames before the next recording
-constexpr int kDumped = 2;           // recordings whose light lists are written out
+constexpr int kRest = 60;            // frames before the next recording
+constexpr size_t kSnaps = 24;        // copies of the scene within one frame
 constexpr float kLevel = 5;          // the least between darker and lighter, of 255
 
 using Cells = std::array<float, kCells>;
@@ -59,6 +61,8 @@ struct Input {
 struct Drawn {
     std::string key;
     std::vector<Input> inputs;
+    const ShaderInfo *vs = nullptr, *fs = nullptr;
+    bool scene = false;  // into the scene's lit picture
 };
 struct Frame {
     uint64_t serial = 0;
@@ -77,7 +81,11 @@ using Frames = std::vector<std::unique_ptr<Frame>>;
 std::mutex& g_lock = *new std::mutex;  // everything below
 std::deque<Screen> g_screens;          // the last ones shown
 Frames g_frames;                       // the ones kept, oldest first
-int g_keep = 0, g_rest = 0;            // frames still to keep, and to wait before the next are
+int g_keep = 0, g_rest = 0;            // frames still to keep, and to wait before the next are; the first one kept only says which
+                                       // draws there are
+std::vector<std::string> g_snaps;      // the draws before which the scene is copied, in order
+std::string g_after, g_before;         // the light comes in with one of the draws from the first to before the second; empty: any
+std::string g_guilty;                  // the one draw
 uint64_t g_serial = 0;                 // of the submit being replayed, or the last one
 
 std::mutex& g_found_lock = *new std::mutex;  // the comparing thread's
@@ -99,6 +107,7 @@ struct Target {
 };
 std::vector<Target> g_targets;
 int g_order = 0;
+std::string g_snap;  // the draw flicker_snap_wanted said yes to
 
 struct Copy {
     Readback r;
@@ -115,6 +124,7 @@ uint32_t texel_bytes(VkFormat f) {
         case VK_FORMAT_R8_UNORM: return 1;
         case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB: case VK_FORMAT_B8G8R8A8_UNORM:
         case VK_FORMAT_B8G8R8A8_SRGB: case VK_FORMAT_A2B10G10R10_UNORM_PACK32: case VK_FORMAT_B10G11R11_UFLOAT_PACK32: return 4;
+        case VK_FORMAT_D32_SFLOAT: case VK_FORMAT_D32_SFLOAT_S8_UINT: return 4;  // the depth alone
         case VK_FORMAT_R16G16B16A16_SFLOAT: return 8;
         default: return 0;  // not followed
     }
@@ -133,6 +143,11 @@ float texel(const uint8_t* p, VkFormat f) {
         std::memcpy(v, p, 6);
         return (small_float(v[0] & 0x7fff, 10) + small_float(v[1] & 0x7fff, 10) + small_float(v[2] & 0x7fff, 10)) / 3;
     }
+    if (f == VK_FORMAT_D32_SFLOAT || f == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+        float v;
+        std::memcpy(&v, p, 4);
+        return 255.0f * v;
+    }
     uint32_t v;
     std::memcpy(&v, p, 4);
     if (f == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
@@ -147,6 +162,7 @@ float texel(const uint8_t* p, VkFormat f) {
 struct Split {
     std::vector<bool> light;
     std::vector<float> level;  // the part's mean, per frame
+    std::array<bool, kCells> in{};  // the part
     int cells = 0;
     float dark_mean = 0, light_mean = 0;
 };
@@ -164,7 +180,7 @@ bool split(const std::vector<const Cells*>& f, Split& out) {
             near_ends += v < lo + end || v > hi - end;
             crossed += j && (v > middle) != ((*f[j - 1])[size_t(k)] > middle);
         }
-        if (crossed >= 4 && near_ends + 2 >= int(f.size())) part.push_back(k);
+        if (crossed >= 4 && near_ends + 2 >= int(f.size())) part.push_back(k), out.in[size_t(k)] = true;
     }
     out.cells = int(part.size());
     if (out.cells * 50 < kCells) return false;
@@ -230,57 +246,90 @@ void compare_words(const std::vector<const std::vector<uint8_t>*>& b, const std:
     }
 }
 
-// A light list and the like: the first frame whole, then the words that changed.
-bool written_out(const std::string& key) {
-    for (const char* k : {"cs 41da805c#0", "cs a686f644#0", "cs 871b9939#0", "cs e7c25261#0"})
-        if (key == k) return true;
-    for (const char* k : {"fs 86698c40", "fs e81544bc"})
-        if (key.find(k) != std::string::npos && key.ends_with("#0")) return true;
-    return false;
-}
-void write_out(int recording, const Frames& f, uint64_t& budget) {
-    std::set<std::vector<int>> done;
-    for (const Drawn& d : f[0]->draws) {
-        if (!written_out(d.key)) continue;
-        for (size_t k = 0; k < d.inputs.size(); k++) {
-            std::vector<int> blobs;
-            for (const auto& x : f) {
-                const auto it = x->keys.find(d.key);
-                if (it == x->keys.end()) break;
-                const Drawn& o = x->draws[size_t(it->second)];
-                if (k >= o.inputs.size() || o.inputs[k].name != d.inputs[k].name || o.inputs[k].blob < 0) break;
-                blobs.push_back(o.inputs[k].blob);
-            }
-            if (blobs.size() != f.size() || !done.insert(blobs).second) continue;
-            const std::vector<uint8_t>* before = nullptr;
-            for (size_t j = 0; j < f.size(); j++) {
-                const std::vector<uint8_t>& now = f[j]->blobs[size_t(blobs[j])];
-                std::string line;
-                const auto flush = [&] {
-                    if (line.empty()) return;
-                    log("flicker data %d.%zu %s %s:%s", recording, j, d.key.c_str(), d.inputs[k].name.c_str(), line.c_str());
-                    budget -= std::min<uint64_t>(budget, line.size() + 80), line.clear();
-                };
-                size_t next = SIZE_MAX;
-                for (size_t at = 0; at + 4 <= now.size() && budget; at += 4) {
-                    uint32_t w, old = 0;
-                    std::memcpy(&w, now.data() + at, 4);
-                    if (before && at + 4 <= before->size()) std::memcpy(&old, before->data() + at, 4);
-                    if (w == old) continue;  // the first frame: nothing where it is 0
-                    char text[24];
-                    if (at == next && !line.empty()) std::snprintf(text, sizeof text, ",%x", w);
-                    else std::snprintf(text, sizeof text, " %zu=%x", at / 4, w);
-                    line += text, next = at + 4;
-                    if (line.size() > 1700) flush();
-                }
-                flush();
-                before = &now;
-            }
-        }
+// How many cells are darker in all frames of one kind than in all of the other; `within`: only of the part that flickers.
+int apart(const std::vector<const Cells*>& c, const Split& s, float* change, bool within) {
+    int cells = 0;
+    float sum = 0;
+    for (size_t k = 0; k < size_t(kCells); k++) {
+        if (within && !s.in[k]) continue;
+        float lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+        for (size_t j = 0; j < c.size(); j++) lo[s.light[j]] = std::min(lo[s.light[j]], (*c[j])[k]), hi[s.light[j]] = std::max(hi[s.light[j]], (*c[j])[k]);
+        const float up = lo[1] - hi[0], down = lo[0] - hi[1];
+        if (up > 1) cells++, sum += up;
+        else if (down > 1) cells++, sum -= down;
     }
+    if (change) *change = cells ? sum / float(cells) : 0;
+    return cells;
 }
 
-void compare(Frames f, Split s) {
+// A shader's code and constants, to be read elsewhere.
+void write_shader(const char* what, const ShaderInfo* s) {
+    static const char* kDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const auto write = [&](const char* part, const uint8_t* p, size_t size) {
+        std::string line;
+        for (size_t k = 0; k < size; k += 3) {
+            const uint32_t v = uint32_t(p[k]) << 16 | uint32_t(k + 1 < size ? p[k + 1] : 0) << 8 | (k + 2 < size ? p[k + 2] : 0);
+            for (int j = 3; j >= 0; j--) line += kDigits[v >> 6 * j & 63];
+            if (line.size() >= 1800 || k + 3 >= size) log("flicker shader %s %.16s %s %zu: %s", what, s->hash.c_str(), part, size, line.c_str()), line.clear();
+        }
+    };
+    if (!s || s->spirv.size() > 150'000) return;
+    write("code", reinterpret_cast<const uint8_t*>(s->spirv.data()), s->spirv.size() * 4);
+    write("constants", s->constants.data(), s->constants.size());
+}
+
+// Where the light comes in, from the copies of the scene.
+void search(const Frames& f, const Split& s, const std::vector<std::string>& snaps) {
+    std::vector<int> cells(snaps.size(), -1);  // -1: not there in every frame
+    std::string counts;
+    for (size_t k = 0; k < snaps.size(); k++) {
+        std::vector<const Cells*> c;
+        for (const auto& x : f)
+            if (const auto it = x->pictures.find("before " + snaps[k]); it != x->pictures.end()) c.push_back(&it->second);
+        if (c.size() == f.size()) cells[k] = apart(c, s, nullptr, true);
+        counts += " " + std::to_string(cells[k]);
+    }
+    log("flicker test: search: of %d cells, those that go with it before each of %zu draws:%s", s.cells, snaps.size(), counts.c_str());
+    size_t from = snaps.size();  // the first copy from which on all have it
+    int known = 0;
+    for (size_t k = snaps.size(); k-- > 0;) {
+        if (cells[k] < 0) continue;
+        known++;
+        if (cells[k] * 4 < s.cells) break;
+        from = k;
+    }
+    if (!known) return;
+    std::string after, before;
+    for (size_t k = 0; k < from; k++)
+        if (cells[k] >= 0) after = snaps[k];
+    if (from < snaps.size()) before = snaps[from];
+    // How many draws are left, by the first frame.
+    int left = 0;
+    bool in = after.empty();
+    const Drawn* first = nullptr;
+    for (const Drawn& d : f[0]->draws) {
+        if (!d.scene) continue;
+        if (d.key == after) in = true;
+        if (d.key == before) break;
+        if (in && !left++) first = &d;
+    }
+    log("flicker test: search: it comes in from %s to before %s, %d draws", after.empty() ? "the start" : after.c_str(), before.empty() ? "the end" : before.c_str(), left);
+    std::lock_guard lk(g_lock);
+    if (left != 1 || !first) {
+        g_after = after, g_before = before;
+        return;
+    }
+    g_after.clear(), g_before.clear();  // from the start again: another place may have another
+    if (g_guilty == first->key) return;
+    g_guilty = first->key;
+    static int written = 0;
+    log("flicker test: search: found %s", first->key.c_str());
+    for (const Input& i : first->inputs)
+        log("flicker test: search:   %s %s %llx+%llx", i.name.c_str(), i.blob >= 0 ? "numbers" : "", (unsigned long long)i.address, (unsigned long long)i.size);
+    if (written++ < 3) write_shader("vs", first->vs), write_shader("fs", first->fs);
+}
+
+void compare(Frames f, Split s, std::vector<std::string> snaps) {
     std::map<std::string, std::string> found;
     std::string pattern;
     for (size_t j = 0; j < f.size(); j++) {
@@ -291,21 +340,15 @@ void compare(Frames f, Split s) {
     // Pictures: the same cells do not have to change in each, so each is split by itself.
     std::string pictures;
     for (const auto& [name, first] : f[0]->pictures) {
+        if (name.starts_with("before ")) continue;  // search
         std::vector<const Cells*> c;
         for (const auto& x : f)
             if (const auto it = x->pictures.find(name); it != x->pictures.end()) c.push_back(&it->second);
         if (c.size() != f.size()) continue;
-        int cells = 0;
         float change = 0;
-        for (size_t k = 0; k < size_t(kCells); k++) {
-            float lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
-            for (size_t j = 0; j < c.size(); j++) lo[s.light[j]] = std::min(lo[s.light[j]], (*c[j])[k]), hi[s.light[j]] = std::max(hi[s.light[j]], (*c[j])[k]);
-            const float up = lo[1] - hi[0], down = lo[0] - hi[1];
-            if (up > 1) cells++, change += up;
-            else if (down > 1) cells++, change -= down;
-        }
+        const int cells = apart(c, s, &change, false);
         char text[160];
-        std::snprintf(text, sizeof text, "%s%s: %d cells (%+.0f)", pictures.empty() ? "" : "; ", name.c_str(), cells, cells ? change / float(cells) : 0.0f);
+        std::snprintf(text, sizeof text, "%s%s: %d cells (%+.0f)", pictures.empty() ? "" : "; ", name.c_str(), cells, change);
         pictures += text;
     }
     std::map<std::string, std::vector<int>> all;  // draw -> its index in each frame, or -1
@@ -347,7 +390,7 @@ void compare(Frames f, Split s) {
             }
         }
     }
-    std::lock_guard lk(g_found_lock);
+    std::unique_lock lk(g_found_lock);
     const int n = ++g_recordings;
     log("flicker test: recording %d: %d cells between %.0f and %.0f:%s", n, s.cells, s.dark_mean, s.light_mean, pattern.c_str());
     log("flicker test: recording %d: pictures that go with it: %s", n, pictures.c_str());
@@ -363,11 +406,8 @@ void compare(Frames f, Split s) {
     log("flicker test: %zu things go with it in this recording, %zu in any; the most often in %d:", found.size(), most.size(), n);
     for (size_t k = 0; k < most.size() && k < 50; k++)
         log("flicker test:   %d of %d: %s: %s", most[k].first, n, most[k].second->c_str(), g_found[*most[k].second].example.c_str());
-    if (n <= kDumped) {
-        uint64_t budget = 700'000;
-        write_out(n, f, budget);
-        log("flicker data %d: %s", n, budget ? "all" : "cut off");
-    }
+    lk.unlock();
+    search(f, s, snaps);
 }
 
 // ---- under g_lock ----
@@ -385,12 +425,12 @@ void compare_kept() {
     Split s;
     if (!split(c, s)) {
         g_frames.clear();  // it had stopped, or the camera moved
-        g_rest = std::min(g_rest, 20);
+        g_rest = std::min(g_rest, 5);
         return;
     }
     if (g_comparing.exchange(true)) return g_frames.clear();
-    std::thread([f = std::move(g_frames), s]() mutable {
-        compare(std::move(f), std::move(s));
+    std::thread([f = std::move(g_frames), s, snaps = g_snaps]() mutable {
+        compare(std::move(f), std::move(s), std::move(snaps));
         g_comparing = false;
     }).detach();
     g_frames.clear();
@@ -421,7 +461,7 @@ void picture_seen(const Copy& c) {
     std::vector<const Cells*> last;
     for (const Screen& s : g_screens) last.push_back(&s.cells);
     Split s;
-    if (split(last, s)) g_keep = kKeep, g_rest = kKeep + kRest;
+    if (split(last, s)) g_keep = kKeep + 1, g_rest = kKeep + 1 + kRest, g_snaps.clear();
 }
 
 void collect() {
@@ -443,7 +483,7 @@ void copy_lines(VkCommandBuffer cb, GpuImage& img, const std::string& name, int 
     for (auto& k : g_copies)
         if (!k->r.busy) { c = k.get(); break; }
     if (!c) {
-        if (g_copies.size() >= 6 * (kPictures + 1)) return;  // the GPU is far behind
+        if (g_copies.size() >= 8 * (kPictures + kSnaps + 1)) return;  // the GPU is far behind
         g_copies.push_back(std::make_unique<Copy>()), c = g_copies.back().get();
     }
     const uint64_t size = uint64_t(img.width) * kLines * bytes;
@@ -453,7 +493,7 @@ void copy_lines(VkCommandBuffer cb, GpuImage& img, const std::string& name, int 
     VkBufferImageCopy lines[kLines]{};
     for (int y = 0; y < kLines; y++) {
         lines[y].bufferOffset = uint64_t(y) * w * bytes;
-        lines[y].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        lines[y].imageSubresource = {img.aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
         lines[y].imageOffset = {0, int32_t((2 * uint32_t(y) + 1) * h / (2 * kLines)), 0};
         lines[y].imageExtent = {w, 1, 1};
     }
@@ -476,10 +516,10 @@ int kept_blob(Frame& f, const uint8_t* p, uint64_t address, uint64_t size) {
 }
 
 // A draw or dispatch with what it reads. `kind` names it from frame to frame, with its number among those of that name.
-void keep_drawn(const std::string& kind, std::initializer_list<std::pair<int, const char*>> stages, bool textures) {
-    if (g_frames.empty()) return;
+Drawn* keep_drawn(const std::string& kind, std::initializer_list<std::pair<int, const char*>> stages, bool textures) {
+    if (g_frames.empty()) return nullptr;
     Frame& f = *g_frames.back();
-    if (f.serial != g_serial || f.bytes > 12u << 20 || f.draws.size() >= 4000) return;
+    if (f.serial != g_serial || f.bytes > 12u << 20 || f.draws.size() >= 4000) return nullptr;
     Drawn d;
     d.key = kind + "#" + std::to_string(f.seen[kind]++);
     for (const auto& [stage, name] : stages)
@@ -504,6 +544,35 @@ void keep_drawn(const std::string& kind, std::initializer_list<std::pair<int, co
         }
     f.keys.emplace(d.key, int(f.draws.size()));
     f.draws.push_back(std::move(d));
+    return &f.draws.back();
+}
+
+std::string kind_of(const ShaderInfo* vs, const ShaderInfo* fs, uint64_t indices, uint32_t count) {
+    char kind[96];
+    std::snprintf(kind, sizeof kind, "vs %.8s fs %.8s %llx+%u", vs ? vs->hash.c_str() : "-", fs->hash.c_str(), (unsigned long long)indices, count);
+    return kind;
+}
+// A draw into the lit scene: an HDR picture with depth, larger than the effects'.
+bool into_scene(const Targets& t) {
+    if (!t.color_count || !t.colors[0] || !t.depth || !g_state.has_viewport || g_state.viewport[0] || g_state.viewport[1]) return false;
+    const GpuImage* img = image_of(t.colors[0]);
+    return img && img->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && g_state.viewport[2] >= 600 && g_state.viewport[2] > g_state.viewport[3];
+}
+
+// After the first frame: before which draws the scene is copied in the next ones.
+void choose_snaps() {
+    std::vector<std::string> all;
+    for (const Drawn& d : g_frames.back()->draws)
+        if (d.scene) all.push_back(d.key);
+    auto from = g_after.empty() ? all.begin() : std::find(all.begin(), all.end(), g_after);
+    auto to = g_before.empty() ? all.end() : std::find(all.begin(), all.end(), g_before);
+    if (to != all.end()) ++to;
+    else if (!g_before.empty()) from = all.end();  // gone
+    if (from >= to) from = all.begin(), to = all.end(), g_after.clear(), g_before.clear();
+    const size_t n = size_t(to - from), want = std::min(n, kSnaps);
+    g_snaps.clear();
+    for (size_t k = 0; k < want; k++) g_snaps.push_back(from[std::ptrdiff_t(want < 2 ? 0 : k * (n - 1) / (want - 1))]);
+    g_frames.clear();
 }
 
 }  // namespace
@@ -529,11 +598,7 @@ void flicker_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, 
     if (!flicker_test_on() || !fs || !t.color_count) return;
     std::lock_guard lk(g_lock);
     if (g_frames.empty() || g_frames.back()->serial != g_serial) return;
-    {
-        char kind[96];
-        std::snprintf(kind, sizeof kind, "vs %.8s fs %.8s %llx+%u", vs ? vs->hash.c_str() : "-", fs->hash.c_str(), (unsigned long long)indices, count);
-        keep_drawn(kind, {{0, "vs"}, {1, "fs"}}, true);
-    }
+    if (Drawn* d = keep_drawn(kind_of(vs, fs, indices, count), {{0, "vs"}, {1, "fs"}}, true)) d->vs = vs, d->fs = fs, d->scene = into_scene(t);
     if (!g_state.has_viewport || g_state.viewport[0] || g_state.viewport[1]) return;
     const uint32_t w = uint32_t(g_state.viewport[2]), h = uint32_t(g_state.viewport[3]);
     if (w < 600 || h < 330 || w <= h) return;
@@ -551,6 +616,34 @@ void flicker_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, 
     }
 }
 
+bool flicker_snap_wanted(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, uint64_t indices, uint32_t count) {
+    if (!flicker_test_on() || !fs) return false;
+    std::lock_guard lk(g_lock);
+    if (g_snaps.empty() || g_frames.empty() || g_frames.back()->serial != g_serial || !into_scene(t)) return false;
+    const std::string kind = kind_of(vs, fs, indices, count);
+    const auto& seen = g_frames.back()->seen;
+    const auto it = seen.find(kind);
+    g_snap = kind + "#" + std::to_string(it == seen.end() ? 0 : it->second);
+    return g_snap == g_guilty || std::find(g_snaps.begin(), g_snaps.end(), g_snap) != g_snaps.end();
+}
+void flicker_snap(VkCommandBuffer cb, const Targets& t) {
+    std::lock_guard lk(g_lock);
+    const uint32_t w = uint32_t(g_state.viewport[2]), h = uint32_t(g_state.viewport[3]);
+    if (GpuImage* img = image_of(t.colors[0]); img && std::find(g_snaps.begin(), g_snaps.end(), g_snap) != g_snaps.end())
+        copy_lines(cb, *img, "before " + g_snap, 0, w, h);
+    if (g_snap != g_guilty) return;
+    for (size_t k = 0; k < std::min<size_t>(replay::g_textures.resolved.size(), 24); k++) {  // what it reads
+        const uint64_t texture = replay::g_textures.resolved[k].texture;
+        GpuImage* img = texture ? image_of(texture) : nullptr;
+        if (!img || !img->rendered || img->width < 64) continue;
+        char name[96];
+        std::snprintf(name, sizeof name, "read by it: texture %zu, %ux%u f%d", k, img->width, img->height, int(img->format));
+        // A picture drawn in a part of its image: at the scene's scale where it has the scene's size.
+        const bool scaled = t.colors[0] && img->width == image_of(t.colors[0])->width;
+        copy_lines(cb, *img, name, 0, scaled ? w : img->width, scaled ? h : img->height);
+    }
+}
+
 void flicker_dispatch(const ShaderInfo* cs) {
     if (!flicker_test_on()) return;
     std::lock_guard lk(g_lock);
@@ -560,12 +653,14 @@ void flicker_dispatch(const ShaderInfo* cs) {
 void flicker_end_submit(VkCommandBuffer cb) {
     if (!flicker_test_on()) return;
     std::lock_guard lk(g_lock);
-    // The scene alternates between two textures, so a picture goes by its size, format and place among those alike.
+    // The scene alternates between two textures, so a picture goes by its format and place among those alike (its
+    // size changes with the load).
     std::map<std::string, int> same;
+    if (!g_frames.empty() && g_frames.back()->serial == g_serial && g_keep == kKeep) return choose_snaps();
     for (const Target& t : g_targets) {
         if (GpuImage* img = image_of(t.texture)) {
             char text[96];
-            std::snprintf(text, sizeof text, "%ux%u f%d colour %d", t.w, t.h, int(img->format), t.at);
+            std::snprintf(text, sizeof text, "f%d colour %d", int(img->format), t.at);
             const std::string name = text;
             copy_lines(cb, *img, name + ("#" + std::to_string(++same[name])), t.order, t.w, t.h);
         }

@@ -500,6 +500,10 @@ public class Launcher extends Activity {
                         "Activado, comprobada cada cuarto fotograma (menos consumo; un cambio puede verse 3 tarde)"},
                 new String[] {"Off", "On (fewer copies, up to 192 MB more memory)",
                         "On, checked every fourth frame (less power; a change may show 3 frames late)"}, 0));
+        options.add(new Option("NX_SKIP_HIDDEN", "Omitir objetos ocultos (experimental)",
+                "Skip hidden objects (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (menos trabajo; algo que aparece puede verse unos fotogramas tarde)"},
+                new String[] {"Off", "On (less work; something coming into view may show a few frames late)"}, 0));
         options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
                 "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)"},

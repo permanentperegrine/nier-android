@@ -15,6 +15,7 @@
 
 #include "nvn_flicker_test.h"
 #include "nvn_hidden_test.h"
+#include "nvn_skip_hidden.h"
 #include "nvn_input_watch.h"
 #include "nvn_draw_state.h"
 #include "nvn_pass_trim.h"
@@ -639,11 +640,27 @@ bool live_ui_draw(const Targets& t) {
     return t0 && t0->width >= 1280 && t0->format == 0x25 && t.depth && g_state.depth.depth_test;
 }
 
+// NX_SKIP_HIDDEN: which of NieR's passes a draw belongs to, and its mesh.
+SkipDraw skip_info(const Targets& t, const Cmd& c) {
+    SkipDraw d;
+    if (!t.depth || !g_state.depth.depth_test || !g_state.has_viewport || g_state.color.blend_enable[0] || g_state.depth.stencil_test) return d;
+    const int32_t w = g_state.viewport[2], h = g_state.viewport[3];
+    const GpuImage* img = t.color_count && t.colors[0] ? image_of(t.colors[0]) : nullptr;
+    if (w == h && w >= 512 && g_state.depth.depth_write) d.pass = SkipPass::Shadow;
+    else if (w > h && h >= 330 && img && img->format == VK_FORMAT_R32_SFLOAT && g_state.depth.depth_write) d.pass = SkipPass::Depth;
+    else if (w > h && h >= 330 && img && img->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) d.pass = SkipPass::Scene;
+    else return d;
+    d.indices = c.a[0], d.count = uint32_t(c.i[0]), d.base = c.i[1], d.instances = uint32_t(std::max(1, c.i[3]));
+    d.target = t.depth ^ uint64_t(t.views.layer[8]) << 56 ^ uint64_t(uint32_t(g_state.viewport[0])) << 32 ^ uint64_t(uint32_t(g_state.viewport[1])) << 44;
+    return d;
+}
+
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
     g_stats.total++;
     if (g_state.rasterizer_discard || !g_state.render_enable) return false;  // nothing reaches the targets
     if (shadow_draw_skipped(t)) return false;
     if (bloom_draw_skipped(t)) return false;
+    if (skip_hidden_on() && skip_draw(indexed ? skip_info(t, c) : SkipDraw{})) return false;
     static thread_local std::vector<const ShaderInfo*> combined;
     const auto* shaders = bound_graphics_shaders(combined);
     if (!shaders || shaders->empty()) {
@@ -773,6 +790,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         g_hud_target = hi && hi->hud;
     }
     if (fs) watch_draw(fs->hash, g_state.uniforms[1], 18);  // NX_WATCH_LIST
+    if (flicker_snap_wanted(t, vs, fs, indexed ? c.a[0] : 0, uint32_t(indexed ? c.i[0] : c.i[1]))) draw_end_rendering(cb, 6), flicker_snap(cb, t);
     flicker_draw(t, vs, fs, indexed ? c.a[0] : 0, uint32_t(indexed ? c.i[0] : c.i[1]));  // NX_PERF_TEST=3
     bool need_break = gathered & kNeedBreak;
     if (gathered & kSampledPending) clears_flush_reason(11), clears_flush(cb);  // cleared (and stored) before it is sampled
@@ -1012,6 +1030,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             p_vkCmdBindIndexBuffer(cb, in.index.buffer, in.index.offset, in.index_type);
             g_bound.has_index = true, g_bound.index = in.index, g_bound.index_type = in.index_type, g_state_set++;
         }
+        const int32_t sq = skip_hidden_on() ? skip_test_begin(cb) : -1;
         const int32_t hq = hidden_begin_draw(cb, tt, vs, fs, c.a[0], count, uint32_t(std::max(1, c.i[3])));  // NX_PERF_TEST=4
         bool q = zero_draws_on() && zero_draws_begin(cb, vs->hash + " " + (fs ? fs->hash : std::string("-")));
         const int32_t oq = occlusion_query_begin(cb);  // P5R's occlusion culling (nvn_occlusion.cpp)
@@ -1022,6 +1041,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         occlusion_query_end(cb, oq);
         if (q) zero_draws_end(cb);
         hidden_end_draw(cb, hq);
+        skip_test_end(cb, sq);
     } else {
         bool q = zero_draws_on() && zero_draws_begin(cb, vs->hash + " " + (fs ? fs->hash : std::string("-")));
         const int32_t oq = occlusion_query_begin(cb);
