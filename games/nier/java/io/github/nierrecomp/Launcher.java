@@ -513,7 +513,7 @@ public class Launcher extends Activity {
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
                         "Power (switches between 60, 40 and 30 fps every 12 s, on battery)",
-                        "Flicker (finds what is lost in single frames; stand still where it flickers)"}, 0));
+                        "Flicker (stand still where it flickers; records it and tries a repair)"}, 0));
         build();
     }
 
