@@ -37,7 +37,14 @@ std::shared_ptr<CmdList> submit_command_list(uint64_t handle) {
 
 void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth) {
     if (skin_lists_on()) skin_list_replayed(list, depth);
+    const Cmd* const last = list.cmds.data() + list.cmds.size();
     for (const Cmd& c : list.cmds) {
+        // The decoded state of the commands ahead, written by another core and scattered over the heap (vertex layouts,
+        // uniform updates): first where it is, then its bytes.
+        if (last - &c > 8) {
+            if (const Cmd& far = (&c)[8]; far.blob < list.blobs.size()) __builtin_prefetch(&list.blobs[far.blob]);
+            if (const Cmd& near = (&c)[4]; near.blob < list.blobs.size()) __builtin_prefetch(list.blobs[near.blob].data());
+        }
         cb = frame_chunk(cb, replay::g_stats.done, pass_open());  // part of the submit queued early (PLAN.md R1)
         // NX_TRACE_CMDS=<first draw>: the ops replayed from that draw on (20000), with n, mask and a[0].
         static const char* tc = std::getenv("NX_TRACE_CMDS");

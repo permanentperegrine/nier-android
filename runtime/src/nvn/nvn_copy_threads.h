@@ -8,6 +8,11 @@ namespace nx::nvn {
 // neither the source may change nor the destination be read or handed to the GPU. One thread at a time queues and joins
 // (the replay's, under the GPU lock).
 void copy_async(uint8_t* dst, const uint8_t* src, uint64_t size);
+// The same by way of `mid`, which keeps the bytes as they were read; `dst` (and `also`, unless null) get them from there,
+// so that all hold the same bytes even when the source changes meanwhile. None may be used before copy_join.
+void copy_async_kept(uint8_t* dst, uint8_t* mid, uint8_t* also, const uint8_t* src, uint64_t size);
+// Whether the two hold the same bytes, now: big ones are compared by the helpers and this thread together.
+bool copy_same(const uint8_t* a, const uint8_t* b, uint64_t size);
 void copy_join();  // every copy queued so far is done; takes part in what is left
 // Before [p, p + size) of guest memory is written: joins when a queued copy may still read it.
 void copy_before_write(const uint8_t* p, uint64_t size);

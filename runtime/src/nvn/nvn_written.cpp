@@ -22,6 +22,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
+#include "nvn_index_ahead.h"
 #include "nvn_index_range.h"
 #include "platform.h"
 
@@ -66,35 +67,27 @@ struct Span {
 };
 Span g_region_span;
 std::vector<std::shared_ptr<std::vector<uint8_t>>> g_before_pool;
-size_t s_before_pool_hint = 0;
 bool g_read = false;  // a copy was bound for reading since the last write_after_read
 uint64_t g_binds = 0;  // written_bind calls, ever (nvn_frames.cpp: did a dispatch write storage after the split)
 uint64_t g_shared = 0, g_merged = 0, g_composed = 0, g_indirect = 0;  // for written_log
 
-// Reusable snapshot buffer pool: prevents per-frame heap/mmap churn across compute write-back snapshots.
-std::shared_ptr<std::vector<uint8_t>> alloc_before(const uint8_t* src, uint64_t n) {
-    const size_t sz = g_before_pool.size();
-    for (size_t i = s_before_pool_hint; i < sz; ++i) {
-        if (g_before_pool[i].use_count() == 1) {
-            s_before_pool_hint = i + 1;
-            g_before_pool[i]->resize(n);
-            if (n) std::memcpy(g_before_pool[i]->data(), src, n);
-            return g_before_pool[i];
-        }
+// Memory for the snapshots (a region's `before` and `expect`), reused once nothing holds it: `n` bytes or more, with
+// whatever they held last. The smallest free one that is big enough; it never shrinks, so nothing is zeroed again.
+std::shared_ptr<std::vector<uint8_t>> snapshot_memory(uint64_t n) {
+    std::shared_ptr<std::vector<uint8_t>>* best = nullptr;
+    for (auto& v : g_before_pool) {
+        if (v.use_count() != 1) continue;
+        if (!best) best = &v;
+        else if (v->size() >= n ? (*best)->size() < n || v->size() < (*best)->size() : v->size() > (*best)->size()) best = &v;
     }
-    for (size_t i = 0; i < s_before_pool_hint && i < sz; ++i) {
-        if (g_before_pool[i].use_count() == 1) {
-            s_before_pool_hint = i + 1;
-            g_before_pool[i]->resize(n);
-            if (n) std::memcpy(g_before_pool[i]->data(), src, n);
-            return g_before_pool[i];
-        }
+    if (best) {
+        // The last holder may have been the game's thread (a write-back it applied): what it did comes first.
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if ((*best)->size() < n) (*best)->resize(n);
+        return *best;
     }
-    auto v = std::make_shared<std::vector<uint8_t>>(src, src + n);
-    if (sz < 512) {
-        g_before_pool.push_back(v);
-        s_before_pool_hint = g_before_pool.size();
-    }
+    auto v = std::make_shared<std::vector<uint8_t>>(n);
+    if (g_before_pool.size() < 512) g_before_pool.push_back(v);
     return v;
 }
 
@@ -351,7 +344,7 @@ bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded)
     if (p < lo || p + size > lo + k.size) return false;
     if (!overlapping(lo, k.size).empty()) return false;       // meets a region of this submit
     if (!frame_write_back_pending(lo, k.size)) return false;  // the result is in guest memory already
-    if (!k.expect || k.expect->size() < k.size || std::memcmp(lo, k.expect->data(), k.size) != 0) {
+    if (!k.expect || k.expect->size() < k.size || !copy_same(lo, k.expect->data(), k.size)) {
         g_adopt_cpu++;  // the CPU wrote these bytes since: its words must not be lost
         return false;
     }
@@ -361,7 +354,9 @@ bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded)
     r.cap = std::max(k.size + kTail, off + padded);
     r.up = alloc_anchored(r.cap, off);
     std::memset(r.up.ptr + k.size, 0, r.cap - k.size);
-    r.before = alloc_before(lo, k.size);  // the GPU's bytes once the write-back lands
+    // The GPU's bytes, once the write-back lands: it fills all of this in, and it lands before anything looks here (this
+    // region's own write-back comes later, and a merge waits for it in written_bind).
+    r.before = snapshot_memory(k.size);
     r.expect = k.expect;
     k.link->before = r.before, k.link->expect = r.expect;
     draw_end_rendering(cb, 2);
@@ -415,14 +410,18 @@ Upload written_bind(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_
     frame_guest_read(lo, n, kReadWrittenBind);  // deferred write-backs over these bytes land first (nvn_frames.cpp)
     // The guest bytes once, then both copies from there: the other way round they were read back out of the upload
     // memory, which is uncached on most phones (~1 GB/s).
-    r.before = alloc_before(lo, n);
-    std::memcpy(r.up.ptr, r.before->data(), n);
+    // On the copy helpers where there are any: ~3 MB a frame in NieR, copied two or three times.
+    r.before = snapshot_memory(n);
+    if (old.empty() && carry_on()) r.expect = snapshot_memory(n);  // the same bytes, for the next submit (written_carry)
+    copy_async_kept(r.up.ptr, r.before->data(), r.expect ? r.expect->data() : nullptr, lo, n);
     std::memset(r.up.ptr + n, 0, r.cap - n);
-    if (!old.empty()) {  // their parts: as they were before their own GPU writes
+    if (!old.empty()) {
+        copy_join();  // the snapshots on both sides are whole
+        // Their parts: as they were before their own GPU writes.
         WriteBackGuard guard;  // an adopted region's bytes come from a write-back
         for (It it : old)
             if (it->second.before)
-                std::memcpy(r.before->data() + (it->first - lo), it->second.before->data(), it->second.before->size());
+                std::memcpy(r.before->data() + (it->first - lo), it->second.before->data(), it->second.size);
     }
     if (!old.empty()) {
         copy_regions(cb, old, lo, n, r.up);  // dispatch(): no render pass is open
@@ -579,7 +578,9 @@ static bool fetched_range(bool indexed, const Cmd& c, uint64_t& lo, uint64_t& hi
         if (const IndexSpan* known = dedup_index_span(p, uint64_t(count) * bytes, bytes)) {
             span = *known;
         } else {
-            span.index_bytes = bytes, span.any = index_range(p, count, bytes, span.lo, span.hi);
+            span.index_bytes = bytes;
+            if (IndexAhead a; index_ahead_find(p, count, bytes, a)) span.any = a.any, span.lo = a.lo, span.hi = a.hi;
+            else span.any = index_range(p, count, bytes, span.lo, span.hi);
             g_index_span = span, g_index_span_at = p;
         }
         if (!span.any || int64_t(span.lo) + c.i[1] < 0) return false;

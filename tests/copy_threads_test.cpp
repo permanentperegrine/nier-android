@@ -72,6 +72,37 @@ bool submits(uint32_t rounds, uint32_t seed) {
     return true;
 }
 
+// copy_async_kept: all three hold the same bytes even while another thread writes the source, and copy_same.
+bool kept(uint32_t rounds) {
+    std::mt19937 rng(9);
+    constexpr uint64_t kMost = 3 << 20;
+    std::vector<uint8_t> src(kMost), dst(kMost), mid(kMost), also(kMost), other(kMost);
+    for (uint32_t r = 0; r < rounds; r++) {
+        const uint64_t n = 1 + rng() % (r % 3 ? 9000 : kMost - 1);
+        for (uint64_t k = 0; k < n; k += 1 + rng() % 64) src[k] = uint8_t(rng());
+        copy_async_kept(dst.data(), mid.data(), r % 2 ? also.data() : nullptr, src.data(), n);
+        for (uint32_t k = 0; k < 40; k++) copy_async(other.data() + k * 8192, src.data(), 8192);  // others in the queue
+        const uint64_t at = rng() % n;
+        if (r % 4 == 0) {
+            copy_before_write(src.data() + at, 1);
+            const uint8_t old = src[at]++;
+            if (mid[at] != old || dst[at] != old) return std::printf("round %u: written before it was kept\n", r), false;
+            src[at] = old;
+        }
+        copy_join();
+        if (std::memcmp(dst.data(), src.data(), n) || std::memcmp(mid.data(), src.data(), n) ||
+            (r % 2 && std::memcmp(also.data(), src.data(), n)))
+            return std::printf("round %u: a kept copy differs\n", r), false;
+        if (!copy_same(src.data(), mid.data(), n)) return std::printf("round %u: said to differ\n", r), false;
+        mid[at]++;
+        if (copy_same(src.data(), mid.data(), n)) return std::printf("round %u: said to be the same\n", r), false;
+        copy_async(other.data(), src.data(), 8192);  // a compare between copies leaves them to the join
+        if (!copy_same(src.data(), dst.data(), n)) return std::printf("round %u: said to differ, 2\n", r), false;
+        copy_join();
+    }
+    return true;
+}
+
 template <class T>
 bool ranges(uint32_t seed) {
     std::mt19937 rng(seed);
@@ -119,7 +150,7 @@ void bench() {
 int main(int argc, char** argv) {
     if (argc > 1 && !std::strcmp(argv[1], "--bench")) return bench(), 0;
     const uint32_t rounds = argc > 1 ? uint32_t(std::atoi(argv[1])) : 60;
-    if (!submits(rounds, 1) || !submits(rounds, 2)) return 1;
+    if (!submits(rounds, 1) || !submits(rounds, 2) || !kept(rounds * 5)) return 1;
     if (!ranges<uint8_t>(3) || !ranges<uint16_t>(4) || !ranges<uint32_t>(5)) return 1;
     copy_log(2 * rounds);
     std::printf("ok\n");

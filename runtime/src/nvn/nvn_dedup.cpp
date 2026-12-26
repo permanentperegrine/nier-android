@@ -16,6 +16,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
+#include "nvn_index_ahead.h"
 
 namespace nx::nvn {
 uint64_t hash_memory(const uint8_t* p, uint64_t size);  // nvn_sampler.cpp
@@ -76,11 +77,19 @@ uint64_t g_saved = 0, g_copied = 0, g_covered = 0;  // g_covered: of g_saved, pa
 // In front of the map (a tree walk per bound buffer of every draw, and most are hits): a slot per address hash that
 // points to the address's entry in g_copies (a map's entries stay where they are): dedup_invalidate clears the slot of
 // each entry it erases, dedup_reset starts a new generation.
-struct Front {
+// It holds what a hit needs of the entry: the entries lie anywhere in a few hundred KB, and reading one was a cache miss
+// for nearly every buffer of every draw.
+struct alignas(64) Front {
     const uint8_t* p = nullptr;
     uint64_t generation = 0;
     Entry* entry = nullptr;
+    uint64_t size = 0, padded = 0;
+    Upload upload;
+    Front() = default;
+    Front(const uint8_t* at, uint64_t gen, Entry* e)
+        : p(at), generation(gen), entry(e), size(e->size), padded(e->padded), upload(e->upload) {}
 };
+static_assert(sizeof(Front) == 64);
 Front g_front[4096];
 uint64_t g_generation = 1;
 Front& front_of(const uint8_t* p) { return g_front[(uintptr_t(p) >> 4 ^ uintptr_t(p) >> 14) & 4095]; }
@@ -91,7 +100,7 @@ Entry* entry_at(const uint8_t* p) {
     if (f.generation == g_generation && f.p == p) return f.entry;
     auto it = g_copies.find(p);
     if (it == g_copies.end()) return nullptr;
-    f = {p, g_generation, &it->second};
+    f = Front(p, g_generation, &it->second);
     return f.entry;
 }
 
@@ -99,7 +108,7 @@ Entry* entry_at(const uint8_t* p) {
 void remember(ByAddress<Entry>::iterator at, const uint8_t* p, const Entry& e) {
     if (at != g_copies.end() && at->first == p) at->second = e;
     else at = g_copies.emplace_hint(at, p, e);
-    front_of(p) = {p, g_generation, &at->second};
+    front_of(p) = Front(p, g_generation, &at->second);
     if (e.size > kBig) g_big[p] = e.size, g_big_most = std::max(g_big_most, e.size);
     else if (!g_big.empty()) g_big.erase(p);
 }
@@ -146,11 +155,17 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
     frame_guest_read(p, size, kReadDedup);  // deferred write-backs over these bytes land first (nvn_frames.cpp)
     static const bool off = std::getenv("NX_NO_DEDUP") != nullptr;  // bisecting: a fresh copy every time
     const Entry* e = nullptr;
-    if (const Front& f = front_of(p); f.generation == g_generation && f.p == p) e = f.entry;
+    if (const Front& f = front_of(p); f.generation == g_generation && f.p == p) {
+        if (f.size == size && f.padded == padded && !off && f.upload.offset % align == 0) {
+            g_saved += padded;
+            return f.upload;
+        }
+        e = f.entry;
+    }
     auto it = g_copies.end();  // on a miss of the front: the first entry at p or after it
     if (!e) {
         it = g_copies.lower_bound(p);
-        if (it != g_copies.end() && it->first == p) e = &it->second, front_of(p) = {p, g_generation, &it->second};
+        if (it != g_copies.end() && it->first == p) e = &it->second, front_of(p) = Front(p, g_generation, &it->second);
     }
     if (off) e = nullptr;
     if (e && e->size == size && e->padded == padded && e->upload.offset % align == 0) {
@@ -233,6 +248,7 @@ void dedup_reset() {
 }
 
 void dedup_invalidate(const uint8_t* p, uint64_t size) {
+    index_ahead_wrote(p, size);
     if (!g_sparse.empty())  // earlier draws keep the old bytes: later ones get an allocation of their own
         std::erase_if(g_sparse, [&](const auto& s) { return s.first < p + size && s.first + s.second.extent > p; });
     const auto drop = [](const uint8_t* at) {

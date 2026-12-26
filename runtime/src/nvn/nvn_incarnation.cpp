@@ -30,7 +30,15 @@ std::atomic<uint64_t> g_epoch{1};  // bumped under objects_lock (alone) by each 
 std::unordered_map<uint64_t, std::vector<std::pair<uint64_t, Object*>>> g_retired;
 std::atomic<uint64_t> g_resolved_old{0};  // replay lookups answered with a retired incarnation
 
+void tag_change(uint32_t tag, uint64_t epoch) { g_change_tags[tag].store(epoch, std::memory_order_release); }
+
 }  // namespace
+
+std::atomic<uint64_t> g_change_tags[kChangeTags];
+
+void note_object_change(uint64_t guest) {
+    tag_change(change_tag(kObjectChange, guest), g_epoch.fetch_add(1, std::memory_order_acq_rel) + 1);
+}
 
 bool texture_race_old() {
     static const bool old = [] {
@@ -49,13 +57,15 @@ void note_replaced(uint64_t guest) {
     if (texture_race_old()) return;
     auto it = objects().find(guest);
     Object* current = it == objects().end() ? nullptr : it->second.get();
-    g_retired[guest].push_back({g_epoch.fetch_add(1, std::memory_order_acq_rel) + 1, current});
+    const uint64_t epoch = g_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+    g_retired[guest].push_back({epoch, current});
+    tag_change(change_tag(kObjectChange, guest), epoch);
 }
 
 Object* find_object(uint64_t guest, uint64_t mark) {
     auto it = objects().find(guest);
     Object* current = it == objects().end() ? nullptr : it->second.get();
-    if (!mark || g_retired.empty()) return current;
+    if (!mark || changed_at(kObjectChange, guest) <= mark || g_retired.empty()) return current;
     auto h = g_retired.find(guest);
     if (h == g_retired.end()) return current;
     for (auto& [epoch, object] : h->second)
@@ -81,11 +91,13 @@ std::atomic<uint64_t> g_pool_old{0};
 
 void note_pool_change(uint64_t pool, uint32_t id, const PoolEntry& before) {
     if (texture_race_old()) return;
-    g_pool_changes[{pool, id}].push_back({g_epoch.fetch_add(1, std::memory_order_acq_rel) + 1, before});
+    const uint64_t epoch = g_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+    g_pool_changes[{pool, id}].push_back({epoch, before});
+    tag_change(change_tag(kPoolChange, pool, id), epoch);
 }
 
 bool pool_entry_at(uint64_t pool, uint32_t id, uint64_t mark, PoolEntry& out) {
-    if (!mark || g_pool_changes.empty()) return false;
+    if (!mark || changed_at(kPoolChange, pool, id) <= mark || g_pool_changes.empty()) return false;
     auto h = g_pool_changes.find({pool, id});
     if (h == g_pool_changes.end()) return false;
     for (auto& [epoch, entry] : h->second)
@@ -105,11 +117,13 @@ std::map<std::pair<uint64_t, uint32_t>, std::vector<std::pair<uint64_t, SamplerS
 
 void note_sampler_change(uint64_t pool, uint32_t id, const SamplerSlot& before) {
     if (texture_race_old()) return;
-    g_sampler_changes[{pool, id}].push_back({g_epoch.fetch_add(1, std::memory_order_acq_rel) + 1, before});
+    const uint64_t epoch = g_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+    g_sampler_changes[{pool, id}].push_back({epoch, before});
+    tag_change(change_tag(kSamplerChange, pool, id), epoch);
 }
 
 bool sampler_entry_at(uint64_t pool, uint32_t id, uint64_t mark, SamplerSlot& out) {
-    if (!mark || g_sampler_changes.empty()) return false;
+    if (!mark || changed_at(kSamplerChange, pool, id) <= mark || g_sampler_changes.empty()) return false;
     auto h = g_sampler_changes.find({pool, id});
     if (h == g_sampler_changes.end()) return false;
     for (auto& [epoch, entry] : h->second)

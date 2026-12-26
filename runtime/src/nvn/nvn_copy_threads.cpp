@@ -41,7 +41,11 @@ struct Copy {
     uint8_t* dst = nullptr;
     const uint8_t* src = nullptr;
     uint64_t size = 0;
+    uint8_t* mid = nullptr;      // copy_async_kept: src goes here first, dst and also (unless null) are made from it
+    uint8_t* also = nullptr;
+    const uint8_t* with = nullptr;  // copy_same: src is compared with this, nothing is copied
 };
+std::atomic<bool> g_differs{false};  // copy_same: a piece was not the same
 Copy g_copies[kSlots];
 alignas(64) std::atomic<uint64_t> g_head{0};     // next slot to fill
 alignas(64) std::atomic<uint64_t> g_tail{0};     // next slot to take
@@ -69,6 +73,17 @@ void relax() {
 #endif
 }
 
+void run(const Copy& c) {
+    if (c.with) {
+        if (!g_differs.load(std::memory_order_relaxed) && std::memcmp(c.src, c.with, c.size) != 0)
+            g_differs.store(true, std::memory_order_relaxed);
+        return;
+    }
+    if (c.mid) std::memcpy(c.mid, c.src, c.size);
+    std::memcpy(c.dst, c.mid ? c.mid : c.src, c.size);
+    if (c.also) std::memcpy(c.also, c.mid, c.size);
+}
+
 // One queued copy, if there is one. Returns its size, 0 when the queue is empty.
 uint64_t take_one() {
     uint64_t t = g_tail.load(std::memory_order_relaxed);
@@ -77,7 +92,7 @@ uint64_t take_one() {
     } while (!g_tail.compare_exchange_weak(t, t + 1, std::memory_order_acq_rel, std::memory_order_relaxed));
     Copy& c = g_copies[t % kSlots];
     const uint64_t size = c.size;
-    std::memcpy(c.dst, c.src, size);
+    run(c);
 #if defined(__aarch64__)
     // The barrier the driver issues before it starts the GPU runs on the replay's core and does not drain this core's
     // write-combining buffer.
@@ -114,15 +129,18 @@ void helper() {
     }
 }
 
-void queue(uint8_t* dst, const uint8_t* src, uint64_t size) {
+void queue(uint8_t* dst, const uint8_t* src, uint64_t size, uint8_t* mid = nullptr, uint8_t* also = nullptr,
+           const uint8_t* with = nullptr) {
     const uint64_t h = g_head.load(std::memory_order_relaxed);
     Copy& c = g_copies[h % kSlots];
     if (c.busy.load(std::memory_order_acquire)) {  // full: a copy a lap ago is still not done
-        std::memcpy(dst, src, size);
+        Copy now;
+        now.dst = dst, now.src = src, now.size = size, now.mid = mid, now.also = also, now.with = with;
+        run(now);
         g_stats.inline_bytes += size;
         return;
     }
-    c.dst = dst, c.src = src, c.size = size;
+    c.dst = dst, c.src = src, c.size = size, c.mid = mid, c.also = also, c.with = with;
     c.busy.store(true, std::memory_order_relaxed);
     g_pending.fetch_add(1, std::memory_order_relaxed);
     g_head.store(h + 1, std::memory_order_seq_cst);
@@ -174,6 +192,40 @@ void copy_async(uint8_t* dst, const uint8_t* src, uint64_t size) {
         dst += kPiece, src += kPiece, size -= kPiece;
     }
     queue(dst, src, size);
+}
+
+void copy_async_kept(uint8_t* dst, uint8_t* mid, uint8_t* also, const uint8_t* src, uint64_t size) {
+    const bool here = size <= kSmall || !copy_threads();
+    for (uint64_t at = 0; at < size;) {
+        const uint64_t n = size - at > kPiece + kPiece / 2 ? kPiece : size - at;
+        if (here) {
+            std::memcpy(mid + at, src + at, n);
+            std::memcpy(dst + at, mid + at, n);
+            if (also) std::memcpy(also + at, mid + at, n);
+            g_stats.inline_bytes += n;
+        } else {
+            queue(dst + at, src + at, n, mid + at, also ? also + at : nullptr);
+        }
+        at += n;
+    }
+}
+
+bool copy_same(const uint8_t* a, const uint8_t* b, uint64_t size) {
+    if (size < 2 * kPiece || !copy_threads()) return std::memcmp(a, b, size) == 0;
+    g_differs.store(false, std::memory_order_relaxed);
+    const uint64_t first = g_head.load(std::memory_order_relaxed);
+    for (uint64_t at = 0; at < size; at += kPiece)
+        queue(nullptr, a + at, std::min(kPiece, size - at), nullptr, nullptr, b + at);
+    const uint64_t last = g_head.load(std::memory_order_relaxed);
+    // What is queued before the pieces has to be done anyway; the loop takes those copies too. A slot of [first, last)
+    // is not filled again before this returns (one producer).
+    for (uint64_t k = std::max(first, last > kSlots ? last - kSlots : 0); k < last; k++)
+        for (uint32_t spins = 0; g_copies[k % kSlots].busy.load(std::memory_order_acquire); spins++) {
+            if (take_one()) continue;
+            if (spins < 4096) relax();
+            else plat::yield();
+        }
+    return !g_differs.load(std::memory_order_relaxed);
 }
 
 void copy_join() {

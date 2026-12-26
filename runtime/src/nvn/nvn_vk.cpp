@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "nvn_copy_threads.h"
+#include "nvn_index_ahead.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -676,6 +677,7 @@ void log_timing(uint64_t frames) {
     gpu_probe_log();
     write_back_log(frames);
     copy_log(frames);
+    index_ahead_log(frames);
     creation_log(frames);  // pipelines and ASTC decodes of the window; saves the pipeline cache now and then
     g_timing = {};
 }
@@ -726,6 +728,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     const FrameTimes f0 = frame_times();
     const uint64_t draws0 = draws_done();
     frame_early_begin(draws0);
+    index_ahead_begin(lists);
     Targets st;
     for (size_t k = 0; k < lists.size(); k++) {
         replay_list(g_cb, st, *lists[k], 0);
@@ -734,6 +737,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     }
     draw_end_rendering(g_cb);
     linear_targets_write_back(g_cb);
+    index_ahead_end();
     copy_join();  // all of them read guest memory, which the game may change once this returns
     const FrameTimes f1 = frame_times();  // the first part's submit and ring waits are not replay time
     g_timing.submits++;

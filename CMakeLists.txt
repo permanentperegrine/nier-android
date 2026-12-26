@@ -67,14 +67,24 @@ if(NX_TESTS AND NOT ANDROID)
     set_tests_properties(copy_threads PROPERTIES ENVIRONMENT NX_COPY_THREADS=2)
     find_path(NX_TEST_VULKAN vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include" "$ENV{VULKAN_SDK}/include")
     if(NX_TEST_VULKAN)
-        add_executable(dedup_test tests/dedup_test.cpp runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp)
+        add_executable(dedup_test tests/dedup_test.cpp runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp
+                       runtime/src/nvn/nvn_index_ahead.cpp)
         target_include_directories(dedup_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         target_link_libraries(dedup_test PRIVATE Threads::Threads)
         add_test(NAME dedup COMMAND dedup_test)
         set_tests_properties(dedup PROPERTIES ENVIRONMENT NX_COPY_THREADS=2)
+        add_executable(change_tags_test tests/change_tags_test.cpp runtime/src/nvn/nvn_incarnation.cpp)
+        target_include_directories(change_tags_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
+        target_link_libraries(change_tags_test PRIVATE Threads::Threads)
+        add_test(NAME change_tags COMMAND change_tags_test)
+        add_executable(index_ahead_test tests/index_ahead_test.cpp runtime/src/nvn/nvn_index_ahead.cpp)
+        target_include_directories(index_ahead_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
+        target_link_libraries(index_ahead_test PRIVATE Threads::Threads)
+        add_test(NAME index_ahead COMMAND index_ahead_test)
+        set_tests_properties(index_ahead PROPERTIES ENVIRONMENT NX_INDEX_AHEAD=1)
         add_executable(replay_thread_test tests/replay_thread_test.cpp runtime/src/nvn/nvn_worker.cpp
                        runtime/src/nvn/nvn_frames.cpp runtime/src/nvn/nvn_written.cpp runtime/src/nvn/nvn_dedup.cpp
-                       runtime/src/nvn/nvn_janitor.cpp runtime/src/nvn/nvn_copy_threads.cpp)
+                       runtime/src/nvn/nvn_janitor.cpp runtime/src/nvn/nvn_copy_threads.cpp runtime/src/nvn/nvn_index_ahead.cpp)
         target_include_directories(replay_thread_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         target_link_libraries(replay_thread_test PRIVATE Threads::Threads)
         foreach(on 0 1)
@@ -185,6 +195,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_gpu_probe.cpp
     runtime/src/nvn/nvn_janitor.cpp
     runtime/src/nvn/nvn_copy_threads.cpp
+    runtime/src/nvn/nvn_index_ahead.cpp
     runtime/src/nvn/nvn_trace.cpp
     runtime/src/nvn/nvn_device.cpp
     runtime/src/nvn/nvn_objects.cpp
