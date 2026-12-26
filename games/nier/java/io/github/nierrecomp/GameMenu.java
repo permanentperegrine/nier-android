@@ -14,9 +14,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The port's settings during play, on Back (GameActivity): on the second screen, or beside the game where there is none. The
- * performance test is first, one tap for each, and only for this session: the next start has the launcher's again. Below are
- * the launcher's settings, those that change at once (runtime nvn_live_settings.h) before those that wait for the next start.
+ * The port's settings during play, on Back (GameActivity), in the corner of the game's screen. It opens small, to leave the
+ * place in view that a test is for: the performance test, one tap for each and only for this session (the next start has the
+ * launcher's again), and the export of the logs. The launcher's settings unfold below, those that change at once (runtime nvn_live_settings.h) before those that wait for the next start.
  * They go into config.txt as from the launcher. The game goes on meanwhile.
  */
 final class GameMenu extends ScrollView {
@@ -36,43 +36,30 @@ final class GameMenu extends ScrollView {
     private final TextView[] tests = new TextView[EN.length];
     private Launcher.Option test;
     private TextView about;
-    private int unit;  // a hundredth of the shorter side, in pixels
+    private final int unit;     // a hundredth of the screen's shorter side, in pixels
+    static final int WIDE = 80;  // units
+    private boolean all;        // the settings are unfolded
+    private static boolean exporting;
 
-    GameMenu(Context c, Runnable close) {
+    GameMenu(Context c, int unit, Runnable close) {
         super(c);
+        this.unit = unit;
         this.close = close;
         setBackgroundColor(PAPER);
         setClickable(true);  // nothing behind it gets a touch
         list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
         addView(list);
+        fill();
     }
 
     private static String t(String es, String en) { return Lang.t(es, en); }
 
     private static File file() { return new File(Launcher.dataDir(), "config.txt"); }
 
-    /** Filled anew each time: the size, the test and the file may have changed since. */
-    void open() {
-        scrollTo(0, 0);
-        fill();
-    }
-
-    @Override
-    protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-        super.onSizeChanged(w, h, oldW, oldH);
-        if (unit == Math.min(w, h) / 100) return;
-        unit = Math.min(w, h) / 100;
-        post(new Runnable() {  // not while it is being laid out
-            @Override
-            public void run() { fill(); }
-        });
-    }
-
     private void fill() {
         list.removeAllViews();
-        if (unit == 0) return;
-        list.setPadding(4 * unit, 3 * unit, 4 * unit, 6 * unit);
+        list.setPadding(3 * unit, 2 * unit, 3 * unit, 3 * unit);
         Map<String, String> config = Launcher.readConfig(file());
         List<Launcher.Option> now = new ArrayList<>(), later = new ArrayList<>();
         for (Launcher.Option o : Launcher.allOptions()) {
@@ -82,7 +69,7 @@ final class GameMenu extends ScrollView {
         }
 
         LinearLayout head = row();
-        head.addView(text(t("Ajustes del port", "Port settings"), 5, INK), wide());
+        head.addView(text(t("Ajustes del port", "Port settings"), 4, INK), wide());
         TextView x = button(t("Cerrar", "Close"));
         x.setOnClickListener(new OnClickListener() {
             @Override
@@ -97,6 +84,7 @@ final class GameMenu extends ScrollView {
             final int mode = k;
             tests[k] = button(t(ES[k], EN[k]));
             tests[k].setPadding(0, 0, 0, 0);
+            tests[k].setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 3 * unit);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 11 * unit, 1);
             if (k > 0) p.leftMargin = unit;
             row.addView(tests[k], p);
@@ -110,6 +98,31 @@ final class GameMenu extends ScrollView {
         about.setPadding(0, unit, 0, 0);
         list.addView(about);
         showTest(Live.testMode(), "");
+
+        LinearLayout more = row();
+        final TextView export = button(t("Exportar registros", "Export logs")), fold =
+                button(all ? t("Menos ajustes", "Fewer settings") : t("Más ajustes", "More settings"));
+        final TextView done = text("", 2.8f, INK);
+        export.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) { export(done); }
+        });
+        fold.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                all = !all;
+                scrollTo(0, 0);
+                fill();
+            }
+        });
+        more.addView(export, wide());
+        LinearLayout.LayoutParams p = wide();
+        p.leftMargin = unit;
+        more.addView(fold, p);
+        more.setPadding(0, 2 * unit, 0, 0);
+        list.addView(more);
+        list.addView(done);
+        if (!all) return;
 
         heading(t("Cambian al momento", "Change at once"));
         for (Launcher.Option o : now) setting(o, true);
@@ -130,6 +143,37 @@ final class GameMenu extends ScrollView {
         if (problem.isEmpty() && (on == 1 || on == 2))
             says += "\n" + t("Mientras tanto decide ella varios de los ajustes de abajo.", "Meanwhile it decides several of the settings below.");
         about.setText(says);
+    }
+
+    // Into a file of its own each time: the ones before may not have been sent yet. The game goes on, so there is no share
+    // sheet, which would cover it.
+    private void export(final TextView done) {
+        if (exporting) return;
+        exporting = true;
+        done.setText(t("Exportando...", "Exporting..."));
+        final Context app = getContext().getApplicationContext();
+        final String name = new java.text.SimpleDateFormat("'nier-log-'yyyyMMdd-HHmmss'.txt'", java.util.Locale.ROOT).format(new java.util.Date());
+        new Thread("log export") {
+            @Override
+            public void run() {
+                String says;
+                try {
+                    Launcher.writeLogs(app, name);
+                    says = Lang.f("Registros exportados a Descargas/%s", "Logs exported to Download/%s", name);
+                } catch (Exception | OutOfMemoryError e) {
+                    says = Lang.f("No se pudieron exportar los registros: %s", "Could not export the logs: %s", String.valueOf(e.getMessage()));
+                }
+                final String text = says;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        exporting = false;
+                        done.setText(text);
+                        if (!done.isAttachedToWindow()) android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }.start();
     }
 
     /** A name with its value below; each tap goes to the next value. */

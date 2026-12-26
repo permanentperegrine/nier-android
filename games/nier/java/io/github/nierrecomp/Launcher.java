@@ -1156,10 +1156,10 @@ public class Launcher extends Activity {
     // Why Android says the app's processes last ended (a crash, its memory killer, an ANR...), with the text of a native
     // crash's trace: logcat has often dropped it by the time the log is exported.
     @android.annotation.TargetApi(30)
-    void exitReasons(StringBuilder sb) {
+    static void exitReasons(Context c, StringBuilder sb) {
         sb.append("\n=== last exits ===\n");
         try {
-            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(ACTIVITY_SERVICE);
             int traces = 0;
             for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 8)) {
                 sb.append(new java.util.Date(x.getTimestamp())).append(' ').append(x.getProcessName()).append(": reason ")
@@ -1192,58 +1192,64 @@ public class Launcher extends Activity {
         }
     }
 
+    /** Writes the logs to a file of this name in Download; from the menu during play too (GameMenu), on any thread. */
+    static File writeLogs(Context c, String name) throws java.io.IOException {
+        File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        if (!dl.isDirectory() && !dl.mkdirs()) throw new java.io.IOException("cannot make " + dl);
+        File out = new File(dl, name);
+        StringBuilder sb = new StringBuilder();
+        sb.append("=== NieR Automata Recomp Log Export ===\n");
+        try {
+            sb.append("App: ").append(c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName).append('\n');
+        } catch (Exception ignored) {
+        }
+        sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Date: ").append(new java.util.Date()).append('\n');
+        for (String part : new String[] {"nx.log", "nx.log.prev"}) {
+            File log = new File(dataDir(), part);
+            String marks = log.canRead() ? LogMarks.of(log, LOG_TAIL) : "";
+            if (!marks.isEmpty()) sb.append("\n=== marks in ").append(part).append(" ===\n").append(marks);
+        }
+        sb.append("\n=== logcat ===\n");
+        try {
+            Process p = Runtime.getRuntime().exec(new String[] {"logcat", "-d", "-t", "500"});
+            try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+                for (String line; (line = br.readLine()) != null; ) sb.append(line).append('\n');
+            }
+        } catch (Exception e) {
+            sb.append("logcat capture error: ").append(e.getMessage()).append('\n');
+        }
+        if (Build.VERSION.SDK_INT >= 30) exitReasons(c, sb);
+        File nxLog = new File(dataDir(), "nx.log");
+        if (nxLog.canRead()) {
+            sb.append("\n=== nx.log").append(nxLog.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
+            sb.append(tail(nxLog, LOG_TAIL));
+        }
+        File nxLogPrev = new File(dataDir(), "nx.log.prev");
+        if (nxLogPrev.canRead()) {
+            sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
+            sb.append(tail(nxLogPrev, LOG_TAIL));
+        }
+        // The second screen's recordings (live.cpp).
+        for (String part : new String[] {"nier-progress.txt", "nier-probe.txt"}) {
+            File probe = new File(dl, part);
+            if (!probe.canRead()) continue;
+            sb.append("\n=== ").append(part).append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");
+            sb.append(tail(probe, PROBE_TAIL));
+        }
+        try (FileWriter w = new FileWriter(out)) {
+            w.write(sb.toString());
+        }
+        // Listed at once by the file pickers and the Files app, as the saves' export; the recordings with their new date.
+        android.media.MediaScannerConnection.scanFile(c, new String[] {out.getPath(),
+                new File(dl, "nier-progress.txt").getPath(), new File(dl, "nier-probe.txt").getPath()}, null, null);
+        return out;
+    }
+
     void exportLogs() {
         try {
-            File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            if (!dl.isDirectory() && !dl.mkdirs()) throw new java.io.IOException("cannot make " + dl);
-            File out = new File(dl, "nier-log.txt");
-            StringBuilder sb = new StringBuilder();
-            sb.append("=== NieR Automata Recomp Log Export ===\n");
-            try {
-                sb.append("App: ").append(getPackageManager().getPackageInfo(getPackageName(), 0).versionName).append('\n');
-            } catch (Exception ignored) {
-            }
-            sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
-            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
-            sb.append("Date: ").append(new java.util.Date()).append('\n');
-            for (String name : new String[] {"nx.log", "nx.log.prev"}) {
-                File log = new File(dataDir(), name);
-                String marks = log.canRead() ? LogMarks.of(log, LOG_TAIL) : "";
-                if (!marks.isEmpty()) sb.append("\n=== marks in ").append(name).append(" ===\n").append(marks);
-            }
-            sb.append("\n=== logcat ===\n");
-            try {
-                Process p = Runtime.getRuntime().exec(new String[] {"logcat", "-d", "-t", "500"});
-                try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
-                    for (String line; (line = br.readLine()) != null; ) sb.append(line).append('\n');
-                }
-            } catch (Exception e) {
-                sb.append("logcat capture error: ").append(e.getMessage()).append('\n');
-            }
-            if (Build.VERSION.SDK_INT >= 30) exitReasons(sb);
-            File nxLog = new File(dataDir(), "nx.log");
-            if (nxLog.canRead()) {
-                sb.append("\n=== nx.log").append(nxLog.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
-                sb.append(tail(nxLog, LOG_TAIL));
-            }
-            File nxLogPrev = new File(dataDir(), "nx.log.prev");
-            if (nxLogPrev.canRead()) {
-                sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
-                sb.append(tail(nxLogPrev, LOG_TAIL));
-            }
-            // The second screen's recordings (live.cpp).
-            for (String name : new String[] {"nier-progress.txt", "nier-probe.txt"}) {
-                File probe = new File(dl, name);
-                if (!probe.canRead()) continue;
-                sb.append("\n=== ").append(name).append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");
-                sb.append(tail(probe, PROBE_TAIL));
-            }
-            try (FileWriter w = new FileWriter(out)) {
-                w.write(sb.toString());
-            }
-            // Listed at once by the file pickers and the Files app, as the saves' export; the recordings with their new date.
-            android.media.MediaScannerConnection.scanFile(this, new String[] {out.getPath(),
-                    new File(dl, "nier-progress.txt").getPath(), new File(dl, "nier-probe.txt").getPath()}, null, null);
+            File out = writeLogs(this, "nier-log.txt");
             Toast.makeText(this, Lang.f("Registros exportados a Descargas/%s", "Logs exported to Download/%s",
                     out.getName()), Toast.LENGTH_SHORT).show();
             Uri logUri = Uri.parse("content://" + getPackageName() + ".logprovider" + out.getAbsolutePath());

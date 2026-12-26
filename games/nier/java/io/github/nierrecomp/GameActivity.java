@@ -6,6 +6,11 @@ import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Display;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 
 import java.io.File;
 
@@ -22,7 +27,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private boolean started;
     private PowerSampler power;
     private boolean backMenu;
-    private android.app.Dialog menu;  // the settings on the game's own screen, where there is no second one
+    private android.app.Dialog menu;  // the settings, on the game's own screen
 
     @Override
     protected void onCreate(Bundle state) {
@@ -68,38 +73,34 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
 
     /**
      * Back shows the settings and hides them again. The runtime sees every key first and only leaves this one to us. The
-     * game goes on, and keeps the controller: the menu is for the fingers.
+     * game goes on, and keeps the controller: the menu is for the fingers. On the game's screen, so that it is there on every
+     * device.
      */
     @Override
-    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
-        if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK || !backMenu) return super.dispatchKeyEvent(e);
-        if (e.getAction() == android.view.KeyEvent.ACTION_UP && !e.isCanceled()) toggleMenu();
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK || !backMenu) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) toggleMenu();
         return true;
     }
 
     void toggleMenu() {
-        if (second != null && second.isShowing()) {
-            second.toggleMenu();
-            return;
-        }
         if (menu != null) {
             closeMenu();
             return;
         }
         android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
-        GameMenu view = new GameMenu(this, new Runnable() {
+        View game = getWindow().getDecorView();
+        int unit = Math.max(1, Math.min(game.getWidth(), game.getHeight()) / 100);
+        d.setContentView(new GameMenu(this, unit, new Runnable() {
             @Override
             public void run() { closeMenu(); }
-        });
-        view.open();
-        d.setContentView(view);
+        }));
         d.setCancelable(false);
-        android.view.Window w = d.getWindow();
-        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
-        int high = getWindow().getDecorView().getHeight();
-        w.setLayout(high, high);
-        w.setGravity(android.view.Gravity.END);
+        Window w = d.getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        w.setLayout(GameMenu.WIDE * unit, WindowManager.LayoutParams.WRAP_CONTENT);
+        w.setGravity(Gravity.TOP | Gravity.END);
         d.show();
         menu = d;
     }
@@ -143,7 +144,6 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
                 public void run() { toggleMenu(); }
             } : null;
             s.show();
-            closeMenu();
             second = s;
             String line = "second screen: shown on display " + d.getDisplayId() + " (" + d.getName() + ", "
                     + d.getMode().getPhysicalWidth() + "x" + d.getMode().getPhysicalHeight() + ")";
