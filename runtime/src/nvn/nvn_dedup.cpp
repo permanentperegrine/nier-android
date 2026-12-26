@@ -9,11 +9,10 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <map>
-#include <memory>
 #include <unordered_map>
 #include <vector>
 
+#include "nvn_address_map.h"
 #include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
 #include "nvn_index_ahead.h"
@@ -31,51 +30,17 @@ struct Entry {
     Upload upload;
     IndexSpan span;  // of an index buffer, once a draw worked it out (dedup_index_span)
 };
-// Memory for the maps' nodes: handed out in a row, all of it free again at the next submit. A frame makes thousands of
-// entries, and a malloc and a free for each, with the walk over the old tree to free them, were ~10% of the replay
-// thread in NieR's busy scenes (the Thor's log 17). An erased entry's memory waits for the next submit.
-struct NodeArena {
-    static constexpr size_t kChunk = 256 << 10;
-    std::vector<std::unique_ptr<std::byte[]>> chunks;
-    size_t chunk = 0, used = 0;
-    void* take(size_t bytes) {
-        bytes = (bytes + 15) & ~size_t(15);
-        if (used + bytes > kChunk) chunk++, used = 0;
-        if (chunk == chunks.size()) chunks.push_back(std::make_unique<std::byte[]>(kChunk));
-        void* p = chunks[chunk].get() + used;
-        used += bytes;
-        return p;
-    }
-    void reset() { chunk = used = 0; }
-};
-NodeArena& g_nodes = *new NodeArena;  // never destroyed: the maps may still hold nodes when the process ends
-template <typename T>
-struct NodeAllocator {
-    using value_type = T;
-    static_assert(sizeof(T) <= NodeArena::kChunk && alignof(T) <= 16);
-    NodeAllocator() = default;
-    template <typename U>
-    NodeAllocator(const NodeAllocator<U>&) {}
-    T* allocate(size_t n) { return static_cast<T*>(g_nodes.take(n * sizeof(T))); }
-    void deallocate(T*, size_t) {}
-    template <typename U>
-    bool operator==(const NodeAllocator<U>&) const { return true; }
-};
-template <typename V>
-using ByAddress = std::map<const uint8_t*, V, std::less<const uint8_t*>, NodeAllocator<std::pair<const uint8_t* const, V>>>;
-static_assert(std::is_trivially_destructible_v<Entry>);  // dedup_reset forgets the entries without destroying them
-
 // By host address; several sizes of one address are rare, so the latest one is kept.
-ByAddress<Entry> g_copies;
+AddressMap<Entry>& g_copies = *new AddressMap<Entry>;  // never destroyed: a replay may run when the process ends
 // Those of more than kBig bytes again (address -> size): how far before a written range an entry may begin that still
 // reaches into it is then known for all the others.
 constexpr uint64_t kBig = 64 << 10;
-ByAddress<uint64_t> g_big;
+AddressMap<uint64_t>& g_big = *new AddressMap<uint64_t>;
 uint64_t g_big_most = 0;
 uint64_t g_saved = 0, g_copied = 0, g_covered = 0;  // g_covered: of g_saved, parts of a bigger copy
 
-// In front of the map (a tree walk per bound buffer of every draw, and most are hits): a slot per address hash that
-// points to the address's entry in g_copies (a map's entries stay where they are): dedup_invalidate clears the slot of
+// In front of the map (a search per bound buffer of every draw, and most are hits): a slot per address hash that
+// points to the address's entry in g_copies (its values stay where they are): dedup_invalidate clears the slot of
 // each entry it erases, dedup_reset starts a new generation.
 // It holds what a hit needs of the entry: the entries lie anywhere in a few hundred KB, and reading one was a cache miss
 // for nearly every buffer of every draw.
@@ -98,18 +63,14 @@ Front& front_of(const uint8_t* p) { return g_front[(uintptr_t(p) >> 4 ^ uintptr_
 Entry* entry_at(const uint8_t* p) {
     Front& f = front_of(p);
     if (f.generation == g_generation && f.p == p) return f.entry;
-    auto it = g_copies.find(p);
-    if (it == g_copies.end()) return nullptr;
-    f = Front(p, g_generation, &it->second);
-    return f.entry;
+    Entry* e = g_copies.find(p);
+    if (e) f = Front(p, g_generation, e);
+    return e;
 }
 
-// `at`: g_copies.lower_bound(p).
-void remember(ByAddress<Entry>::iterator at, const uint8_t* p, const Entry& e) {
-    if (at != g_copies.end() && at->first == p) at->second = e;
-    else at = g_copies.emplace_hint(at, p, e);
-    front_of(p) = Front(p, g_generation, &at->second);
-    if (e.size > kBig) g_big[p] = e.size, g_big_most = std::max(g_big_most, e.size);
+void remember(const uint8_t* p, const Entry& e) {
+    front_of(p) = Front(p, g_generation, g_copies.put(p, e));
+    if (e.size > kBig) g_big.put(p, e.size), g_big_most = std::max(g_big_most, e.size);
     else if (!g_big.empty()) g_big.erase(p);
 }
 
@@ -162,11 +123,17 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         }
         e = f.entry;
     }
-    auto it = g_copies.end();  // on a miss of the front: the first entry at p or after it
-    if (!e) {
-        it = g_copies.lower_bound(p);
-        if (it != g_copies.end() && it->first == p) e = &it->second, front_of(p) = Front(p, g_generation, &it->second);
-    }
+    AddressMap<Entry>::Place at;  // the first entry at p or after it, looked for once
+    bool looked = false;
+    const auto look = [&] {
+        if (!looked) at = g_copies.lower_bound(p), looked = true;
+        return at;
+    };
+    if (!e)
+        if (look() != g_copies.end() && g_copies.key(at) == p) {
+            Entry* found = &g_copies.value(at);
+            e = found, front_of(p) = Front(p, g_generation, found);
+        }
     if (off) e = nullptr;
     if (e && e->size == size && e->padded == padded && e->upload.offset % align == 0) {
         g_saved += padded;
@@ -175,28 +142,27 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
     // Vertices: a copy that holds more than these bytes serves as well (nothing reads past what a draw fetches). NieR's
     // draws fetch overlapping parts of the same pools. The map keeps the bigger copy.
     if (!off && g_upload_kind == kUploadVertex) {
-        if (e) it = g_copies.lower_bound(p);  // p has an entry (of another size): that one, else the one before
-        if (e || it != g_copies.begin()) {
-            const auto& [from, big] = e ? *it : *std::prev(it);
-            const uint64_t at = uint64_t(p - from);
-            if (at + size <= big.size && (big.upload.offset + at) % align == 0) {
+        // p has an entry (of another size): that one, else the one before
+        if (e || look() != g_copies.begin()) {
+            const auto place = e ? at : g_copies.prev(at);
+            const Entry& big = e ? *e : g_copies.value(place);
+            const uint64_t in = e ? 0 : uint64_t(p - g_copies.key(place));
+            if (in + size <= big.size && (big.upload.offset + in) % align == 0) {
                 g_saved += padded, g_covered += padded;
-                return {big.upload.buffer, big.upload.offset + at, big.upload.ptr + at};
+                return {big.upload.buffer, big.upload.offset + in, big.upload.ptr + in};
             }
         }
     }
     Upload u;
     if (g_upload_kind != kUploadOther && cache_upload(p, size, padded, align, u)) {  // nvn_buffer_cache.cpp
-        remember(g_copies.lower_bound(p), p, {size, padded, u});
+        remember(p, {size, padded, u});
         return u;
     }
-    const uint64_t generation = g_generation;
     u = upload_alloc(padded, align);  // may start over with an empty map (dedup_reset: the ring was full)
     copy_async(u.ptr, p, size);  // helper threads (nvn_copy_threads.cpp): u.ptr must not be read before copy_join
     if (padded > size) std::memset(u.ptr + size, 0, padded - size);
     if (upload_stats_on()) count_copy(p, size);
-    if (e || off || generation != g_generation) it = g_copies.lower_bound(p);
-    remember(it, p, {size, padded, u});
+    remember(p, {size, padded, u});
     g_copied += padded;
     return u;
 }
@@ -242,8 +208,7 @@ void dedup_note_index_span(const uint8_t* p, uint64_t size, const IndexSpan& spa
 }
 
 void dedup_reset() {
-    std::construct_at(&g_copies), std::construct_at(&g_big);  // empty again without a walk: their nodes are the arena's
-    g_nodes.reset();
+    g_copies.clear(), g_big.clear();
     g_big_most = 0, g_sparse.clear(), g_generation++;
 }
 
@@ -256,22 +221,23 @@ void dedup_invalidate(const uint8_t* p, uint64_t size) {
     };
     // Entries starting before p may still reach into it: look back as far as one of them can. (It used to be 64 MB, that
     // is over nearly every copy of the submit, for each counter report and inline update.)
-    auto it = g_copies.lower_bound(p + size);
-    while (it != g_copies.begin()) {
-        --it;
-        if (it->first + kBig <= p) break;  // the big ones are below
-        if (it->first + it->second.size <= p) continue;
-        drop(it->first);
-        if (it->second.size > kBig) g_big.erase(it->first);
-        it = g_copies.erase(it);
+    for (auto at = g_copies.lower_bound(p + size); at != g_copies.begin();) {
+        at = g_copies.prev(at);
+        const uint8_t* const from = g_copies.key(at);
+        const uint64_t bytes = g_copies.value(at).size;
+        if (from + kBig <= p) break;  // the big ones are below
+        if (from + bytes <= p) continue;
+        drop(from);
+        if (bytes > kBig) g_big.erase(from);
+        at = g_copies.erase(at);
     }
-    auto big = g_big.lower_bound(p + size);
-    while (big != g_big.begin()) {
-        --big;
-        if (big->first + g_big_most <= p) break;
-        if (big->first + big->second <= p) continue;
-        drop(big->first), g_copies.erase(big->first);
-        big = g_big.erase(big);
+    for (auto at = g_big.lower_bound(p + size); at != g_big.begin();) {
+        at = g_big.prev(at);
+        const uint8_t* const from = g_big.key(at);
+        if (from + g_big_most <= p) break;
+        if (from + g_big.value(at) <= p) continue;
+        drop(from), g_copies.erase(from);
+        at = g_big.erase(at);
     }
 }
 

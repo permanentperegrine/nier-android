@@ -87,28 +87,33 @@ int main() {
         const uint64_t recorded = current_epoch();
         for (uint32_t k = rng() % 6; k; k--) change();  // the next frame's, before this one's replay
         ReplayScope replay(rng() % 8 ? recorded : 0);
+        std::set<uint64_t> asked;
         for (int k = 0; k < 40; k++) {
             if (rng() % 16 == 0) change();  // during it
             const uint64_t guest = 0x1000 + rng() % 60 * 0x100 + rng() % 2;
-            Object* const now = find_object(guest, t_replay_mark);
+            Object* const now = find_object(guest, replay_mark());
             looked++;
+            // get<T> keeps its answers as well, for later replays too: right at a replay's first question, and alive after.
+            Object* const got = get<Live>(guest);
+            if (got ? !Live::all().count(got) || (asked.insert(guest).second && got != now) : now != nullptr)
+                return std::printf("submit %d: get<T> gave another object\n", submit), 1;
             if (auto it = objects_kept.find(guest); it != objects_kept.end() && it->second.object &&
                 changed_at(kObjectChange, guest) <= it->second.mark) {
                 good++;
                 if (it->second.object != now || !Live::all().count(now))
                     return std::printf("submit %d: a kept object is not the one\n", submit), 1;
             } else {
-                objects_kept[guest] = {t_replay_mark, now};
+                objects_kept[guest] = {replay_mark(), now};
             }
             const uint32_t id = rng() % 60;
             PoolEntry e;
-            if (!pool_entry_at(kPool, id, t_replay_mark, e) || !e.has) e = pool[id];
+            if (!pool_entry_at(kPool, id, replay_mark(), e) || !e.has) e = pool[id];
             if (auto it = slots_kept.find(id); it != slots_kept.end() && it->second.texture &&
                 changed_at(kPoolChange, kPool, id) <= it->second.mark) {
                 good++;
                 if (it->second.texture != e.texture) return std::printf("submit %d: a kept slot is not the one\n", submit), 1;
             } else {
-                slots_kept[id] = {t_replay_mark, nullptr, e.texture};
+                slots_kept[id] = {replay_mark(), nullptr, e.texture};
             }
         }
     }

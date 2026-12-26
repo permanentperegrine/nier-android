@@ -627,6 +627,7 @@ bool begin(bool replay = false) {
 // drain, image frees, write-backs), and gpu_present as a whole; bytes through the upload buffer.
 struct Timing {
     uint64_t submits = 0, replay_ns = 0, encode_ns = 0, fence_ns = 0, submit_ns = 0, present_ns = 0, upload_bytes = 0;
+    uint64_t cpu_ns = 0, interrupted = 0;  // of replay_ns: on a CPU; how often another thread took the core
 } g_timing;
 
 void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
@@ -669,10 +670,10 @@ void log_timing(uint64_t frames) {
     const Timing& t = g_timing;
     uint64_t known = t.replay_ns + t.encode_ns + t.fence_ns;
     log("nvn/vk: per frame over %llu: %.1f fps, %.1f submits, replay %.2f ms, submit (encode) %.2f ms, fence wait "
-        "%.2f ms, other %.2f ms, present %.2f ms, upload %.2f MB",
+        "%.2f ms, other %.2f ms, present %.2f ms, upload %.2f MB; the replay was on a CPU for %.2f ms, interrupted %.1f times",
         (unsigned long long)frames, fps, double(t.submits) / double(frames), ms(t.replay_ns), ms(t.encode_ns),
         ms(t.fence_ns), ms(t.submit_ns > known ? t.submit_ns - known : 0), ms(t.present_ns),
-        double(t.upload_bytes) / 1e6 / double(frames));
+        double(t.upload_bytes) / 1e6 / double(frames), ms(t.cpu_ns), double(t.interrupted) / double(frames));
     frame_log(frames);
     gpu_probe_log();
     write_back_log(frames);
@@ -727,6 +728,9 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     uint64_t t0 = plat::monotonic_ns();
     const FrameTimes f0 = frame_times();
     const uint64_t draws0 = draws_done();
+    uint64_t cpu0 = 0, cpu1 = 0;
+    long faults[2], switches0[2], switches1[2];
+    plat::thread_counters(cpu0, faults, switches0);
     frame_early_begin(draws0);
     index_ahead_begin(lists);
     Targets st;
@@ -743,6 +747,8 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     g_timing.submits++;
     const uint64_t replay_ns = plat::monotonic_ns() - t0 - (f1.encode_ns - f0.encode_ns) - (f1.fence_ns - f0.fence_ns);
     g_timing.replay_ns += replay_ns;
+    plat::thread_counters(cpu1, faults, switches1);
+    g_timing.cpu_ns += cpu1 - cpu0, g_timing.interrupted += uint64_t(switches1[1] - switches0[1]);
     perf_end_submit(draws_done() - draws0, replay_ns);
     g_timing.upload_bytes += async ? frame_upload_used() : g_upload_used;
     gpu_profile_mark(g_cb, "end");

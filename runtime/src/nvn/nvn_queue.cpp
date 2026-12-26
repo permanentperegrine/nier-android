@@ -285,6 +285,8 @@ void QueueInitialize(CPU& c) { c.x[0] = 1; }  // NVNboolean (NVNqueue*, const NV
 void QueueFinalize(CPU&) {}
 void QueueSubmitCommands(CPU& c) {  // (NVNqueue*, int count, const NVNcommandHandle*)
     plat::perf_hint_thread();  // this thread replays: part of every frame (perf_hint.cpp)
+    static thread_local bool first = false;
+    if (!first) first = true, plat::put_thread_first(-4);  // behind the replay's own thread, when it has one
     std::vector<std::shared_ptr<CmdList>> lists;
     static uint64_t submitted = 0, missing = 0;
     for (uint32_t k = 0; k < uint32_t(c.x[1]); k++) {
