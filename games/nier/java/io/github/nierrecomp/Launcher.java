@@ -542,9 +542,11 @@ public class Launcher extends Activity {
                 new String[] {"Desactivada (sombras más duras)", "Activada (normal; cada lugar con su propia luz ambiental)"},
                 new String[] {"Off (harsher shadows)", "On (normal; each place has its own ambient light)"}, 1));
         options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
-                "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1"},
-                new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)"},
-                new String[] {"Off", "On (down to the minimum dynamic resolution)"}, 0));
+                "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1", "2"},
+                new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)",
+                        "Siempre en la resolución dinámica mínima (menos consumo)"},
+                new String[] {"Off", "On (down to the minimum dynamic resolution)",
+                        "Always at the minimum dynamic resolution (less power)"}, 0));
         options.add(new Option("NX_GPU_TURBO", "GPU a máxima frecuencia", "GPU at full clock", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (más calor y batería)"},
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
@@ -943,7 +945,9 @@ public class Launcher extends Activity {
         boolean all = true;
         for (Option o : options) {
             if ("SPEED_SETTINGS".equals(o.key)) shown = o;
-            for (String[] f : FASTEST) if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick])) all = false;
+            // "2" of NX_HOLD_FPS (always at the minimum) is as fast as its "1".
+            for (String[] f : FASTEST)
+                if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick]) && !(o.key.equals("NX_HOLD_FPS") && o.pick == 2)) all = false;
         }
         if (shown != null) shown.pick = all ? 1 : 0;
     }

@@ -15,6 +15,7 @@
 // NX_HOLD_FPS (perf_hold_fps, nvn_perf_test.cpp): the engine lowers its 3D resolution when the GPU takes over 32 ms and
 // raises it under 30, which holds 30 fps. With this the times it is told are stretched, so that those two bounds lie just
 // under a frame's length at the wanted rate instead (60, or NX_FPS_CAP): 14.5 and 15.5 ms at 60 (stretch_for).
+// NX_HOLD_FPS=2: it stays at its floor, so that what a cheaper frame saves is not spent on more pixels (stretch_to_floor).
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -57,6 +58,9 @@ double stretch_for(double gpu, double replay, double frame, double wanted) {
     return std::max(1.0, kLowersAt / may);
 }
 
+// Every frame is told to take twice what makes the engine go down, whatever the GPU took.
+double stretch_to_floor(double gpu) { return std::clamp(64.0 / std::max(gpu, 0.1), 1.0, 20.0); }
+
 double wanted_ms() {
     const bool sixty = live(Live::FpsCap) > 30;
     const int cap = perf_frame_cap();  // 0 at 30 and at 60: held by the present interval
@@ -94,10 +98,7 @@ bool gpu_busy_on() { return profile_on() || feed_on(); }
 
 double gpu_time_scale() {
     if (!feed_on()) return 1.0;
-    // The flicker test compares frames pixel by pixel, so the 3D resolution is to stay as it is: told twice the time, the engine keeps it
-    // at its floor, where it nearly always is in play (build 59's log).
-    const bool flicker = live(Live::Test) == 3;
-    return g_scale.load(std::memory_order_relaxed) * g_stretch.load(std::memory_order_relaxed) * (flicker && perf_hold_fps() ? 2.0 : 1.0);
+    return g_scale.load(std::memory_order_relaxed) * g_stretch.load(std::memory_order_relaxed);
 }
 
 void gpu_busy_scene(uint32_t width, uint32_t height) {
@@ -166,7 +167,8 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
         const uint64_t now = plat::monotonic_ns(), since = last_ns ? now - last_ns : 0;
         last_ns = now;
         if (since && since < 250'000'000) g_frame_ns = g_frame_ns ? 0.9 * g_frame_ns + 0.1 * double(since) : double(since);
-        g_stretch.store(perf_hold_fps() ? stretch_for(g_feed_gpu_ns / 1e6, g_feed_replay_ns / 1e6, g_frame_ns / 1e6, wanted_ms())
+        g_stretch.store(perf_hold_floor() ? stretch_to_floor(g_feed_gpu_ns / 1e6)
+                        : perf_hold_fps() ? stretch_for(g_feed_gpu_ns / 1e6, g_feed_replay_ns / 1e6, g_frame_ns / 1e6, wanted_ms())
                                         : 1.0, std::memory_order_relaxed);
     }
 }

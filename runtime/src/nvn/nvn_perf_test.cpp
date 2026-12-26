@@ -179,6 +179,13 @@ bool perf_hold_fps() {
     return test_on() && !power_test() ? variant(g_variant).hold : live(Live::HoldFps) != 0;
 }
 
+// The flicker test compares frames pixel by pixel, so it wants one size too.
+bool perf_hold_floor() {
+    if (test_on() && !power_test()) return false;
+    const int hold = live(Live::HoldFps);
+    return hold == 2 || (hold && live(Live::Test) == 3);
+}
+
 bool perf_keep_uploads() {
     return test_on() && !power_test() ? variant(g_variant).keep : live(Live::KeepUploads) != 0;
 }

@@ -16,7 +16,7 @@ enum class Live : int {
     EarlyParts,   // NX_EARLY_SUBMIT
     PassTrim,     // NX_PASS_TRIM
     TrailSplit,   // NX_GPU_TRAIL_SPLIT
-    HoldFps,      // NX_HOLD_FPS
+    HoldFps,      // NX_HOLD_FPS: 1 lowered when needed, 2 always at the floor
     Shadows,      // NX_SHADOWS
     MapRate,      // NX_MAP_RATE
     MinScale,     // NX_NIER_MIN_SCALE, in ten thousandths

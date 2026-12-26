@@ -31,7 +31,7 @@ constexpr Switch kSwitches[] = {
     {"NX_EARLY_SUBMIT", 0, [](const char* s) { return std::clamp(whole(s), 0, 3); }},
     {"NX_PASS_TRIM", 0, one},
     {"NX_GPU_TRAIL_SPLIT", 1, [](const char* s) { return int(s[0] != '0'); }},
-    {"NX_HOLD_FPS", 0, [](const char* s) { return int(whole(s) > 0); }},
+    {"NX_HOLD_FPS", 0, [](const char* s) { return s[0] == '2' && !s[1] ? 2 : int(whole(s) > 0); }},
     {"NX_SHADOWS", 1, [](const char* s) { return s[0] == '0' || s[0] == '2' ? s[0] - '0' : 1; }},
     {"NX_MAP_RATE", 60, [](const char* s) { return std::clamp(whole(s), 5, 60); }},
     {"NX_NIER_MIN_SCALE", 6000, [](const char* s) { return int(std::clamp(std::atof(s), 0.3, 1.0) * 10000 + 0.5); }},
