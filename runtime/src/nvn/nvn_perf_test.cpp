@@ -49,12 +49,12 @@ constexpr Variant kVariants[] = {
     {"3: as 2, unchanged geometry checked every fourth frame", true, 1, true, -1, false, true, true, true, 0, true, true, 20, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
-// each runs longer and its first seconds do not count.
+// each runs longer and its first seconds do not count. The other speed settings stay the player's.
 constexpr Variant kPower[] = {
-    {"60 fps limit", false, 1, false, -1, false, false, true, false, 60},
-    {"40 fps limit", false, 1, false, -1, false, false, true, false, 40},
-    {"40 fps limit, unused targets skipped", false, 1, false, -1, true, false, true, false, 40},
-    {"30 fps limit", false, 1, false, -1, false, false, true, false, 30},
+    {"60 fps limit", true, 1, true, -1, false, false, true, false, 60},
+    {"60 fps limit, nearby shadows only", true, 1, true, 2, false, false, true, false, 60},
+    {"40 fps limit", true, 1, true, -1, false, false, true, false, 40},
+    {"40 fps limit, nearby shadows only", true, 1, true, 2, false, false, true, false, 40},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
