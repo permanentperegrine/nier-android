@@ -549,6 +549,9 @@ void release_kept(uint64_t key) {
 // nvnTextureWriteTexels(const NVNtexture*, const NVNtextureView*, const NVNcopyRegion*, const void* data) and the
 // Strided form (+ ptrdiff_t rowStride, ptrdiff_t imageStride). NVNcopyRegion: {int x, y, z, width, height, depth}.
 // The driver would swizzle the texels into the texture's memory; we keep them for the GPU image instead.
+// NX_TEXEL_LAYERS=1: the region's z counts from the view's first layer, as in the copies (nvn_copy.cpp). Without it the
+// view's layer is dropped. NieR fills its light probes, a cube map array of 16x16 with 5 levels, at z 0 through a view of
+// each face, so all of them land in the first probe's first face, whichever was written last (THOR-2612.md, build 61).
 void write_texels(CPU& c, uint64_t row_stride, uint64_t image_stride) {
     auto* t = get<Texture>(c.x[0]);
     uint64_t region = c.x[2], data = c.x[3];
@@ -557,6 +560,9 @@ void write_texels(CPU& c, uint64_t row_stride, uint64_t image_stride) {
     Texture::TexelWrite w;
     w.level = v.base_level;
     w.x = ld<uint32_t>(region), w.y = ld<uint32_t>(region + 4), w.z = ld<uint32_t>(region + 8);
+    static const bool layers = std::getenv("NX_TEXEL_LAYERS") && std::getenv("NX_TEXEL_LAYERS")[0] == '1';
+    w.view_layer = v.min_layer;
+    if (layers && t->target != 2) w.z += v.min_layer;  // 2: 3D, no layers
     w.w = ld<uint32_t>(region + 12), w.h = ld<uint32_t>(region + 16), w.d = std::max(1u, ld<uint32_t>(region + 20));
     uint32_t bw = 1, bh = 1, bytes = 4;
     format_block(t->format, bw, bh, bytes);
@@ -573,8 +579,9 @@ void write_texels(CPU& c, uint64_t row_stride, uint64_t image_stride) {
     std::lock_guard lk(objects_lock());
     uint64_t n = ++counts[c.x[0]];
     if (n == 1 || n == 100 || n == 1000)
-        log("nvn: WriteTexels #%llu into %llx (%ux%u fmt %#x): %ux%ux%u at %u,%u,%u level %u", (unsigned long long)n,
-            (unsigned long long)c.x[0], t->width, t->height, t->format, w.w, w.h, w.d, w.x, w.y, w.z, w.level);
+        log("nvn: WriteTexels #%llu into %llx (%ux%u fmt %#x): %ux%ux%u at %u,%u,%u level %u, view layer %u of %u%s",
+            (unsigned long long)n, (unsigned long long)c.x[0], t->width, t->height, t->format, w.w, w.h, w.d, w.x, w.y, w.z,
+            w.level, v.min_layer, t->depth, !v.min_layer ? "" : layers ? " (added)" : " (dropped)");
     t->writes.push_back(std::move(w));
     t->has_writes.store(true, std::memory_order_release);
 }

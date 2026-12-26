@@ -22,6 +22,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "nvn_flicker_test.h"
 #include "nvn_skip_hidden.h"
 #include "nvn_pipeline.h"
 #include "nvn_ultrawide.h"
@@ -958,13 +959,15 @@ void apply_texel_writes(VkCommandBuffer cb, Texture& t, GpuImage& img) {
     bool is3d = img.view_type == VK_IMAGE_VIEW_TYPE_3D;
     for (const auto& w : writes) {
         if (w.level >= img.levels) continue;
+        flicker_texels(img, w);
+        const uint32_t layer = is3d ? 0 : std::min(w.z, img.layers - 1);
         Upload u = upload(w.data.data(), w.data.size(), 16);
         VkBufferImageCopy r{};
         r.bufferOffset = u.offset;
         r.imageSubresource = {img.aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
                                   ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT)
                                   : img.aspect,
-                              w.level, is3d ? 0 : std::min(w.z, img.layers - 1), is3d ? 1 : std::min(w.d, img.layers)};
+                              w.level, layer, is3d ? 1 : std::min(w.d, img.layers - layer)};
         r.imageOffset = {int32_t(w.x), int32_t(w.y), is3d ? int32_t(w.z) : 0};
         r.imageExtent = {w.w, w.h, is3d ? w.d : 1};
         p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);

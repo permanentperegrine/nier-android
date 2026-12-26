@@ -252,6 +252,7 @@ struct Texture : Object {
     // nvnTextureWriteTexels data not yet on the GPU (a glyph cache is filled this way): applied before the next use.
     struct TexelWrite {
         uint32_t level = 0, x = 0, y = 0, z = 0, w = 0, h = 0, d = 0;
+        uint32_t view_layer = 0;  // the first layer of the view it was written through
         std::vector<uint8_t> data;  // rows of whole blocks, tightly packed
     };
     std::vector<TexelWrite> writes;  // under objects_lock()
