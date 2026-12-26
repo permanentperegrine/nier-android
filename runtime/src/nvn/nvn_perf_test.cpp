@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <condition_variable>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <thread>
 
@@ -39,11 +40,13 @@ struct Variant {
     bool keep = false;  // NX_KEEP_UPLOADS
     bool lazy = false;  // NX_LAZY_COPIES
     int map_rate = 0;   // NX_MAP_RATE; 0: the player's
+    bool trusted = false;  // NX_KEEP_UPLOADS=2
 };
 constexpr Variant kVariants[] = {
     {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, unchanged geometry kept", true, 1, true, -1, false, true, true, true, 0, true},
     {"1: as 0, the copy helpers asleep sooner", true, 1, true, -1, false, true, true, true, 0, true, true},
     {"2: as 1, the second screen's map 20 times a second", true, 1, true, -1, false, true, true, true, 0, true, true, 20},
+    {"3: as 2, unchanged geometry checked every fourth frame", true, 1, true, -1, false, true, true, true, 0, true, true, 20, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count.
@@ -168,9 +171,14 @@ bool perf_hold_fps() {
 }
 
 bool perf_keep_uploads() {
-    static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::getenv("NX_KEEP_UPLOADS")[0] == '1';
+    static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::strchr("12", std::getenv("NX_KEEP_UPLOADS")[0]) && *std::getenv("NX_KEEP_UPLOADS");
     if (flicker_no_keep()) return false;
     return test_on() && !power_test() ? variant(g_variant).keep : set;
+}
+
+bool perf_keep_trusted() {
+    static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::getenv("NX_KEEP_UPLOADS")[0] == '2';
+    return test_on() && !power_test() ? variant(g_variant).trusted : set;
 }
 
 int perf_map_rate() {

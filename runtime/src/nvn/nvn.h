@@ -477,6 +477,7 @@ bool perf_hold_fps();            // NX_HOLD_FPS (nvn_perf_test.cpp)
 int perf_frame_cap();            // frames a second at most, 0: what the present interval gives (nvn_perf_test.cpp)
 int perf_map_rate();             // NX_MAP_RATE: how often a second screen's map is drawn, times a second
 bool perf_keep_uploads();        // NX_KEEP_UPLOADS (nvn_kept_uploads.cpp)
+bool perf_keep_trusted();        // NX_KEEP_UPLOADS=2
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
 void worker_finish();
 // guest NVNtexture* of a window texture; crop: the part shown (x, y, w, h; w 0: all), scaled to the window.

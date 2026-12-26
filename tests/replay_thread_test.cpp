@@ -205,6 +205,7 @@ void gpu_busy_log(uint64_t) {}
 uint32_t upload_memory_type(uint32_t) { return 0; }
 bool flicker_no_carry() { return false; }
 void flicker_result(uint64_t, const uint8_t*, const uint8_t*, uint64_t) {}
+bool perf_keep_trusted() { return false; }
 bool perf_keep_uploads() { return std::getenv("NX_KEEP_UPLOADS") != nullptr; }
 void gpu_busy_retired(uint32_t, uint32_t, bool, uint64_t) {}
 void gpu_busy_part_begin(uint32_t, uint32_t, VkCommandBuffer) {}
