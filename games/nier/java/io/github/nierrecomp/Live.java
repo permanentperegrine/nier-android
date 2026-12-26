@@ -125,7 +125,11 @@ final class Live {
      * Marks this moment in nx.log: the player saw something, and has held a finger down for `heldMs` since. Answers the
      * mark's number, 0 when there is no log.
      */
-    static int markMoment(int heldMs) { return loaded ? mark(heldMs) : 0; }
+    static int markMoment(int heldMs) {
+        int number = loaded ? mark(heldMs) : 0;
+        if (number > 0) log(LogMarks.START + number + ": the device: " + DeviceMode.text());
+        return number;
+    }
 
     /** A line for nx.log, which the exported logs hold. */
     static void log(String line) { if (loaded) note(line); }

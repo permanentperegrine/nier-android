@@ -666,6 +666,7 @@ int mark(int held_ms) {
                 last->eye[0], last->eye[1], last->eye[2], last->look[0], last->look[1], last->look[2]);
     }
     nvn::perf_log_settings(name, down, 15'000 * kMs);
+    plat::log_clocks(name);
     return number;
 }
 
