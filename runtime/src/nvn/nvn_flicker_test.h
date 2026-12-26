@@ -15,6 +15,8 @@ void flicker_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, 
 // Before flicker_draw: whether the picture is to be copied as it is before this draw, then that, with no pass open.
 bool flicker_snap_wanted(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, uint64_t indices, uint32_t count);
 void flicker_snap(VkCommandBuffer cb, const Targets& t);
+// A uniform of the draw flicker_draw got last, where the GPU reads it.
+void flicker_bound(int stage, int slot, const Upload& u, uint64_t size);
 void flicker_dispatch(const ShaderInfo* cs);
 void flicker_end_submit(VkCommandBuffer cb);         // no pass open
 void flicker_present(VkCommandBuffer cb, GpuImage& shown);
