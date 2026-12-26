@@ -392,7 +392,7 @@ final class SecondScreen extends Presentation {
     }
 
     static final class Panel extends View {
-        static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, FAINT = 0x334B4841;
+        static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, PICKED = 0xFF635F54, FAINT = 0x334B4841;
         static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
         static final String[] TABS = {"MAP", "QUESTS", "ITEMS", "WEAPONS", "SKILLS"};
         // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
@@ -513,7 +513,10 @@ final class SecondScreen extends Presentation {
         }
 
         @Override
-        protected void onSizeChanged(int w, int h, int oldW, int oldH) { fillQuests(); }
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            letterTabs();
+            fillQuests();
+        }
 
         void pick(int k) {
             tab = k;
@@ -545,6 +548,15 @@ final class SecondScreen extends Presentation {
         private float tabTop() { return 4 * u(); }
 
         private float tabBottom() { return 15 * u(); }
+
+        private float tabLine() { return 18 * u(); }  // the patterned line, which the open tab reaches down to
+
+        private Lettering names;  // the tabs'
+
+        private void letterTabs() {
+            float u = u(), room = tabRight(0) - tabLeft(0) - 5.9f * u;
+            names = u > 0 && room > 0 ? new Lettering(TABS, 3.4f * u, room) : null;
+        }
 
         private float listTop() { return 40 * u(); }
 
@@ -827,20 +839,20 @@ final class SecondScreen extends Presentation {
             c.drawCircle(w * 0.1f, h * 0.35f, 38 * u, line);
             c.drawCircle(w * 0.95f, h * 0.9f, 30 * u, line);
 
-            text.setLetterSpacing(0.06f);
             float mid = (tabTop() + tabBottom()) / 2;
             for (int k = 0; k < TABS.length; k++) {
                 boolean on = k == tab;
                 fill.setColor(on ? INK : BAR);
-                c.drawRect(tabLeft(k), tabTop(), tabRight(k), tabBottom(), fill);
+                c.drawRect(tabLeft(k), tabTop(), tabRight(k), on ? tabLine() : tabBottom(), fill);
                 fill.setColor(on ? PAPER : INK);
                 c.drawRect(tabLeft(k) + 1.2f * u, mid - 1.3f * u, tabLeft(k) + 3.8f * u, mid + 1.3f * u, fill);
-                text.setColor(on ? PAPER : INK);
-                text.setTextSize(3.4f * u);
-                text.setTextSize(3.4f * u * Math.min(1, (tabRight(k) - tabLeft(k) - 6 * u) / text.measureText(TABS[k])));
-                c.drawText(TABS[k], tabLeft(k) + 5 * u, mid + 1.2f * u, text);
+                if (names == null) continue;
+                c.save();
+                c.translate(tabLeft(k) + 4.9f * u, mid + 1.7f * u);
+                c.drawPath(names.words[k], fill);
+                c.restore();
             }
-            ornament(c, 18 * u, 1);
+            ornament(c, tabLine(), 1);
             ornament(c, h - 6 * u, 1);
 
             if (tab != 0) {  // the map takes the title's place
@@ -968,6 +980,18 @@ final class SecondScreen extends Presentation {
             c.drawLine(r - x, b - y, r, b, line);
         }
 
+        /** Behind an entry or a button. As in the game's menu, the chosen one is dark, between two thin lines. */
+        private void back(Canvas c, float left, float top, float right, float bottom, boolean on) {
+            fill.setColor(on ? PICKED : BAR);
+            c.drawRect(left, top, right, bottom, fill);
+            if (!on) return;
+            float u = u();
+            line.setColor(INK);
+            line.setStrokeWidth(0.25f * u);
+            c.drawLine(left, top - 0.65f * u, right, top - 0.65f * u, line);
+            c.drawLine(left, bottom + 0.65f * u, right, bottom + 0.65f * u, line);
+        }
+
         /** The game's marks: an arrow, a square and a tick; a cross for a failed quest. x, y: the left and the middle. */
         private void mark(Canvas c, int kind, float x, float y, int colour) {
             float u = u();
@@ -1004,8 +1028,12 @@ final class SecondScreen extends Presentation {
             for (int k = 0; k < QUESTS.length; k++) {
                 boolean any = hasQuests(k), on = any && k == list;
                 float left = listLeft(k), right = listLeft(k + 1) - u;
-                fill.setColor(on ? INK : any ? BAR : faint(BAR));
-                c.drawRect(left, 36 * u, right, 42 * u, fill);
+                if (any) {
+                    back(c, left, 36 * u, right, 42 * u, on);
+                } else {
+                    fill.setColor(faint(BAR));
+                    c.drawRect(left, 36 * u, right, 42 * u, fill);
+                }
                 int colour = on ? PAPER : any ? INK : faint(INK);
                 mark(c, k, left + 1.2f * u, 39 * u, colour);
                 text.setColor(colour);
@@ -1046,8 +1074,7 @@ final class SecondScreen extends Presentation {
             for (int k = 0; k <= kinds(); k++) {
                 boolean on = k - 1 == kind;
                 float left = kindLeft(k), right = kindLeft(k + 1) - u;
-                fill.setColor(on ? INK : BAR);
-                c.drawRect(left, 36 * u, right, 42 * u, fill);
+                back(c, left, 36 * u, right, 42 * u, on);
                 text.setColor(on ? PAPER : INK);
                 String name = k == 0 ? "ALL" : KINDS[k - 1];
                 text.setTextSize(2.9f * u);
@@ -1058,10 +1085,10 @@ final class SecondScreen extends Presentation {
             text.setTextSize(4 * u);
             if (rows.isEmpty()) c.drawText("Nothing here.", 4 * u, itemsTop() + 5 * u, text);
             c.save();
-            c.clipRect(0, itemsTop(), w, listBottom());
+            c.clipRect(0, itemsTop() - u, w, listBottom());  // the line above a chosen first one
             float y = itemsTop() - scroll;
             for (String[] row : rows) {
-                if (y > itemsTop() - ROW * u && y < listBottom()) {
+                if (y > itemsTop() - (ROW + 1) * u && y < listBottom()) {
                     if (row.length == 1) {
                         c.drawText(row[0], 4 * u, y + 5 * u, text);
                         line.setColor(INK);
@@ -1070,8 +1097,7 @@ final class SecondScreen extends Presentation {
                     } else {
                         boolean on = row[3].equals(chosen);
                         String right = on ? "TAP AGAIN TO USE   " + row[1] : row[1];
-                        fill.setColor(on ? INK : BAR);
-                        c.drawRect(4 * u, y, w - 4 * u, y + 6.8f * u, fill);
+                        back(c, 4 * u, y, w - 4 * u, y + 6.8f * u, on);
                         fill.setColor(on ? PAPER : INK);
                         text.setColor(on ? PAPER : INK);
                         c.drawRect(5.5f * u, y + 2.2f * u, 8 * u, y + 4.7f * u, fill);
@@ -1090,8 +1116,7 @@ final class SecondScreen extends Presentation {
         /** A name on the left and a word on the right of a bar, y: its top. */
         private void bar(Canvas c, float left, float right, float y, boolean on, String name, String end) {
             float u = u();
-            fill.setColor(on ? INK : BAR);
-            c.drawRect(left, y, right, y + 6.8f * u, fill);
+            back(c, left, y, right, y + 6.8f * u, on);
             fill.setColor(on ? PAPER : INK);
             text.setColor(on ? PAPER : INK);
             c.drawRect(left + 1.5f * u, y + 2.2f * u, left + 4 * u, y + 4.7f * u, fill);
