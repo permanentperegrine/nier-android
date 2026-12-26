@@ -4,7 +4,8 @@
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
-// lock. NX_PERF_TEST=2 (its "Power test") compares frame rate limits instead, with the battery's power (power_log.cpp).
+// lock. NX_PERF_TEST=2 (its "Power test") compares frame rate limits instead, with the battery's power (power_log.cpp);
+// 3, its "Flicker test", is nvn_flicker_test.cpp.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -16,6 +17,7 @@
 
 #include "nvn.h"
 #include "nvn_copy_threads.h"
+#include "nvn_flicker_test.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -149,6 +151,7 @@ bool perf_trail_split() {
 
 int perf_early_parts() {
     static const int set = std::getenv("NX_EARLY_SUBMIT") ? std::clamp(std::atoi(std::getenv("NX_EARLY_SUBMIT")), 0, 3) : 0;
+    if (flicker_no_early()) return 0;
     return test_on() ? variant(g_variant).early : set;
 }
 
@@ -166,6 +169,7 @@ bool perf_hold_fps() {
 
 bool perf_keep_uploads() {
     static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::getenv("NX_KEEP_UPLOADS")[0] == '1';
+    if (flicker_no_keep()) return false;
     return test_on() && !power_test() ? variant(g_variant).keep : set;
 }
 
@@ -207,6 +211,7 @@ static void step();
 
 void perf_begin_submit() {
     if (test_on()) step();
+    flicker_begin_submit(frame_recording_serial());  // NX_PERF_TEST=3
     place_threads();
     static const bool lazy = std::getenv("NX_LAZY_COPIES") && std::getenv("NX_LAZY_COPIES")[0] == '1';
     copy_lazy(test_on() && !power_test() ? variant(g_variant).lazy : lazy);

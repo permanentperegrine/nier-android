@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "nvn_copy_threads.h"
+#include "nvn_flicker_test.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -214,6 +215,7 @@ void wait_fences(const VkFence* fences, uint32_t n) {
 void apply_write_backs(Slot& s) {
     for (const WriteBack& w : s.write_backs) {
         replay::trace_nan_write_back(w.from, w.to, w.size);
+        flicker_result(s.serial, w.to, w.from, w.size);
         apply_write_back(w);
     }
     s.write_backs.clear();

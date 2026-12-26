@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "nvn_copy_threads.h"
+#include "nvn_flicker_test.h"
 #include "nvn_index_ahead.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -740,6 +741,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
         g_cb = k == split_after && k + 1 < lists.size() ? frame_split(g_cb) : frame_cb(g_cb);
     }
     draw_end_rendering(g_cb);
+    flicker_end_submit(g_cb);
     linear_targets_write_back(g_cb);
     index_ahead_end();
     copy_join();  // all of them read guest memory, which the game may change once this returns
@@ -871,6 +873,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     window_grab_collect();  // what earlier presents copied; its slots are then free for this one
     if (src) window_grab_record(g_cb, *src, crop);
+    if (src) flicker_present(g_cb, *src);
     ui_quads_present();
     static uint64_t presents = 0;
     presents++;

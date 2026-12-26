@@ -505,11 +505,13 @@ public class Launcher extends Activity {
         options.add(new Option("NX_GPU_TURBO", "GPU a máxima frecuencia", "GPU at full clock", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (más calor y batería)"},
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
-        options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2"},
+        options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2", "3"},
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
-                        "Consumo (alterna 60, 40 y 30 fps cada 12 s, sin cargador)"},
+                        "Consumo (alterna 60, 40 y 30 fps cada 12 s, sin cargador)",
+                        "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
-                        "Power (switches between 60, 40 and 30 fps every 12 s, on battery)"}, 0));
+                        "Power (switches between 60, 40 and 30 fps every 12 s, on battery)",
+                        "Flicker (finds what is lost in single frames; stand still where it flickers)"}, 0));
         build();
     }
 

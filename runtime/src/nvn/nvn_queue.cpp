@@ -23,6 +23,7 @@
 #endif
 
 #include "diagnostics.h"
+#include "nvn_flicker_test.h"
 #include "nvn_input_watch.h"
 #include "nvn.h"
 #include "nvn_ultrawide.h"
@@ -320,6 +321,7 @@ void QueueSubmitCommands(CPU& c) {  // (NVNqueue*, int count, const NVNcommandHa
         tl("replay<");
         submit_done();
     });
+    if (flicker_game_waits()) wait_submits(submits_called(), kWaitFinish);  // NX_PERF_TEST=3
 }
 void QueueFlush(CPU&) {}
 void QueueFinish(CPU&) {
