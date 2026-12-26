@@ -385,6 +385,30 @@ int main() {
     check(world.size() == whole && places_right(world, 3000, 1500, 200), "and all of them are back after it");
     world = walk_to(3000, 1500, 200, drawn.back());
     check(world.size() == whole && places_right(world, 3000, 1500, 200), "a new picture of the same ground replaces the old one");
+    // The next start: those pieces are remembered, on another plane, and the player begins at another place of the map.
+    {
+        auto pieces = wide.icons().pieces();
+        std::printf("%zu pieces to keep\n", pieces.size());
+        check(pieces.size() >= 8, "the pieces to keep");
+        for (MapPiece& p : pieces) p.x += 5000, p.y -= 300;
+        wide = OwnMap();
+        auto building = pieces;
+        for (MapPiece& p : building) p.part += 5000, p.look.picture += 5000;
+        wide.remember({building, pieces});
+        check(walk_to(1500, 700, 200).size() <= 4, "nothing of it before the map is certain");
+        for (int k = 0; k < 40; k++) world = walk_to(1500 + k, 700, 200);
+        check(world.size() >= pieces.size() && places_right(world, 1539, 700, 200), "all of the map is back in its places at the next start");
+        check(walk_to(1500, 700, 400).size() <= 4, "but not on another map");
+        // One of them drawn somewhere else for a moment, with the old picture of the memory it got.
+        wide = OwnMap();
+        for (int k = 0; k < 100; k++) walk_to(1500, 700, 200);
+        const size_t before = wide.icons().pieces().size();
+        std::vector<MapQuad> odd;
+        for (int k : {5, 6, 9, 10}) odd.push_back(quad(200 + uint64_t(k == 5 ? 10 : k), 0.39f, 0, float(1440 + 0.39 * (1024 * (k % 4) - 1500)), float(760 + 0.39 * (1024 * (k / 4) - 700)), 512, 512, 1024));
+        for (int k = 0; k < 3; k++) wide.take(odd, nullptr, t += 16 * ms);
+        world = walk_to(1500, 700, 200);
+        check(wide.icons().pieces().size() == before && places_right(world, 1500, 700, 200), "one that is elsewhere for a moment moves nothing");
+    }
 
     // The game's list: 60 icons of three kinds over a wide place, in metres, known to a few metres only. The player walks
     // past some. The game draws those of the first two kinds, but not number 5, and none of the third.
