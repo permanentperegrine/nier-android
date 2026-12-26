@@ -11,7 +11,7 @@ import android.graphics.Path;
  */
 final class Lettering {
     // Of a capital 100 high: its strokes, and the gap between two letters.
-    private static final float STROKE = 11, GAP = 32, HEIGHT = 100;
+    private static final float STROKE = 9, GAP = 38, HEIGHT = 100;
 
     /** One outline for each word, ready to be filled: from x = 0, y = 0 being the foot of the letters. */
     final Path[] words;

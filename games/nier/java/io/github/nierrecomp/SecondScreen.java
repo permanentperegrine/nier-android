@@ -1163,9 +1163,6 @@ final class SecondScreen extends Presentation {
                 boolean on = set[2].equals("1");
                 float left = k == 0 ? 4 * u : w / 2 + u, right = k == 0 ? w / 2 - u : w - 4 * u;
                 bar(c, left, right, 35.6f * u, on, "Weapon Set " + (k + 1), on ? "IN USE" : canChange() ? "TAP TO USE" : "");
-                line.setColor(INK);
-                line.setStrokeWidth(0.3f * u);
-                c.drawLine(left, 43.4f * u, right, 43.4f * u, line);
                 for (int j = 0; j < 2; j++)
                     if (!set[j].equals("-")) bar(c, left, right, (44.6f + ROW * j) * u, slot == 2 * k + j, weaponName(set[j]), j == 0 ? "Light" : "Heavy");
             }
@@ -1218,8 +1215,7 @@ final class SecondScreen extends Presentation {
             for (int k = 0; k < SKILLS.length; k++) {
                 boolean on = k == skillList;
                 float left = skillLeft(k), right = skillLeft(k + 1) - u;
-                fill.setColor(on ? INK : BAR);
-                c.drawRect(left, 36 * u, right, 42 * u, fill);
+                back(c, left, 36 * u, right, 42 * u, on);
                 text.setColor(on ? PAPER : INK);
                 String name = SKILLS[k] + (k == live.loadout + 1 ? " (in use)" : "");
                 text.setTextSize(3.4f * u);
@@ -1231,10 +1227,10 @@ final class SecondScreen extends Presentation {
             java.util.List<String[]> rows = skillRows();
             if (rows.isEmpty()) c.drawText(skillList == 0 ? "No programs yet." : "This set is empty.", 4 * u, itemsTop() + 5 * u, text);
             c.save();
-            c.clipRect(0, itemsTop(), w, listBottom());
+            c.clipRect(0, itemsTop() - u, w, listBottom());
             float y = itemsTop() - scroll;
             for (String[] row : rows) {
-                if (y > itemsTop() - ROW * u && y < listBottom())
+                if (y > itemsTop() - (ROW + 1) * u && y < listBottom())
                     if (row.length == 1) bar(c, 4 * u, w - 4 * u, y, true, row[0], "TAP");
                     else bar(c, 4 * u, w - 4 * u, y, false, row[0], (skillList == 0 ? "Lv. " : "Cost ") + row[1]);
                 y += ROW * u;
