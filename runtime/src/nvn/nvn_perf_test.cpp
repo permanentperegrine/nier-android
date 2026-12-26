@@ -41,12 +41,12 @@ struct Variant {
     bool lazy = false;  // NX_LAZY_COPIES
     int map_rate = 0;   // NX_MAP_RATE; 0: the player's
     bool trusted = false;  // NX_KEEP_UPLOADS=2
+    int hints = 100;   // of a frame's work reported to the system, which sets the clocks by it (perf_hint.cpp); 0: none
 };
 constexpr Variant kVariants[] = {
-    {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, unchanged geometry kept", true, 1, true, -1, false, true, true, true, 0, true},
-    {"1: as 0, the copy helpers asleep sooner", true, 1, true, -1, false, true, true, true, 0, true, true},
-    {"2: as 1, the second screen's map 20 times a second", true, 1, true, -1, false, true, true, true, 0, true, true, 20},
-    {"3: as 2, unchanged geometry checked every fourth frame", true, 1, true, -1, false, true, true, true, 0, true, true, 20, true},
+    {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, geometry kept and checked every fourth frame", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true},
+    {"1: as 0, the system told that a frame's work took three quarters of its time (lower clocks)", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 75},
+    {"2: as 0, no hints about the work to the system", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 0},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count. The other speed settings stay the player's.
@@ -70,7 +70,7 @@ constexpr uint64_t kBusyDraws = 600;  // lighter frames run at the frame limit w
 
 struct Sums {
     uint64_t frames = 0, period_ns = 0, replay_ns = 0, gpu_ns = 0, gpu_frames = 0, draws = 0, slow = 0, watts_n = 0;
-    double watts = 0;
+    double watts = 0, clocks[3] = {};  // clocks: MHz, summed over the samples of watts
 };
 Sums g_sums[kMost];
 std::atomic<int> g_variant{0};  // written by the replay, read by the game's thread too
@@ -94,8 +94,9 @@ void report() {
         const Sums& s = g_sums[k];
         if (!s.frames) continue;
         const double n = double(s.frames), ms = double(s.period_ns) / 1e6 / n;
-        char watts[32] = "";
-        if (s.watts_n) std::snprintf(watts, sizeof watts, ", %.2f W", s.watts / double(s.watts_n));
+        char watts[96] = "";
+        if (const double w = double(s.watts_n); w > 0)
+            std::snprintf(watts, sizeof watts, ", %.2f W, CPU at %.0f/%.0f/%.0f MHz", s.watts / w, s.clocks[0] / w, s.clocks[1] / w, s.clocks[2] / w);
         log("perf test:   %s: %llu frames, %.2f ms per frame (%.1f fps), %.0f%% over 33.4 ms, replay %.2f ms, GPU %.2f "
             "ms, %.0f draws%s", variant(k).name, (unsigned long long)s.frames, ms, 1000.0 / ms,
             100.0 * double(s.slow) / n, double(s.replay_ns) / 1e6 / n,
@@ -219,6 +220,7 @@ void perf_begin_submit() {
     if (test_on()) step();
     flicker_begin_submit(frame_recording_serial());  // NX_PERF_TEST=3
     place_threads();
+    if (test_on() && !power_test()) plat::perf_hint_share(variant(g_variant).hints);
     static const bool lazy = std::getenv("NX_LAZY_COPIES") && std::getenv("NX_LAZY_COPIES")[0] == '1';
     copy_lazy(test_on() && !power_test() ? variant(g_variant).lazy : lazy);
 }
@@ -260,7 +262,10 @@ void perf_end_submit(uint64_t draws, uint64_t replay_ns) {
     uint64_t samples = 0;
     const double watts = plat::battery_watts(samples);
     if (samples == g_watts_seen) return;
-    if (now - g_step_from > watts_after_ns()) s.watts += watts, s.watts_n++;
+    if (now - g_step_from > watts_after_ns()) {
+        s.watts += watts, s.watts_n++;
+        for (int k = 0; k < 3; k++) s.clocks[k] += plat::cpu_clock(k);
+    }
     g_watts_seen = samples;
 }
 

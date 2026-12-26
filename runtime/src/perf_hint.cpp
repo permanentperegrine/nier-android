@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <mutex>
 #include <vector>
@@ -97,6 +98,9 @@ void gpu_turbo() {
     // The descriptor stays open: the driver ties the setting to it.
 }
 
+std::atomic<int> g_share{100};
+void perf_hint_share(int percent) { g_share.store(percent, std::memory_order_relaxed); }
+
 void perf_hint_thread() {
     if (!api().ok) return;
     thread_local bool joined = false;
@@ -111,7 +115,13 @@ void perf_hint_thread() {
 void perf_hint_frame(int64_t ns) {
     const Api& a = api();
     if (!a.ok || ns <= 0) return;
+    const int share = g_share.load(std::memory_order_relaxed);
     std::lock_guard lk(g_lock);
+    if (!share) {
+        if (g_session) a.close(g_session), g_session = nullptr, g_dirty = true;
+        return;
+    }
+    ns = std::max<int64_t>(1, ns * share / 100);
     if (g_dirty && !g_tids.empty()) {  // a new thread made part of the frame: a session with all of them
         if (g_session) a.close(g_session);
         g_session = a.create(a.get_manager(), g_tids.data(), g_tids.size(), g_target);
@@ -134,6 +144,7 @@ void gpu_turbo() {}
 void perf_hint_thread() {}
 void perf_hint_frame(int64_t) {}
 void perf_hint_target(int64_t) {}
+void perf_hint_share(int) {}
 void display_rate_for(int) {}
 #endif
 

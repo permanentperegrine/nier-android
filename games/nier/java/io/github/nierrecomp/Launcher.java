@@ -507,13 +507,15 @@ public class Launcher extends Activity {
         options.add(new Option("NX_GPU_TURBO", "GPU a máxima frecuencia", "GPU at full clock", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (más calor y batería)"},
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
-        options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2", "3"},
+        options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2", "3", "4"},
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
                         "Consumo (alterna 60 y 40 fps y las sombras lejanas cada 12 s, sin cargador)",
-                        "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)"},
+                        "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)",
+                        "Objetos ocultos (cuenta lo que se dibuja sin verse)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
                         "Power (switches 60 and 40 fps and distant shadows every 12 s, on battery)",
-                        "Flicker (stand still where it flickers; records what goes with it)"}, 0));
+                        "Flicker (stand still where it flickers; records what goes with it)",
+                        "Hidden objects (counts what is drawn but never seen)"}, 0));
         build();
     }
 

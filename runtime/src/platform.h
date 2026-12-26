@@ -97,9 +97,11 @@ size_t touch_overlay(OverlayShape* out, size_t max);
 void perf_hint_thread();
 void perf_hint_frame(int64_t ns);
 void perf_hint_target(int64_t ns);  // how long a frame's work may take
+void perf_hint_share(int percent);  // of a frame's work that is reported: under 100 asks for lower clocks; 0: no hints at all
 // The battery (power_log.cpp): once a second from the Java side; the last sample in watts and how many there were.
 void battery_sample(int64_t current, int millivolts, int percent, int tenths_celsius, bool plugged);
 double battery_watts(uint64_t& samples);
+int cpu_clock(int kind);  // MHz at the last battery sample; 0: the slowest kind of core; 0 where unknown
 // The game presents at most `fps` frames a second: the panel's refresh is asked for to fit (platform_android.cpp).
 void display_rate_for(int fps);
 void gpu_turbo();  // NX_GPU_TURBO=1: the Adreno GPU at its highest clock (perf_hint.cpp; Android)
