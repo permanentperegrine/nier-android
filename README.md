@@ -80,8 +80,8 @@ logs to Download. The performance test and most of the graphics settings change 
 controller has no other minus button, set **Back button in the game** to it.
 
 With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
-when something looks wrong. That marks the moment in the log, with the camera's place and the test's settings of the
-seconds before.
+when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the
+device's own performance mode where it can be read. The test **General** is there only for this: it changes and measures nothing.
 
 ## Requirements
 

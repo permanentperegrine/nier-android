@@ -545,11 +545,11 @@ public class Launcher extends Activity {
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
                         "Consumo (alterna 60 y 40 fps y las sombras lejanas cada 12 s, sin cargador)",
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)",
-                        "Objetos ocultos (cuenta lo que se dibuja sin verse)"},
+                        "General (no cambia ni mide nada; para marcar momentos en el registro)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
                         "Power (switches 60 and 40 fps and distant shadows every 12 s, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
-                        "Hidden objects (counts what is drawn but never seen)"}, 0));
+                        "General (changes and measures nothing; for marking moments in the log)"}, 0));
         return options;
     }
 

@@ -25,6 +25,8 @@ static MapQuad quad(uint64_t id, float a, float b, float x, float y, float half_
     return q;
 }
 
+struct Place2 { double x, y; };
+
 int main() {
     const uint64_t ms = 1'000'000;
     // Frame 8585: three maps side by side, the player's mark, and the camera. 9455: the camera elsewhere.
@@ -442,6 +444,60 @@ int main() {
         right &= nearest < 0.3;
     }
     check(right, "in their places");
+    // Objectives that the game holds in its window while the player stands still and only turns the camera: their places
+    // are known from before, or from the list, and none of them is there twice.
+    {
+        const auto still = [&](bool seen_before, bool with_list) {
+            OwnMap one;
+            const Place2 goals[2] = {{95, 70}, {-40, 130}};
+            double worst = 0;
+            size_t most = 0, least = 99;
+            const auto frame = [&](double px, double py, double turn) {
+                const double co = std::cos(turn), si = std::sin(turn);
+                std::vector<MapQuad> q = {quad(500, float(co), float(si), float(1440 - co * px - si * py), float(760 + si * px - co * py), 3000, 3000, 1024)};
+                for (const Place2& g : goals) {
+                    double x = co * (g.x - px) + si * (g.y - py), y = co * (g.y - py) - si * (g.x - px);
+                    const double far = std::max(std::fabs(x), std::fabs(y));
+                    if (far > 92) x *= 92 / far, y *= 92 / far;
+                    MapQuad i;
+                    i.icon = true, i.picture = i.part = 800;
+                    const float m[6] = {1, 0, float(1440 + x), 0, 1, float(760 + y)};
+                    std::copy(m, m + 6, i.m);
+                    i.left = i.top = -8, i.right = i.bottom = 8;
+                    q.push_back(i);
+                }
+                one.take(q, nullptr, t += 16 * ms);
+                if (with_list) one.set_markers({{95, 70, 4, 1}, {-40, 130, 4, 2}, {600, 600, 4, 3}}, 1, 0, 0, true);
+                return one.now();
+            };
+            for (int k = 0; k < 60 && seen_before; k++) frame(20, 90, 0);  // both in the window
+            if (!seen_before) {  // the kind only
+                std::vector<MapQuad> look(1);
+                look[0].icon = true, look[0].picture = look[0].part = 800, look[0].left = look[0].top = -8, look[0].right = look[0].bottom = 8;
+                look[0].m[0] = look[0].m[4] = 1;
+                const std::map<uint32_t, std::vector<MapQuad>> taught = {{4, look}};
+                frame(0, 0, 0), one.teach(taught);
+            }
+            for (int k = 0; k < 300; k++) {
+                const auto shown = frame(0, 0, 0.02 * k);
+                if (k < 60) continue;
+                size_t n = 0;
+                for (const MapQuad& q : shown) {
+                    if (!q.icon) continue;
+                    const double co = std::cos(0.02 * k), si = std::sin(0.02 * k), x = co * q.m[2] - si * q.m[5], y = si * q.m[2] + co * q.m[5];
+                    if (std::hypot(x, y) > 500) continue;  // the third
+                    n++;
+                    worst = std::max(worst, std::min(std::hypot(x - goals[0].x, y - goals[0].y), std::hypot(x - goals[1].x, y - goals[1].y)));
+                }
+                most = std::max(most, n), least = std::min(least, n);
+            }
+            std::printf("standing still: off by %.1f at most, %zu to %zu icons\n", worst, least, most);
+            return worst < 1 && most == 2 && least == 2;
+        };
+        check(still(true, false), "held icons that were seen in the window before are in their places, once");
+        check(still(false, true), "and those that the list has");
+        check(still(true, true), "and with both");
+    }
     // From a recording: few places near the player, so that nothing but the known scale says where the others are.
     {
         OwnMap few;

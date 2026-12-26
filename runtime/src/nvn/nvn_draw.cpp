@@ -15,7 +15,6 @@
 #include <unordered_map>
 
 #include "nvn_flicker_test.h"
-#include "nvn_hidden_test.h"
 #include "nvn_live_settings.h"
 #include "nvn_skip_hidden.h"
 #include "nvn_input_watch.h"
@@ -1158,7 +1157,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             g_bound.has_index = true, g_bound.index = in.index, g_bound.index_type = in.index_type, g_state_set++;
         }
         const int32_t sq = skip_hidden_on() ? skip_test_begin(cb) : -1;
-        const int32_t hq = hidden_begin_draw(cb, tt, vs, fs, c.a[0], count, uint32_t(std::max(1, c.i[3])));  // NX_PERF_TEST=4
         bool q = zero_draws_on() && zero_draws_begin(cb, vs->hash + " " + (fs ? fs->hash : std::string("-")));
         const int32_t oq = occlusion_query_begin(cb);  // P5R's occlusion culling (nvn_occlusion.cpp)
         if (g_indirect_gpu)
@@ -1167,20 +1165,17 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             p_vkCmdDrawIndexed(cb, count, uint32_t(std::max(1, c.i[3])), 0, c.i[1], uint32_t(c.i[2]));
         occlusion_query_end(cb, oq);
         if (q) zero_draws_end(cb);
-        hidden_end_draw(cb, hq);
         skip_test_end(cb, sq);
     } else {
         bool q = zero_draws_on() && zero_draws_begin(cb, vs->hash + " " + (fs ? fs->hash : std::string("-")));
         const int32_t oq = occlusion_query_begin(cb);
         const uint32_t vcount = exp_draw && exp3d == 2 ? std::min(uint32_t(c.i[1]), 3u) : uint32_t(c.i[1]);
-        const int32_t hq = hidden_begin_draw(cb, tt, vs, fs, 0, vcount, uint32_t(std::max(1, c.i[3])));
         if (g_indirect_gpu)
             p_vkCmdDrawIndirect(cb, g_indirect_record.buffer, g_indirect_record.offset, 1, 16);
         else if (!occlusion_draw(cb, false, vcount, uint32_t(std::max(1, c.i[3])), uint32_t(c.i[0]), 0, uint32_t(c.i[2])))
             p_vkCmdDraw(cb, vcount, uint32_t(std::max(1, c.i[3])), uint32_t(c.i[0]), uint32_t(c.i[2]));
         occlusion_query_end(cb, oq);
         if (q) zero_draws_end(cb);
-        hidden_end_draw(cb, hq);
     }
     gpu_trail_draw({vs, fs, uint32_t(indexed ? c.i[0] : c.i[1]), uint32_t(std::max(1, c.i[3])), uint8_t(mode),
                     uint8_t(!indexed ? 0 : in.index_type == VK_INDEX_TYPE_UINT32 ? 4 : in.index_type == VK_INDEX_TYPE_UINT16 ? 2 : 1),

@@ -420,6 +420,7 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
 // that sizes its dynamic resolution from them sees the GPU's cost, not the replay's (NieR, PROGRESO 27).
 double gpu_time_scale();
 void gpu_busy_scene(uint32_t width, uint32_t height);  // the 3D scene is being drawn at this size
+void gpu_busy_scene_size(uint32_t& width, uint32_t& height);  // the last of those, from any thread; 0 before the first
 void gpu_busy_log(uint64_t frames);
 // NX_GPU_PROBE=1: fixed compute jobs timed in each present, the GPU clock and its memory bandwidth from inside
 // (nvn_gpu_probe.cpp).

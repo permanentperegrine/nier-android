@@ -28,8 +28,8 @@ final class GameMenu extends ScrollView {
             "NX_LATE_RESULTS", "NX_PASS_TRIM", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_CLEARS_V2", "NX_HOLD_FPS");
     // Not a setting of its own (Launcher.setFastest), and one with a place of its own here.
     private static final List<String> LEFT_OUT = java.util.Arrays.asList("SPEED_SETTINGS", TEST);
-    private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "Ocultos"},
-            EN = {"Off", "Speed", "Power", "Flicker", "Hidden"};
+    private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
+            EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
     private final Runnable close;
     private final LinearLayout list;
