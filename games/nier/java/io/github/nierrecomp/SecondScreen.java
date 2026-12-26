@@ -740,7 +740,9 @@ final class SecondScreen extends Presentation {
                         c.save();
                         c.translate(q.x * (in - 1), q.y * (in - 1));
                     }
-                    c.drawBitmap(q.picture, q.place, smooth);
+                    // The large one has no smaller levels: only where the small one would be enlarged.
+                    if (q.sharp != null && q.grown * scale > 0.9f) c.drawBitmap(q.sharp, q.sharpPlace, smooth);
+                    else c.drawBitmap(q.picture, q.place, smooth);
                     if (in < 1) c.restore();
                 }
                 smooth.setAlpha(255);

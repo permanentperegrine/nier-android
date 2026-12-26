@@ -129,16 +129,18 @@ final class Live {
         static final int PLAIN = 0, FAR = 1, FAR_AREA = 2, AREA = 3;
 
         static final class Quad {
-            android.graphics.Bitmap picture;
+            android.graphics.Bitmap picture, sharp;  // sharp: the larger one, null while there is none
             final android.graphics.Matrix place = new android.graphics.Matrix();  // of the picture's texels
+            final android.graphics.Matrix sharpPlace = new android.graphics.Matrix();
+            float grown;  // how much `place` enlarges a texel, in the map's units
             int alpha;
             int show;  // PLAIN, ...; and its place and half its size
             float x, y, halfWidth, halfHeight;
         }
 
         private static final class Picture {
-            volatile android.graphics.Bitmap bitmap;
             android.graphics.Bitmap small;
+            volatile android.graphics.Bitmap large;  // null: none
             long id;
             volatile boolean sharp;
             boolean map;
@@ -178,12 +180,15 @@ final class Live {
             }
             if (reported == 0) reported = now;
             if (now - reported > 20000000000L && updates > 0) {
-                long bytes = 0, n = Math.max(1, draws.get());
-                for (Picture p : pictures.values())
-                    bytes += p.small.getAllocationByteCount() + (p.bitmap == p.small ? 0 : p.bitmap.getAllocationByteCount());
+                long bytes = 0, n = Math.max(1, draws.get()), large = 0;
+                for (Picture p : pictures.values()) {
+                    android.graphics.Bitmap b = p.large;
+                    bytes += p.small.getAllocationByteCount();
+                    if (b != null) large += 4L * b.getWidth() * b.getHeight();
+                }
                 Live.log(String.format(java.util.Locale.ROOT,
-                        "live: second screen: %d maps in 20 s, %.2f ms each to get and %.2f ms to draw; %d pictures, %d MB", updates,
-                        updateNanos / 1e6 / updates, drawNanos.get() / 1e6 / n, pictures.size(), bytes >> 20));
+                        "live: second screen: %d maps in 20 s, %.2f ms each to get and %.2f ms to draw; %d pictures, %d MB, and %d MB in the GPU's memory", updates,
+                        updateNanos / 1e6 / updates, drawNanos.get() / 1e6 / n, pictures.size(), bytes >> 20, large >> 20));
                 updateNanos = updates = 0;
                 drawNanos.set(0);
                 draws.set(0);
@@ -210,7 +215,8 @@ final class Live {
                 }
                 Picture p = find(ids[k], quads[f + 8] >= 256 && quads[f + 9] >= 256, now);  // OwnMap::is_map
                 if (p == null) continue;
-                Quad q = quad(p.bitmap, quads, f);
+                Quad q = quad(p.small, quads, f);
+                sharp(q, p.large, quads, f);
                 float u = quads[f + 6] + q.halfWidth, v = quads[f + 7] + q.halfHeight;
                 p.far = (float) Math.hypot(quads[f] * u + quads[f + 1] * v + q.x, quads[f + 3] * u + quads[f + 4] * v + q.y);
                 out.add(q);
@@ -240,6 +246,14 @@ final class Live {
             out.place.preTranslate(q[f + 6], q[f + 7]);
             out.place.preScale(q[f + 8] / picture.getWidth(), q[f + 9] / picture.getHeight());
             return out;
+        }
+
+        private static void sharp(Quad q, android.graphics.Bitmap b, float[] from, int f) {
+            q.sharp = b;
+            if (b == null) return;
+            q.sharpPlace.set(q.place);
+            q.sharpPlace.preScale((float) q.picture.getWidth() / b.getWidth(), (float) q.picture.getHeight() / b.getHeight());
+            q.grown = (float) Math.hypot(from[f], from[f + 3]) * from[f + 8] / q.picture.getWidth();
         }
 
         private static android.graphics.Bitmap area;
@@ -276,9 +290,9 @@ final class Live {
             if (p == null) {
                 p = new Picture();
                 p.map = map;
-                p.bitmap = p.small = load(id, 1);
+                p.small = load(id, 1);
                 p.id = id;
-                if (p.bitmap == null) return null;
+                if (p.small == null) return null;
                 pictures.put(id, p);
             }
             p.used = now;
@@ -287,6 +301,10 @@ final class Live {
 
         // The maps are small pictures of plain areas: larger ones with sharp edges replace the nearest when they are done.
         // They take some 20 MB each, so those that are left behind get their small one back.
+        // They live in the GPU's memory (Config.HARDWARE). As ordinary bitmaps they went through the cache of Android's
+        // drawing thread, which holds about 95 MB here: with more than that in view, every redraw sent all of them to the
+        // GPU again and made their smaller levels. That took more than a whole core, 40 ms for each redraw, and the game
+        // ran at ~32 fps beside it (the Thor's log 20, "RenderThread" in its power lines).
         private void sharpen() {
             ArrayList<Picture> maps = new ArrayList<>();
             for (Picture p : pictures.values()) if (p.map) maps.add(p);
@@ -300,7 +318,7 @@ final class Live {
                 final Picture p = maps.get(k);
                 if (k >= 10 && p.sharp) {
                     p.sharp = false;
-                    p.bitmap = p.small;
+                    p.large = null;
                 } else if (k < 8 && !p.sharp) {
                     p.sharp = true;
                     final int times = p.small.getWidth() > 512 ? 2 : 3;
@@ -308,7 +326,15 @@ final class Live {
                         @Override
                         public void run() {
                             android.graphics.Bitmap b = p.sharp ? load(p.id, times) : null;
-                            if (b != null && p.sharp) p.bitmap = b;
+                            if (b == null) return;
+                            android.graphics.Bitmap there = null;
+                            try {
+                                there = b.copy(android.graphics.Bitmap.Config.HARDWARE, false);
+                            } catch (RuntimeException e) {
+                                Live.log("live: second screen: no picture in the GPU's memory: " + e);
+                            }
+                            b.recycle();
+                            if (there != null && p.sharp) p.large = there;
                         }
                     });
                 }
