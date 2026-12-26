@@ -38,6 +38,7 @@ README.
 | `NX_SNAP_FS=<hash>,...[@<draw>]` | snapshots after draws with those fragment shaders (8 at most), from draw `<draw>` on | nvn_draw.cpp |
 | `NX_SNAP_FS_BEFORE=<hash>[@<draw>]` | snapshot of colour target 0 *before* such a draw (what a feedback pass like a tonemap reads) | nvn_draw.cpp |
 | `NX_TRACE_VS_BLOCKS=1` | with the draw trace: the vertex stage's uniform blocks (camera block rows, c4..c6) | nvn_draw.cpp |
+| `NX_TEXEL_LAYERS=1` | `nvnTextureWriteTexels` counts z from its view's first layer (NieR's light probes; launcher "Ambient light fix") | nvn_objects.cpp |
 | `NX_TRACE_UPLOADS=1` | uploads of big textures, with how much of their memory is non-zero | nvn_pipeline.cpp |
 | `NX_ULTRAWIDE=1\|<w>x<h>\|<a>:<b>` | ultrawide: widens the 16:9 render targets, viewports, scissors, clears and the window crop to the display's aspect (`1`: the window's, else the given one; 16:9 and narrower: off), patches the cameras' aspect (heap scan) and squeezes the UI back to 16:9. Off (unset) costs nothing. docs/nvn/studies/ultrawide-1710.md | nvn_ultrawide.cpp, nvn_draw.cpp |
 | `NX_UW_CAMERA=0` | with `NX_ULTRAWIDE`: no camera patch, every geometry draw squeezed (the world shrinks to the centre: for comparison) | nvn_ultrawide.cpp, nvn_draw.cpp |
