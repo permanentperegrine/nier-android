@@ -13,6 +13,7 @@ namespace nx::nvn {
 constexpr uint64_t kUploadHashMax = 4ull << 20;
 uint64_t hash_memory(const uint8_t* p, uint64_t size);  // nvn_sampler.cpp
 bool atlas_like(const Texture& t);                      // nvn_sampler.cpp
+uint64_t sample_memory(const uint8_t* p, uint64_t size);  // nvn_sampler.cpp
 
 struct GpuImage {
     // NX_TEX_AUDIT (nvn_pipeline.cpp tex_audit): a hash of the guest memory its last upload read, and when it was
@@ -21,6 +22,8 @@ struct GpuImage {
     // Of the guest memory at the last upload: atlas_like textures, and in diagnostic builds every block-linear one up to
     // kUploadHashMax. 0: none.
     uint64_t upload_hash = 0;
+    // The same by sample_memory, of every block-linear one: is it still what the memory holds? 0: none.
+    uint64_t upload_sample = 0;
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;  // every level and layer
@@ -53,6 +56,9 @@ struct GpuImage {
 // for the GPU, art shrunk 1.2x instead of 1.5x). Guest pixel spans on such an image (viewports, scissors, copy and
 // clear rectangles, the window crop) are scaled the same way: offsets rounded down, ends up.
 struct Texture;
+// The image holds another content than its texture's memory, where only the CPU writes (nvn_sampler.cpp). `now`: the
+// memory's sample_memory, when it is known already.
+bool image_stale(const Texture& t, const GpuImage& img, uint64_t now = 0);
 bool hud_1080_texture(const Texture& t);
 int32_t hud_quarters();  // the scale in quarters: 6 (1080p) or 5 (900p)
 inline int32_t hud_up(int32_t v) { return int32_t((int64_t(v) * hud_quarters()) >> 2); }

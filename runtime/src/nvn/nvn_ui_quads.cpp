@@ -138,17 +138,12 @@ uint64_t mix(uint64_t h, uint64_t v) {
 uint64_t mix(uint64_t h, float v, float steps) { return mix(h, uint64_t(int64_t(std::lround(v * steps)))); }
 
 // The texture's name and a sample of its contents: another area's map takes the memory of the last one's.
-uint64_t texture_key(uint64_t texture, const Texture& t) {
-    uint64_t h = mix(1, uint64_t(t.width) << 32 | t.height);
+uint64_t texture_key(uint64_t texture, const Texture& t, uint64_t* sample = nullptr) {
+    const uint64_t h = mix(1, uint64_t(t.width) << 32 | t.height);
     if (!t.memory || !t.storage_size) return mix(h, texture);
-    const auto* p = reinterpret_cast<const uint8_t*>(t.memory);
-    for (uint64_t k = 0; k < 128; k++) {
-        uint64_t w = 0;
-        const uint64_t at = t.storage_size * k / 128 & ~7ull;
-        if (at + 8 <= t.storage_size) std::memcpy(&w, p + at, 8);
-        h = mix(h, w);
-    }
-    return h;
+    const uint64_t s = sample_memory(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size);
+    if (sample) *sample = s;
+    return mix(h, s);
 }
 
 // The draw again, filling width x height of our image, copied into `out`. False: nothing recorded, try another time.
@@ -455,9 +450,21 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
     uint64_t texture = 0, mask = 0;
     textures_of(texture, mask);
     if (!texture) return void(g_counts.no_texture++);
-    const Texture& x = *get<Texture>(texture);
+    Texture& x = *get<Texture>(texture);
 
-    const uint64_t key = texture_key(texture, x);
+    uint64_t sample = 0;
+    const uint64_t key = texture_key(texture, x, &sample);
+    // The image still has what was in the memory before: another piece of the map. Pictures are made once, so this one
+    // would stay under the new piece's name. Uploaded again with the next draw, and the picture is made then.
+    const bool stale = sample && x.image && image_stale(x, *x.image, sample);
+    if (stale) {
+        x.mark_dirty(0, UINT64_MAX);
+        static uint64_t n = 0;
+        if (++n <= 40 || n % 100 == 0)
+            log("nvn: ui quads: texture %llx (%ux%u L%u at %llx) has older contents on the GPU, uploaded again (%llu "
+                "times in all)", (unsigned long long)texture, x.width, x.height, x.levels, (unsigned long long)x.memory,
+                (unsigned long long)n);
+    }
     for (int quad = 0; quad * 6 < count; quad++) {
         if (g_quads.quads.size() >= 256) {
             g_counts.full++;
@@ -499,7 +506,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         // Not while the element fades. Some small parts are never opaque: an objective's area.
         const bool small = std::fabs(uv1[0] - uv0[0]) * float(x.width) < 400 && q.right - q.left < 400 && block[19] > 0.02f;
         const bool shown = small ? g_element_fade > 0.99f : q.fade > 0.99f && q.alpha > 0.99f;
-        if (!made && !g_failed && shown && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
+        if (!made && !stale && !g_failed && shown && (known == g_parts.end() || known->second.looks.size() < kLooks)) {
             Pending* free = free_pending();
             // The part's own size in texels; small ones enlarged by the game's sampler.
             const float wide = std::fabs(uv1[0] - uv0[0]) * float(x.width), high = std::fabs(uv1[1] - uv0[1]) * float(x.height);
@@ -510,8 +517,8 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
                 free->id = look, free->spot = false;
                 g_parts[part].looks.push_back(look), g_pictures++;
                 q.picture = look;
-                log("nvn: ui quads: picture %zu, %dx%d of texture %llx (%ux%u)", g_pictures, width, height,
-                    (unsigned long long)texture, x.width, x.height);
+                log("nvn: ui quads: picture %zu, %dx%d of texture %llx (%ux%u), part %llx", g_pictures, width, height,
+                    (unsigned long long)texture, x.width, x.height, (unsigned long long)part);
             }
         }
         g_counts.quads++, g_counts.no_picture += !q.picture;

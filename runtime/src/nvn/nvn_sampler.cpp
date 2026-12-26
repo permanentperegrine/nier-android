@@ -92,6 +92,28 @@ uint64_t hash_memory(const uint8_t* p, uint64_t size) {
     return r;
 }
 
+// 128 words from all over the memory, never at regular distances: cheap enough for every use of a texture, and tells
+// one picture from another. Never 0.
+uint64_t sample_memory(const uint8_t* p, uint64_t size) {
+    uint64_t h = size | 1, r = 0x2545F4914F6CDD1Dull;
+    const uint64_t words = size / 8;
+    for (uint64_t k = 0; k < 128 && words; k++) {
+        r ^= r << 13, r ^= r >> 7, r ^= r << 17;
+        const uint64_t from = words * k / 128, room = std::max<uint64_t>(1, words * (k + 1) / 128 - from);
+        uint64_t w = 0;
+        std::memcpy(&w, p + (from + r % room) * 8, 8);
+        h = (h ^ w) * 0x9E3779B97F4A7C15ull;
+        h ^= h >> 29;
+    }
+    return h ? h : 1;
+}
+
+bool image_stale(const Texture& t, const GpuImage& img, uint64_t now) {
+    if (!t.memory || !t.storage_size || t.stride || !img.uploaded || !img.upload_sample || img.rendered || img.texels || img.hud)
+        return false;
+    return (now ? now : sample_memory(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size)) != img.upload_sample;
+}
+
 // A block-linear texture the CPU may keep writing without a flush: one level, a single 2D image of 512 KB to 4 MB. NieR
 // keeps the glyphs of its texts in a 2048x2048 ASTC one and adds them as they are needed; uploaded once, it lacked the
 // ones of the item pickup log, which showed its cursor alone. NX_ATLAS_CHECK=0: uploaded once, as before.
