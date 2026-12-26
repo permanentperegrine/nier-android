@@ -35,6 +35,7 @@ void log_device_caps(VkPhysicalDevice physical, const std::vector<VkExtensionPro
         "VK_KHR_dynamic_rendering_local_read", "VK_QCOM_render_pass_store_ops", "VK_EXT_load_store_op_none",
         "VK_ANDROID_external_memory_android_hardware_buffer", "VK_KHR_external_memory_fd",
         "VK_KHR_sampler_ycbcr_conversion", "VK_EXT_queue_family_foreign",
+        "VK_KHR_fragment_shading_rate",
     };
     std::string have, missing;
     for (const char* w : wanted) {

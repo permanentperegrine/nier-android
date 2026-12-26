@@ -4,7 +4,7 @@
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
-// lock. NX_PERF_TEST=2 (its "Power test") compares frame rate limits instead, with the battery's power (power_log.cpp);
+// lock. NX_PERF_TEST=2 (its "Power test") turns single parts of a frame down instead, for the battery's power (power_log.cpp);
 // 3, its "Flicker test", is nvn_flicker_test.cpp; 4, "General", only lets the player mark moments and changes
 // nothing. The test and the player's own settings can change during play (nvn_live_settings.h): perf_begin_submit takes them.
 #include <algorithm>
@@ -57,28 +57,42 @@ constexpr Variant kVariants[] = {
     {"3: as 2, clears joined with the passes after them", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 2, true},
     {"4: as 3, without the hang diagnosis", false, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 2, true, true},
 };
-// NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
-// each runs longer and its first seconds do not count. The other speed settings stay the player's.
-constexpr Variant kPower[] = {
-    {"60 fps limit", true, 1, true, -1, false, false, true, false, 60},
-    {"60 fps limit, nearby shadows only", true, 1, true, 2, false, false, true, false, 60},
-    {"40 fps limit", true, 1, true, -1, false, false, true, false, 40},
-    {"40 fps limit, nearby shadows only", true, 1, true, 2, false, false, true, false, 40},
+// NX_PERF_TEST=2 ("Power test"): what the parts of a frame cost in watts, each against 0, on battery and standing still. The
+// battery's current follows a change slowly, so each runs longer and its first seconds do not count. All else stays the player's:
+// only the fields named here count (power()).
+struct PowerStep {
+    const char* name;
+    int scale = 0;         // the 3D resolution held there, in ten thousandths (NX_NIER_MIN_SCALE)
+    int shadows = -1;      // NX_SHADOWS
+    int map_rate = 0;      // NX_MAP_RATE
+    bool check_all = false;  // kept geometry compared in every frame (NX_KEEP_UPLOADS=1): what comparing costs
+    bool trail_off = false;  // no hang diagnosis at all
+    int cap = 0;
+};
+constexpr PowerStep kPower[] = {
+    {"0: the player's settings"},
+    {"1: the 3D resolution at 50%", 5000},
+    {"2: no shadow maps", 0, 0},
+    {"3: the second screen's map 5 times a second", 0, -1, 5},
+    {"4: kept geometry checked in every frame", 0, -1, 0, true},
+    {"5: no hang diagnosis", 0, -1, 0, false, true},
+    {"6: 40 fps limit", 0, -1, 0, false, false, 40},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
     return live(Live::Test) == 2;
 }
-// Within the list: another thread may ask just as the test changes.
-const Variant& variant(int k) {
-    return power_test() ? kPower[std::min(k, int(std::size(kPower)) - 1)] : kVariants[std::min(k, int(std::size(kVariants)) - 1)];
-}
+// Within the lists: another thread may ask just as the test changes.
+const Variant& variant(int k) { return kVariants[std::min(k, int(std::size(kVariants)) - 1)]; }
+const char* step_name(int k) { return power_test() ? kPower[std::min(k, int(std::size(kPower)) - 1)].name : variant(k).name; }
 int variants() { return power_test() ? int(std::size(kPower)) : int(std::size(kVariants)); }
 uint64_t step_ns() { return power_test() ? 12'000'000'000ull : 8'000'000'000ull; }
 uint64_t watts_after_ns() { return power_test() ? 4'000'000'000ull : 3'000'000'000ull; }
 constexpr const char* kTests[] = {"no", "speed", "power", "flicker", "general"};  // by NX_PERF_TEST
 constexpr uint64_t kSettle = 45;     // frames left out after a change (submits in flight, the dynamic resolution)
 constexpr uint64_t kBusyDraws = 600;  // lighter frames run at the frame limit whatever the variant
+constexpr uint64_t kPlayDraws = 200;  // the power test wants play, not busy places
+uint64_t least_draws() { return power_test() ? kPlayDraws : kBusyDraws; }
 
 struct Sums {
     uint64_t frames = 0, period_ns = 0, replay_ns = 0, gpu_ns = 0, gpu_frames = 0, draws = 0, slow = 0, watts_n = 0;
@@ -88,7 +102,7 @@ Sums g_sums[kMost];
 std::atomic<int> g_variant{0};  // written by the replay, read by the game's thread too
 SettingHistory& g_history = *new SettingHistory;  // of g_variant
 uint64_t g_watts_seen = 0;
-bool g_busy = false;  // the last submit had kBusyDraws or more, with those left out
+bool g_busy = false;  // the last submit had least_draws() or more, with those left out
 uint64_t g_step = 0, g_step_from = 0, g_step_frames = 0, g_last_begin = 0;
 uint64_t g_profile_until = 0;
 bool g_profiled = false;
@@ -98,20 +112,30 @@ bool test_on() {
     return test == 1 || test == 2;
 }
 
+// The step of the power test, if it is on.
+const PowerStep* power() {
+    return power_test() ? &kPower[std::min(int(g_variant), int(std::size(kPower)) - 1)] : nullptr;
+}
+bool speed_test() { return live(Live::Test) == 1; }
+
 bool counted() { return g_step_frames > kSettle && !g_profile_until; }
 
 void report() {
-    log("perf test: after %llu rounds, busy frames only (%llu draws or more):",
-        (unsigned long long)(g_step / uint64_t(2 * variants())), (unsigned long long)kBusyDraws);
+    log("perf test: after %llu rounds, frames with work only (%llu draws or more):",
+        (unsigned long long)(g_step / uint64_t(2 * variants())), (unsigned long long)least_draws());
     for (int k = 0; k < variants(); k++) {
         const Sums& s = g_sums[k];
         if (!s.frames) continue;
         const double n = double(s.frames), ms = double(s.period_ns) / 1e6 / n;
-        char watts[96] = "";
+        char watts[128] = "";
         if (const double w = double(s.watts_n); w > 0)
             std::snprintf(watts, sizeof watts, ", %.2f W, CPU at %.0f/%.0f/%.0f MHz", s.watts / w, s.clocks[0] / w, s.clocks[1] / w, s.clocks[2] / w);
+        const Sums& first = g_sums[0];
+        if (k && power_test() && s.watts_n && first.watts_n)
+            std::snprintf(watts + std::strlen(watts), sizeof watts - std::strlen(watts), ", %+.2f W against 0",
+                          s.watts / double(s.watts_n) - first.watts / double(first.watts_n));
         log("perf test:   %s: %llu frames, %.2f ms per frame (%.1f fps), %.0f%% over 33.4 ms, replay %.2f ms, GPU %.2f "
-            "ms, %.0f draws%s", variant(k).name, (unsigned long long)s.frames, ms, 1000.0 / ms,
+            "ms, %.0f draws%s", step_name(k), (unsigned long long)s.frames, ms, 1000.0 / ms,
             100.0 * double(s.slow) / n, double(s.replay_ns) / 1e6 / n,
             s.gpu_frames ? double(s.gpu_ns) / 1e6 / double(s.gpu_frames) : 0.0, double(s.draws) / n, watts);
     }
@@ -146,7 +170,7 @@ void place_threads() {
     static const bool set = std::getenv("NX_REPLAY_THREAD") && std::getenv("NX_REPLAY_THREAD")[0] == '2';
     static bool now = false, first = true;  // first: as the thread starts (nvn_worker.cpp)
     if (!worker_on()) return;
-    if (test_on() && variant(g_variant).first != first) first = !first, plat::put_thread_first(first ? plat::kReplayNice : 0);
+    if (speed_test() && variant(g_variant).first != first) first = !first, plat::put_thread_first(first ? plat::kReplayNice : 0);
     const bool want = test_on() && !power_test() ? variant(g_variant).prime : set;
     if (want == now) return;
     now = want;
@@ -162,11 +186,11 @@ void place_threads() {
 }  // namespace
 
 bool perf_trail_split() {
-    return test_on() ? variant(g_variant).trail_split : live(Live::TrailSplit) != 0;
+    return speed_test() ? variant(g_variant).trail_split : live(Live::TrailSplit) != 0;
 }
 
 int perf_early_parts() {
-    return test_on() ? variant(g_variant).early : live(Live::EarlyParts);
+    return speed_test() ? variant(g_variant).early : live(Live::EarlyParts);
 }
 
 bool perf_late_results() {
@@ -179,8 +203,16 @@ bool perf_hold_fps() {
     return test_on() && !power_test() ? variant(g_variant).hold : live(Live::HoldFps) != 0;
 }
 
+// How far down the 3D resolution may go, in ten thousandths. The speed test compares NX_HOLD_FPS down to 75%.
+int perf_min_scale() {
+    const int set = live(Live::MinScale);
+    if (const PowerStep* p = power(); p && p->scale) return p->scale;
+    return speed_test() ? std::max(set, 7500) : set;
+}
+
 // The flicker test compares frames pixel by pixel, so it wants one size too.
 bool perf_hold_floor() {
+    if (const PowerStep* p = power(); p && p->scale) return true;
     if (test_on() && !power_test()) return false;
     const int hold = live(Live::HoldFps);
     return hold == 2 || (hold && live(Live::Test) == 3);
@@ -191,6 +223,7 @@ bool perf_keep_uploads() {
 }
 
 bool perf_keep_trusted() {
+    if (const PowerStep* p = power(); p && p->check_all) return false;
     return test_on() && !power_test() ? variant(g_variant).trusted : live(Live::KeepUploads) == 2;
 }
 
@@ -206,25 +239,31 @@ bool perf_clears_v2() {
     return test_on() && !power_test() ? variant(g_variant).clears : live(Live::Clears) != 0;
 }
 
-bool perf_trail_off() { return test_on() && !power_test() && variant(g_variant).trail_off; }
+bool perf_trail_off() {
+    if (const PowerStep* p = power()) return p->trail_off;
+    return speed_test() && variant(g_variant).trail_off;
+}
 
 int perf_map_rate() {
-    const int v = test_on() && !power_test() ? variant(g_variant).map_rate : 0;
+    const PowerStep* p = power();
+    const int v = p ? p->map_rate : speed_test() ? variant(g_variant).map_rate : 0;
     return v ? v : live(Live::MapRate);
 }
 
 bool perf_pass_trim() {
-    return test_on() ? variant(g_variant).trim : live(Live::PassTrim) != 0;
+    return speed_test() ? variant(g_variant).trim : live(Live::PassTrim) != 0;
 }
 
 int perf_frame_cap() {
-    if (const int cap = test_on() ? variant(g_variant).cap : 0) return cap;
+    const PowerStep* p = power();
+    if (const int cap = p ? p->cap : speed_test() ? variant(g_variant).cap : 0) return cap;
     const int v = live(Live::FpsCap);  // 30 and 60: the present interval (nvn_queue.cpp, the games' hooks)
     return v > 30 && v < 60 ? v : 0;
 }
 
 int perf_shadows() {
-    const int v = test_on() ? variant(g_variant).shadows : -1;
+    const PowerStep* p = power();
+    const int v = p ? p->shadows : speed_test() ? variant(g_variant).shadows : -1;
     return v < 0 ? live(Live::Shadows) : v;
 }
 
@@ -243,7 +282,7 @@ void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
     const auto seconds = [&](uint64_t t) { return (double(t) - double(at)) / 1e9; };
     for (const SettingHistory::Span& s : g_history.between(at > before_ns ? at - before_ns : 0, now))
         log("%s: %+.1f to %+.1f s: %s test, %s", prefix, seconds(s.from), seconds(s.to), power_test() ? "power" : "speed",
-            variant(s.setting).name);
+            step_name(s.setting));
 }
 bool perf_time_passes() { return test_on() && !power_test() && g_variant == 2 && counted(); }
 
@@ -308,7 +347,7 @@ void perf_end_submit(uint64_t draws, uint64_t replay_ns) {
     if (!test_on()) return;
     const uint64_t now = plat::monotonic_ns(), period = g_last_begin ? now - g_last_begin : 0;
     g_last_begin = now;
-    g_busy = draws + skip_left_out() >= kBusyDraws;
+    g_busy = draws + skip_left_out() >= least_draws();
     if (!counted() || !g_busy || !period || period > 250'000'000) return;  // a load is not a frame
     Sums& s = g_sums[g_variant];
     s.frames++, s.period_ns += period, s.replay_ns += replay_ns, s.draws += draws, s.slow += period > 33'400'000;

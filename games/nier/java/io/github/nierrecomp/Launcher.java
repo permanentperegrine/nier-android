@@ -552,11 +552,11 @@ public class Launcher extends Activity {
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
         options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2", "3", "4"},
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
-                        "Consumo (alterna 60 y 40 fps y las sombras lejanas cada 12 s, sin cargador)",
+                        "Consumo (baja una parte de la imagen cada 12 s y mide el consumo; quieto y sin cargador)",
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)",
                         "General (no cambia ni mide nada; para marcar momentos en el registro)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
-                        "Power (switches 60 and 40 fps and distant shadows every 12 s, on battery)",
+                        "Power (turns one part down every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes and measures nothing; for marking moments in the log)"}, 0));
         return options;

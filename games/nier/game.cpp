@@ -12,8 +12,11 @@
 #include <nx/runtime.h>
 
 #include "item_use.h"
-#include "nvn/nvn_live_settings.h"
 #include "platform.h"
+
+namespace nx::nvn {
+int perf_min_scale();  // nvn_perf_test.cpp
+}
 
 namespace nx {
 
@@ -101,9 +104,7 @@ void vsync_hook(CPU& c) {
 // (0.3..1, default 0.6) is written into the override every frame: on a GPU that keeps up nothing changes.
 void resolution_floor() {
     const float floor = [] {
-        const float set = float(nvn::live(nvn::Live::MinScale)) / 10000;
-        // The speed test compares NX_HOLD_FPS (runtime nvn_gpu_busy.cpp: lowered to hold 60 fps, not 30) down to 75%.
-        return nvn::live(nvn::Live::Test) == 1 ? std::max(set, 0.75f) : set;
+        return float(nvn::perf_min_scale()) / 10000;
     }();
     if (const uint64_t override_min = (g_main && g_floor_slot_offset) ? ld<uint64_t>(g_main + g_floor_slot_offset) : 0) {
         uint32_t u;

@@ -477,6 +477,7 @@ bool perf_late_results();        // NX_LATE_RESULTS (nvn_perf_test.cpp)
 bool perf_hold_fps();            // NX_HOLD_FPS (nvn_perf_test.cpp)
 bool perf_hold_floor();          // NX_HOLD_FPS=2: the 3D resolution stays at its floor
 int perf_frame_cap();            // frames a second at most, 0: what the present interval gives (nvn_perf_test.cpp)
+int perf_min_scale();            // NX_NIER_MIN_SCALE in ten thousandths, or the test's
 int perf_map_rate();             // NX_MAP_RATE: how often a second screen's map is drawn, times a second
 bool perf_keep_uploads();        // NX_KEEP_UPLOADS (nvn_kept_uploads.cpp)
 int perf_skip_hidden();          // NX_SKIP_HIDDEN: 0, 1, or 2 with the shadow maps
