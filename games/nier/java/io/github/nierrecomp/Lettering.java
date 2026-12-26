@@ -10,26 +10,31 @@ import android.graphics.Path;
  * widest of them needs, so that the strokes keep their thickness.
  */
 final class Lettering {
-    // Of a capital 100 high: its strokes, and the gap between two letters.
-    private static final float STROKE = 9, GAP = 38, HEIGHT = 100;
+    private static final float HEIGHT = 100;  // of a capital, in the units of letter()
+    private final float stroke, gap;
 
     /** One outline for each word, ready to be filled: from x = 0, y = 0 being the foot of the letters. */
     final Path[] words;
 
-    /** @param height the letters' height, @param width what no word may exceed */
-    Lettering(String[] names, float height, float width) {
-        float size = height / HEIGHT, half = STROKE / 2;
+    /**
+     * @param height the letters' height, @param width what no word may exceed
+     * @param stroke how thick the strokes are, @param gap between the middles of two letters' strokes: of a letter 100 high
+     */
+    Lettering(String[] names, float height, float width, float stroke, float gap) {
+        this.stroke = stroke;
+        this.gap = gap;
+        float size = height / HEIGHT, half = stroke / 2;
         float narrow = 1;
-        for (String name : names) narrow = Math.min(narrow, (width / size - STROKE) / length(name));
+        for (String name : names) narrow = Math.min(narrow, (width / size - stroke) / length(name));
         Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         pen.setStyle(Paint.Style.STROKE);
-        pen.setStrokeWidth(STROKE * size);
+        pen.setStrokeWidth(stroke * size);
         pen.setStrokeMiter(20);  // the points of A, M, N and W go past the letter's height, and are cut there
         words = new Path[names.length];
         for (int k = 0; k < names.length; k++) {
             Path lines = new Path(), cut = new Path();
             float x = 0;
-            for (char ch : names[k].toCharArray()) x += letter(lines, ch, x) + GAP;
+            for (char ch : names[k].toCharArray()) x += letter(lines, ch, x) + gap;
             Matrix m = new Matrix();
             m.setScale(narrow * size, size);
             m.postTranslate(half * size, -height);
@@ -41,9 +46,9 @@ final class Lettering {
         }
     }
 
-    private static float length(String name) {
-        float x = -GAP;
-        for (char ch : name.toCharArray()) x += letter(new Path(), ch, 0) + GAP;
+    private float length(String name) {
+        float x = -gap;
+        for (char ch : name.toCharArray()) x += letter(new Path(), ch, 0) + gap;
         return x;
     }
 
@@ -53,8 +58,8 @@ final class Lettering {
     }
 
     /** Adds a letter whose first stroke's middle is at x, and returns how far its last one is from there. */
-    private static float letter(Path p, char ch, float x) {
-        final float t = STROKE / 2, b = HEIGHT - t;  // the middle of a stroke along the top, and along the bottom
+    private float letter(Path p, char ch, float x) {
+        final float t = stroke / 2, b = HEIGHT - t;  // the middle of a stroke along the top, and along the bottom
         switch (ch) {
             case 'A':
                 line(p, x, -5, 113, 40, 0, 85, 113);

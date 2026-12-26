@@ -552,11 +552,12 @@ final class SecondScreen extends Presentation {
 
         private float tabLine() { return 18 * u(); }  // the patterned line, which the open tab reaches down to
 
-        private Lettering names;  // the tabs'
+        private Lettering names, titles;  // on the tabs, and large below them
 
         private void letterTabs() {
             float u = u(), room = tabRight(0) - tabLeft(0) - 5.9f * u;
-            names = u > 0 && room > 0 ? new Lettering(TABS, 3.4f * u, room) : null;
+            names = u > 0 && room > 0 ? new Lettering(TABS, 3.4f * u, room, 9, 38) : null;
+            titles = u > 0 ? new Lettering(TABS, 6.6f * u, getWidth() - 8 * u, 11, 50) : null;
         }
 
         private float listTop() { return 40 * u(); }
@@ -872,13 +873,15 @@ final class SecondScreen extends Presentation {
             ornament(c, tabLine(), 1);
             ornament(c, h - 6 * u, 1);
 
-            if (tab != 0) {  // the map takes the title's place
-                text.setTextSize(9 * u);
-                text.setLetterSpacing(0.12f);
-                text.setColor(BAR);
-                c.drawText(TABS[tab], 4.8f * u, 33.8f * u, text);
-                text.setColor(INK);
-                c.drawText(TABS[tab], 4 * u, 33 * u, text);
+            if (tab != 0 && titles != null) {  // the map takes the title's place
+                c.save();
+                c.translate(5.2f * u, 33.9f * u);
+                fill.setColor(BAR);
+                c.drawPath(titles.words[tab], fill);
+                c.translate(-1.2f * u, -1.2f * u);
+                fill.setColor(INK);
+                c.drawPath(titles.words[tab], fill);
+                c.restore();
             }
 
             text.setTextSize(4 * u);
