@@ -56,6 +56,9 @@ if(NX_TESTS AND NOT ANDROID)
     if(EXISTS "${CMAKE_SOURCE_DIR}/private/wonder/spirv")  # the game's own shaders: never in the repository
         add_test(NAME shader_cache COMMAND shader_cache_test "${CMAKE_SOURCE_DIR}/private/wonder")
     endif()
+    add_executable(pass_trim_test tests/pass_trim_test.cpp runtime/src/nvn/nvn_pass_trim.cpp)
+    target_include_directories(pass_trim_test PRIVATE runtime/src)
+    add_test(NAME pass_trim COMMAND pass_trim_test)
     find_package(Threads REQUIRED)
     add_executable(copy_threads_test tests/copy_threads_test.cpp runtime/src/nvn/nvn_copy_threads.cpp)
     target_include_directories(copy_threads_test PRIVATE runtime/include runtime/src runtime/src/nvn)
@@ -82,6 +85,9 @@ if(NX_TESTS AND NOT ANDROID)
         add_test(NAME replay_thread_early COMMAND replay_thread_test 300 600 300 600 2)
         set_tests_properties(replay_thread_early PROPERTIES
                              ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_PIPELINED=2;NX_EARLY_SUBMIT=2")
+        add_test(NAME replay_thread_late COMMAND replay_thread_test 300 600 300 600 2)
+        set_tests_properties(replay_thread_late PROPERTIES
+                             ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_PIPELINED=2;NX_EARLY_SUBMIT=1;NX_LATE_RESULTS=1")
     endif()
     if(WIN32)
         add_executable(memguard_test tests/memguard_test.cpp)
@@ -165,6 +171,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/input_script.cpp
     runtime/src/touch_layout.cpp
     runtime/src/perf_hint.cpp
+    runtime/src/power_log.cpp
     runtime/src/frame_stats.cpp
     runtime/src/write_watch.cpp
     runtime/src/store_trap.cpp
@@ -203,6 +210,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_image.cpp
     runtime/src/nvn/nvn_frames.cpp
     runtime/src/nvn/nvn_dedup.cpp
+    runtime/src/nvn/nvn_pass_trim.cpp
     runtime/src/nvn/nvn_buffer_cache.cpp
     runtime/src/nvn/nvn_written.cpp
     runtime/src/nvn/nvn_replay.cpp

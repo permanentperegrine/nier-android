@@ -58,7 +58,10 @@ int target_fps() {
     static const int fps = [] {
         const char* e = std::getenv("NX_NIER_FPS");
         if (!e) e = std::getenv("NX_FPS_CAP");
-        return e && std::atoi(e) >= 60 ? 60 : 30;
+        // A cap between the two (40): every vsync asked for, the frames held apart by the runtime (nvn_queue.cpp). The
+        // power test (NX_PERF_TEST=2) goes through several of them.
+        const char* test = std::getenv("NX_PERF_TEST");
+        return (e && std::atoi(e) > 30) || (test && test[0] == '2') ? 60 : 30;
     }();
     return fps;
 }

@@ -35,6 +35,7 @@ struct Trail {
     VkQueryPool pool = VK_NULL_HANDLE;
     uint64_t order = 0, frame = 0;  // order 0: never used
     bool timed = false;             // for the performance test
+    bool trimmed = false;  // begun with NX_PASS_TRIM
     std::vector<Mark> marks;
     std::vector<Draw> draws;
 };
@@ -137,7 +138,7 @@ void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb) {
     p_vkCmdResetQueryPool(cb, t.pool, 0, kMarks);
     t.order = ++g_order, t.frame = g_frame.load();
     t.marks.clear(), t.draws.clear();
-    t.timed = perf_time_passes();
+    t.timed = perf_time_passes(), t.trimmed = perf_pass_trim();
     g_now = &t;
     gpu_trail_mark(cb, "start");
 }
@@ -177,8 +178,10 @@ namespace {
 struct PassTime {
     uint64_t ticks = 0, passes = 0, draws = 0;
 };
-std::map<std::string, PassTime> g_times;  // by the pass's size and formats and its most used fragment shader
-uint64_t g_timed_frames = 0;
+struct Times {
+    std::map<std::string, PassTime> passes;  // by the pass's size and formats and its most used fragment shader
+    uint64_t frames = 0;
+} g_times[2];  // without and with NX_PASS_TRIM
 }  // namespace
 
 void gpu_trail_retired(uint32_t slot) {
@@ -190,31 +193,36 @@ void gpu_trail_retired(uint32_t slot) {
     if (p_vkGetQueryPoolResults(vk_device(), t.pool, 0, uint32_t(r.size()), r.size() * 8, r.data(), 8,
                                 VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
         return;
-    g_timed_frames++;
+    Times& times = g_times[t.trimmed];
+    times.frames++;
     for (size_t k = 0; k + 1 < t.marks.size(); k++) {
         const size_t from = t.marks[k].first_draw, to = t.marks[k + 1].first_draw;
         std::unordered_map<const ShaderInfo*, uint32_t> uses;
         const ShaderInfo* most = nullptr;
         for (size_t i = from; i < to; i++)
             if (const ShaderInfo* fs = t.draws[i].fs; ++uses[fs] > (most ? uses[most] : 0)) most = fs;
-        PassTime& p = g_times[t.marks[k].what + (most ? ", fs " + most->hash : "")];
+        PassTime& p = times.passes[t.marks[k].what + (most ? ", fs " + most->hash : "")];
         p.ticks += r[k + 1] > r[k] ? r[k + 1] - r[k] : 0, p.passes++, p.draws += to - from;
     }
 }
 
 void gpu_trail_log_times() {
-    if (!g_timed_frames) return;
     VkPhysicalDeviceProperties props{};
     p_vkGetPhysicalDeviceProperties(vk_physical(), &props);
-    const double n = double(g_timed_frames), ms = props.limits.timestampPeriod / 1e6 / n;
-    std::vector<std::pair<std::string, PassTime>> v(g_times.begin(), g_times.end());
-    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.ticks > b.second.ticks; });
-    double all = 0;
-    for (const auto& p : v) all += double(p.second.ticks) * ms;
-    log("perf passes: %.2f ms of GPU per frame over %llu busy frames, passes whole", all, (unsigned long long)g_timed_frames);
-    for (size_t k = 0; k < v.size() && k < 40; k++)
-        log("perf passes:   %6.3f ms  %s (per frame: %.1f passes, %.0f draws)", double(v[k].second.ticks) * ms,
-            v[k].first.c_str(), double(v[k].second.passes) / n, double(v[k].second.draws) / n);
+    for (int trimmed = 0; trimmed < 2; trimmed++) {
+        const Times& times = g_times[trimmed];
+        if (!times.frames) continue;
+        const double n = double(times.frames), ms = props.limits.timestampPeriod / 1e6 / n;
+        std::vector<std::pair<std::string, PassTime>> v(times.passes.begin(), times.passes.end());
+        std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.ticks > b.second.ticks; });
+        double all = 0;
+        for (const auto& p : v) all += double(p.second.ticks) * ms;
+        log("perf passes: %.2f ms of GPU per frame over %llu busy frames, passes whole%s", all, (unsigned long long)times.frames,
+            trimmed ? ", unused targets skipped" : "");
+        for (size_t k = 0; k < v.size() && k < 40; k++)
+            log("perf passes:   %6.3f ms  %s (per frame: %.1f passes, %.0f draws)", double(v[k].second.ticks) * ms,
+                v[k].first.c_str(), double(v[k].second.passes) / n, double(v[k].second.draws) / n);
+    }
 }
 
 void gpu_trail_report() {

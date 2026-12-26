@@ -306,9 +306,11 @@ int main(int argc, char** argv) {
         // The frame that used these vertices last (and with it every one before) is done.
         Sync& s = syncs[frame % g_buffered];
         worker_wait(s.job);
-        if (uint64_t serial = s.serial) gpu_wait(serial);
-        if (frame >= g_buffered) {
-            const uint32_t least = frame - g_buffered + 1;
+        static const bool late_results = std::getenv("NX_LATE_RESULTS") != nullptr;  // as SyncWait (nvn_queue.cpp)
+        static uint64_t before = 0;
+        if (uint64_t serial = s.serial) gpu_wait(late_results ? before : serial), before = serial;
+        if (frame >= g_buffered + late_results) {
+            const uint32_t least = frame - g_buffered + 1 - late_results;
             if (g_results[0] < least || g_results[kWords - 1] < least) error("results missing after a wait", g_results[0], least);
         }
         std::this_thread::sleep_for(std::chrono::microseconds(g_game_us));

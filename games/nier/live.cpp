@@ -1171,6 +1171,11 @@ extern "C" JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Live_picture(JN
     return out;
 }
 
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_battery(JNIEnv*, jclass, jlong current, jint millivolts,
+                                                                          jint percent, jint tenths, jboolean plugged) {
+    nx::plat::battery_sample(current, millivolts, percent, tenths, plugged == JNI_TRUE);
+}
+
 // A line of the panel's for nx.log: logcat has often dropped it when the logs are exported.
 extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_note(JNIEnv* env, jclass, jstring text) {
     const char* s = env->GetStringUTFChars(text, nullptr);

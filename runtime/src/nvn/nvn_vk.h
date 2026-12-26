@@ -62,6 +62,7 @@ inline float hud_scale() { return float(hud_quarters()) / 4.0f; }
 VkDevice vk_device();
 bool vk_depth_clip_control();
 bool vk_indirect_count();  // VK_KHR_draw_indirect_count enabled (nvn_occlusion.cpp)
+bool vk_load_store_none();  // VK_EXT_load_store_op_none enabled (nvn_pass_trim.cpp)
 bool vk_list_restart();  // VK_EXT_primitive_topology_list_restart enabled (nvn_draw.cpp)
 bool vk_dynamic_rendering();  // core 1.3 dynamic rendering; without it, render pass objects (nvn_renderpass.cpp)
 // The core features the device was created with (all the GPU has): depthClamp, depthBiasClamp, depthBounds, ...
@@ -252,6 +253,7 @@ int perf_shadows();        // NX_SHADOWS: 0 none, 1 all, 2 the nearest cascade o
 bool perf_time_passes();   // this submit's passes are timed for the report (nvn_gpu_trail.cpp)
 bool perf_test_on();       // NX_PERF_TEST=1
 int perf_early_parts();
+bool perf_pass_trim();      // NX_PASS_TRIM=1: targets a pass does not touch are not loaded or stored
 void perf_begin_submit();
 void perf_end_submit(uint64_t draws, uint64_t replay_ns);
 void perf_gpu_time(uint64_t ns);  // of a retired submit
@@ -328,6 +330,7 @@ void begin_render_pass(VkCommandBuffer cb, uint32_t count, const VkFormat* forma
 void forget_framebuffers(VkImageView view);
 void render_pass_log();
 void pass_end_only(VkCommandBuffer cb, int reason);  // draw_end_rendering without the pending clears
+bool pass_lacks_targets();  // the open pass was begun without some target (nvn_pass_trim.cpp)
 bool pass_open_on(const Targets& t);
 VkExtent2D pass_extent();
 void pass_begin(VkCommandBuffer cb, const Targets& t);

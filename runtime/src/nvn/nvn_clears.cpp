@@ -365,6 +365,7 @@ void draw_clear(VkCommandBuffer cb, const Targets& t, const Cmd& c) {
     bool scissored =
         rect.offset.x || rect.offset.y || rect.extent.width < full.width || rect.extent.height < full.height;
     bool masked = color && !no_mask && (c.mask & 0xF) != 0xF;
+    if (pass_lacks_targets() && pass_open_on(t)) pass_end_only(cb, 3);  // NX_PASS_TRIM: the pass may not store what this clears
     g_scissored += scissored, g_masked += masked;
     if (!transfer && !eager && !scissored && !masked && !pass_open_on(t)) {
         VkExtent2D e = targets_extent(t);

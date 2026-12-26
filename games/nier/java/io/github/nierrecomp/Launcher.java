@@ -53,7 +53,7 @@ import java.util.Map;
  *   resolution  360p, 480p, 720p (default) or 1080p: NX_HANDHELD (1 below 1080p), resolution, NX_RENDER_RES, NX_RES
  *   fullscreen  the picture stretched to the whole screen (NX_STRETCH=1) or kept 16:9 (0, default)
  *   graphics    low (default), medium or high: textures one mip smaller (NX_LOD_BIAS=1), half a mip, or the game's own
- *   frame rate  30 (NX_FPS_CAP=30, default: runtime nvn_queue.cpp holds the present interval at 2) or 60
+ *   frame rate  30 (NX_FPS_CAP=30, default: runtime nvn_queue.cpp holds the present interval at 2), 40 or 60
  *   shadows     on (NX_SHADOWS=1, default), nearby only (2: the distant cascade is skipped) or off (0: runtime
  *               nvn_draw.cpp skips the draws into shadow maps)
  *   global illumination  experimental: how many of the game's 128 light volumes are used (NX_NIER_GI_VOLUMES, default all)
@@ -406,8 +406,9 @@ public class Launcher extends Activity {
                 new String[] {"Off", "On"}, 0));
         options.add(new Option("GRAPHICS", "Gráficos", "Graphics", new String[] {"low", "medium", "high"},
                 new String[] {"Bajos", "Medios", "Altos"}, new String[] {"Low", "Medium", "High"}, 0));
-        options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "60"},
-                new String[] {"30 fps", "60 fps (experimental)"}, new String[] {"30 fps", "60 fps (experimental)"}, 0));
+        options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
+                new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"},
+                new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"}, 0));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
@@ -478,12 +479,22 @@ public class Launcher extends Activity {
                 new String[] {"1", "0"},
                 new String[] {"Detallado (normal)", "Reducido (más rápido, experimental)"},
                 new String[] {"Detailed (normal)", "Reduced (faster, experimental)"}, 0));
+        options.add(new Option("NX_LATE_RESULTS", "No esperar los resultados de la GPU (experimental)",
+                "Do not wait for the GPU's results (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (llegan al juego un fotograma tarde)"},
+                new String[] {"Off", "On (they reach the game a frame late)"}, 0));
+        options.add(new Option("NX_PASS_TRIM", "Omitir superficies sin uso (experimental)", "Skip unused targets (experimental)",
+                new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
+                new String[] {"Off", "On (less memory traffic for the GPU)"}, 0));
         options.add(new Option("NX_GPU_TURBO", "GPU a máxima frecuencia", "GPU at full clock", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (más calor y batería)"},
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
-        options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1"},
-                new String[] {"Desactivada", "Activada (alterna ajustes cada 4 s y los mide en el registro)"},
-                new String[] {"Off", "On (switches settings every 4 s and measures them in the log)"}, 0));
+        options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2"},
+                new String[] {"Desactivada", "Velocidad (alterna ajustes cada 4 s y los mide en el registro)",
+                        "Consumo (alterna 60, 40 y 30 fps cada 12 s, sin cargador)"},
+                new String[] {"Off", "Speed (switches settings every 4 s and measures them in the log)",
+                        "Power (switches between 60, 40 and 30 fps every 12 s, on battery)"}, 0));
         build();
     }
 

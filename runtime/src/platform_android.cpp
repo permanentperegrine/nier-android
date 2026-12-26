@@ -654,6 +654,8 @@ void game_thread(void*) {
 
 void request_immersive();  // below: runs on the UI thread
 
+std::atomic<float> g_window_hz{60.0f}, g_window_hz_asked{60.0f};  // display_rate_for
+
 // The panel's refresh while the game shows (Android 11+): 60 Hz, the rate of our vsync event (hle_vi.cpp) and the
 // most the game presents. A 90 Hz panel (Lenovo Tab M11) showed a 30 fps frame for 3 refreshes or, when a present
 // landed next to a refresh, 2 or 4: uneven motion in films and cutscenes. NX_WINDOW_HZ=<hz>: another rate, 0: leave
@@ -668,7 +670,7 @@ void request_frame_rate(ANativeWindow* w) {
     static const auto set_always = reinterpret_cast<SetFrameRateStrategy>(
         lib ? dlsym(lib, "ANativeWindow_setFrameRateWithChangeStrategy") : nullptr);
     const char* e = getenv("NX_WINDOW_HZ");
-    const float hz = e ? float(std::atof(e)) : 60.0f;
+    const float hz = e ? float(std::atof(e)) : g_window_hz.load();
     if (!w || hz <= 0) return;
     if (!set && !set_always) return nx::log("android: no ANativeWindow_setFrameRate (Android 10 or older): the panel's own rate");
     int32_t r = set_always ? set_always(w, hz, 1 /* COMPATIBILITY_FIXED_SOURCE */, 1 /* CHANGE_FRAME_RATE_ALWAYS */)
@@ -683,6 +685,7 @@ void on_cmd(android_app* app, int32_t cmd) {
             g_window = app->window;
             g_window_gen++;
             g_visible = true;
+            g_window_hz_asked = g_window_hz.load();
             request_frame_rate(app->window);
             request_immersive();
             break;
@@ -774,6 +777,15 @@ void request_immersive() {
 }
 
 }  // namespace
+
+namespace nx::plat {
+// 40 frames a second on a 60 Hz panel stay for one refresh and two in turn; at 120 Hz each stays for three.
+void display_rate_for(int fps) {
+    for (int hz : {60, 90, 120})
+        if (fps > 0 && hz % fps == 0) return g_window_hz.store(float(hz));
+    g_window_hz = 60.0f;
+}
+}  // namespace nx::plat
 
 // Frames presented so far, for the launcher's FPS counter (GameActivity.nativeFrames, in the game's own process).
 extern "C" JNIEXPORT jlong JNICALL Java_io_github_belmantegu_wonderrecomp_GameActivity_nativeFrames(JNIEnv*, jclass) {
@@ -915,14 +927,19 @@ extern "C" void android_main(android_app* app) {
     for (;;) {
         int events;
         android_poll_source* src;
-        while (ALooper_pollOnce(started ? 0 : 50, nullptr, &events, reinterpret_cast<void**>(&src)) >= 0) {
+        // Asleep until something happens: polled every 2 ms, this thread woke a big core 500 times a second for nothing.
+        while (ALooper_pollOnce(50, nullptr, &events, reinterpret_cast<void**>(&src)) >= 0) {
             if (src) src->process(app, src);
             if (app->destroyRequested) _exit(0);
+            src = nullptr;
+        }
+        if (const float hz = g_window_hz.load(); hz != g_window_hz_asked.load() && g_window) {
+            g_window_hz_asked = hz;
+            request_frame_rate(g_window);
         }
         if (!started && g_window) {
             started = true;
             start_thread(game_thread, nullptr, 256ull << 20);  // the guest main thread; deep host recursion
         }
-        if (started) sleep_ns(2'000'000);
     }
 }

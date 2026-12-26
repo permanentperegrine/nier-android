@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include "nvn_draw_state.h"
+#include "nvn_pass_trim.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
 
@@ -61,6 +62,10 @@ Targets g_pass;           // what the open pass renders to
 GpuImage* g_pass_images[9];  // their images (8: depth), resolved once per pass for gather_textures
 uint32_t g_pass_written = 0;  // targets the open pass's draws wrote: bit c colour c, bit 8 depth
 uint64_t g_pass_draws = 0;    // draws in the open pass (NX_EXP_RP split)
+// NX_PASS_TRIM (nvn_pass_trim.cpp): what the open pass was begun without, what its draws needed, and which pass it is
+// (0: one begun whole by something other than a draw).
+uint32_t g_pass_lacks = 0, g_pass_needs = 0;
+uint64_t g_pass_key = 0;
 uint64_t g_pass_ends[8];  // passes ended, by draw_end_rendering reason
 uint64_t g_submit_ns = 0;  // when the submit being replayed started
 VkExtent2D g_pass_extent{};
@@ -169,14 +174,14 @@ void pass_census(const Targets& t, const VkRenderingAttachmentInfo* colors, cons
         if (!colors[k].imageView) continue;
         const uint64_t bytes = area * std::max(1u, vk_block_bytes(formats[k]));
         if (colors[k].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) load += bytes;
-        store += bytes;
+        if (colors[k].storeOp == VK_ATTACHMENT_STORE_OP_STORE) store += bytes;
         if (at > 0 && at < int(sizeof key) - 16) at += std::snprintf(key + at, sizeof key - at, " c%d%c", int(formats[k]), op(colors[k].loadOp));
     }
     if (dimg) {
         uint32_t b = vk_block_bytes(dimg->format);
         const uint64_t bytes = area * (b ? b : dimg->format == VK_FORMAT_D24_UNORM_S8_UINT ? 4 : 5);
         if (depth.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD || stencil.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) load += bytes;
-        store += bytes;
+        if (depth.storeOp == VK_ATTACHMENT_STORE_OP_STORE || stencil.storeOp == VK_ATTACHMENT_STORE_OP_STORE) store += bytes;
         if (at > 0 && at < int(sizeof key) - 16)
             std::snprintf(key + at, sizeof key - at, " d%d%c%c", int(dimg->format), op(depth.loadOp), op(stencil.loadOp));
     }
@@ -184,7 +189,34 @@ void pass_census(const Targets& t, const VkRenderingAttachmentInfo* colors, cons
     e.passes++, e.load += load, e.store += store;
 }
 
-void begin_rendering(VkCommandBuffer cb, const Targets& t) {
+// What a draw needs of its pass's targets (nvn_pass_trim.h).
+uint32_t draw_needs(const Targets& t) {
+    uint32_t needs = 0;
+    for (uint32_t k = 0; k < t.color_count && k < 8; k++)
+        if (t.colors[k] && (g_state.mask.mask[k] & 0xF)) needs |= 1u << k;
+    if (!t.depth) return needs;
+    const DepthStencilInfo& d = g_state.depth;
+    if (d.depth_test) needs |= kPassDepthRead;
+    if (d.depth_write) needs |= kPassDepthRead | kPassDepthWrite;
+    if (d.stencil_test) {
+        needs |= kPassStencilRead;
+        for (int f = 0; f < 2; f++)  // 1: KEEP
+            if (g_state.stencil_write_mask[f] && (d.stencil_fail[f] != 1 || d.depth_fail[f] != 1 || d.depth_pass[f] != 1))
+                needs |= kPassStencilWrite;
+    }
+    return needs;
+}
+
+uint64_t pass_key(const Targets& t, const ShaderInfo* fs) {
+    uint64_t h = uint64_t(uintptr_t(fs));
+    auto add = [&](uint64_t v) { h = (h ^ v) * 0x9E3779B97F4A7C15ull, h ^= h >> 29; };
+    for (uint32_t k = 0; k < t.color_count && k < 8; k++) add(t.colors[k]), add(uint64_t(t.views.level[k]) << 16 | t.views.layer[k]);
+    add(t.depth), add(uint64_t(t.views.level[8]) << 16 | t.views.layer[8]);
+    return h ? h : 1;
+}
+
+// `needs`: what the pass will need of its targets, kPassAll unless a draw begins it with NX_PASS_TRIM.
+void begin_rendering(VkCommandBuffer cb, const Targets& t, uint32_t needs = kPassAll) {
     if (clears_pending_other(t)) {  // other targets' clears first, in order (NX_CLEARS_V2: only those on its images)
         if (live_clears_why()) clears_log_mismatch("pass", t);
         clears_flush_reason(10), clears_flush_other(cb, t);
@@ -268,6 +300,25 @@ void begin_rendering(VkCommandBuffer cb, const Targets& t) {
         if (dimg) std::snprintf(b, sizeof b, "d%d%c%c", int(dimg->format), op(depth.loadOp), op(stencil.loadOp)), s += b;
         gpu_profile_annotate(s + "]");
     }
+    g_pass_lacks = 0;
+    if (needs != kPassAll) {
+        // Only what is loaded: a clear or a first use has to reach memory. A target sampled while bound is read from
+        // memory, which both operations leave alone.
+        auto trim = [](VkRenderingAttachmentInfo& a, bool read, bool write) {
+            if (write || a.loadOp != VK_ATTACHMENT_LOAD_OP_LOAD) return false;
+            a.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+            if (!read) a.loadOp = VK_ATTACHMENT_LOAD_OP_NONE_EXT;
+            return true;
+        };
+        for (uint32_t k = 0; k < t.color_count && k < 8; k++)
+            if (colors[k].imageView && trim(colors[k], needs >> k & 1, needs >> k & 1)) g_pass_lacks |= 1u << k;
+        if (dimg) {
+            if ((dimg->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && trim(depth, needs & kPassDepthRead, needs & kPassDepthWrite))
+                g_pass_lacks |= kPassDepthWrite | (needs & kPassDepthRead ? 0 : kPassDepthRead);
+            if ((dimg->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) && trim(stencil, needs & kPassStencilRead, needs & kPassStencilWrite))
+                g_pass_lacks |= kPassStencilWrite | (needs & kPassStencilRead ? 0 : kPassStencilRead);
+        }
+    }
     pass_census(t, colors, formats, dimg, depth, stencil, extent);  // NX_PASS_CENSUS
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, extent};
@@ -293,6 +344,7 @@ void begin_rendering(VkCommandBuffer cb, const Targets& t) {
     g_rendering = true;
     g_pass_written = cleared | fresh;  // as a clear inside the pass: sampling it needs it stored first
     g_pass_draws = 0;
+    g_pass_needs = 0, g_pass_key = 0;
     trace_pass("begin: cleared, fresh", t, cleared, fresh);
     g_pass = t;
     g_pass_extent = extent;
@@ -721,6 +773,11 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     static const bool bytes = std::getenv("NX_TARGETS_MEMCMP") != nullptr;  // bisecting
     bool targets_changed = !g_rendering || (bytes ? std::memcmp(&g_pass, &tt, sizeof tt) != 0 : !targets_same(g_pass, tt));
     if (g_rendering && !need_break && !targets_changed && gpu_trail_split(vs, fs, t.color_count)) pass_end_only(cb, 0);
+    const uint32_t needs = draw_needs(tt);
+    if (g_rendering && !need_break && !targets_changed && (needs & g_pass_lacks)) {  // NX_PASS_TRIM guessed wrong
+        if (g_pass_key) pass_needs_missed(g_pass_key, g_pass_needs | needs), g_pass_key = 0;
+        pass_end_only(cb, 0);
+    }
     if (g_rendering && (need_break || targets_changed)) {
         (targets_changed ? g_stats.breaks_targets : g_stats.breaks_textures)++;
         // NX_CLEARS_V2: pending clears wait for the pass that takes them, or for one on their images (begin_rendering).
@@ -747,8 +804,15 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                           t.views.level[0], fs ? fs->hash.c_str() : "-");
             gpu_profile_mark(cb, label);
         }
-        begin_rendering(cb, tt);
+        if (perf_pass_trim() && vk_load_store_none() && !render_pass_objects()) {
+            const uint64_t key = pass_key(tt, fs);
+            begin_rendering(cb, tt, pass_needs_expected(key) | needs);
+            g_pass_key = key;
+        } else {
+            begin_rendering(cb, tt);
+        }
     }
+    g_pass_needs |= needs;
 
     // Pipeline.
     PipelineKey key;
@@ -1177,6 +1241,10 @@ void draw_log_stats() {
         (unsigned long long)g_pass_ends[1], (unsigned long long)g_pass_ends[2], (unsigned long long)g_pass_ends[3],
         (unsigned long long)g_pass_ends[4], (unsigned long long)g_pass_ends[5], (unsigned long long)g_pass_ends[6],
         (unsigned long long)g_pass_ends[7]);
+    if (const PassTrimStats p = pass_trim_take_stats(); p.passes)
+        log("nvn passes: %llu begun by a draw without the targets they do not use (NX_PASS_TRIM), %llu of them not seen "
+            "before, %llu ended early for a draw that used one", (unsigned long long)p.passes,
+            (unsigned long long)p.unknown, (unsigned long long)p.missed);
     Stats& t = g_stats;
     log("nvn draws: %llu recorded, %llu replayed:", (unsigned long long)recorded_draws(), (unsigned long long)t.total);
     log("nvn draws: %llu total, %llu done, %llu no program, %llu no vertex shader, %llu no pipeline, %llu no indices",
@@ -1189,6 +1257,8 @@ void draw_log_stats() {
 void pass_end_only(VkCommandBuffer cb, int reason) {
     if (!g_rendering) return;
     g_pass_ends[reason & 7]++, trace_pass("end: reason", g_pass, uint32_t(reason), 0);
+    if (g_pass_key) pass_needs_seen(g_pass_key, g_pass_needs);
+    g_pass_key = 0, g_pass_lacks = 0;
     if (g_render_pass)
         p_vkCmdEndRenderPass(cb);
     else
@@ -1229,6 +1299,7 @@ void draw_end_rendering(VkCommandBuffer cb, int reason) {  // and the pending cl
 }
 bool pass_open() { return g_rendering; }
 uint64_t draws_done() { return g_stats.done; }
+bool pass_lacks_targets() { return g_rendering && g_pass_lacks; }
 bool pass_open_on(const Targets& t) { return g_rendering && targets_same(g_pass, t); }
 VkExtent2D pass_extent() { return g_pass_extent; }
 void pass_begin(VkCommandBuffer cb, const Targets& t) { begin_rendering(cb, t); }

@@ -254,6 +254,18 @@ void signal_sync(uint64_t guest) {
     if (auto* s = get<Sync>(guest)) s->serial = 0, s->job = 0, s->seq = 0, s->signaled = true;
 }
 
+// NX_LATE_RESULTS=1 (the launcher's "Do not wait for the GPU's results"; docs/nvn/android-perf/THOR-2612.md): the submit
+// whose compute results have to be in guest memory when the game goes on from a sync on `serial`: the one synced before
+// it, not this one. The replay has read everything it needs of the game's memory by then (wait_submits), so the results
+// are all the wait is for, and with it the game stood still 7-10 ms of every frame for the GPU to finish the last one.
+// The game then finds them a frame late; the GPU's own later reads take them from the GPU (written_adopt) or wait.
+uint64_t results_wanted(uint64_t serial) {
+    static std::atomic<uint64_t> newest{0}, before{0};
+    uint64_t last = newest.load();
+    if (serial > last && newest.compare_exchange_strong(last, serial)) before = last;
+    return perf_late_results() && serial >= newest.load() ? before.load() : serial;
+}
+
 // NVNsyncWaitResult (const NVNsync*, u64 timeout). Always 0 (already signaled), as before: a fenced submit is waited
 // for whatever the timeout, 2 s at most (then the GPU hung and the process ends). Correct results before latency.
 void SyncWait(CPU& c) {
@@ -262,7 +274,7 @@ void SyncWait(CPU& c) {
     if (s) wait_submits(s->seq.load(), kWaitSync);
     if (s) worker_wait(s->job);
     tl("syncwait<");
-    if (uint64_t serial = s ? s->serial.load() : 0) gpu_wait(serial);
+    if (uint64_t serial = s ? s->serial.load() : 0) gpu_wait(results_wanted(serial));
     c.x[0] = 0;
 }
 
@@ -630,6 +642,17 @@ void pace_present(int interval) {
     if (++presents % 600 == 0)
         log("nvn: %llu of the last 600 presents at interval >= 2", (unsigned long long)at2), at2 = 0, log_wait_sites();
     uint64_t period = uint64_t(interval) * display_period_ns();
+    // NX_FPS_CAP=31..59 (the launcher's 40): the game asks for every vsync and its logic follows the time a frame took.
+    const int cap = perf_frame_cap();
+    if (cap) period = std::max<uint64_t>(period, 1'000'000'000ull / uint64_t(cap));
+    static const bool cap30 = std::getenv("NX_FPS_CAP") && std::atoi(std::getenv("NX_FPS_CAP")) > 0 &&
+                              std::atoi(std::getenv("NX_FPS_CAP")) <= 30;
+    static int told = -1;
+    if (cap != told) {  // the time a frame's work may take; a game that falls back to 30 by itself is still pushed to 60
+        if (cap) plat::display_rate_for(cap);
+        plat::perf_hint_target(cap ? 1'000'000'000 / cap : cap30 ? 33'333'333 : 16'666'667);
+        told = cap;
+    }
     next = (next > now || now - next < period ? next : now) + period;
 }
 

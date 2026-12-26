@@ -32,12 +32,14 @@ using GetManager = void* (*)();
 using CreateSession = void* (*)(void*, const int32_t*, size_t, int64_t);
 using ReportActual = int (*)(void*, int64_t);
 using CloseSession = void (*)(void*);
+using UpdateTarget = int (*)(void*, int64_t);
 
 struct Api {
     GetManager get_manager = nullptr;
     CreateSession create = nullptr;
     ReportActual report = nullptr;
     CloseSession close = nullptr;
+    UpdateTarget update = nullptr;
     bool ok = false;
 };
 
@@ -52,6 +54,7 @@ const Api& api() {
         x.create = reinterpret_cast<CreateSession>(dlsym(lib, "APerformanceHint_createSession"));
         x.report = reinterpret_cast<ReportActual>(dlsym(lib, "APerformanceHint_reportActualWorkDuration"));
         x.close = reinterpret_cast<CloseSession>(dlsym(lib, "APerformanceHint_closeSession"));
+        x.update = reinterpret_cast<UpdateTarget>(dlsym(lib, "APerformanceHint_updateTargetWorkDuration"));
         x.ok = x.get_manager && x.create && x.report && x.close;
         return x;
     }();
@@ -62,6 +65,7 @@ std::mutex g_lock;
 std::vector<int32_t> g_tids;
 void* g_session = nullptr;
 bool g_dirty = false;
+int64_t g_target = 16'666'667;
 
 }  // namespace
 
@@ -110,19 +114,27 @@ void perf_hint_frame(int64_t ns) {
     std::lock_guard lk(g_lock);
     if (g_dirty && !g_tids.empty()) {  // a new thread made part of the frame: a session with all of them
         if (g_session) a.close(g_session);
-        // The ADPF target is the frame period: 33.3 ms when NX_FPS_CAP holds the game at 30 fps (nvn_queue.cpp).
-        const char* cap = std::getenv("NX_FPS_CAP");
-        int64_t target = cap && std::atoi(cap) > 0 && std::atoi(cap) <= 30 ? 33'333'333 : 16'666'667;
-        g_session = a.create(a.get_manager(), g_tids.data(), g_tids.size(), target);
+        g_session = a.create(a.get_manager(), g_tids.data(), g_tids.size(), g_target);
         g_dirty = false;
         log("adpf: %s for %zu threads", g_session ? "session made" : "no session", g_tids.size());
     }
     if (g_session) a.report(g_session, ns);
 }
+
+// The frame period the game is held to (nvn_queue.cpp): with room to spare the system lowers the clocks.
+void perf_hint_target(int64_t ns) {
+    const Api& a = api();
+    std::lock_guard lk(g_lock);
+    if (!a.ok || ns == g_target) return;
+    g_target = ns;
+    if (g_session && a.update) a.update(g_session, ns);
+}
 #else
 void gpu_turbo() {}
 void perf_hint_thread() {}
 void perf_hint_frame(int64_t) {}
+void perf_hint_target(int64_t) {}
+void display_rate_for(int) {}
 #endif
 
 }  // namespace nx::plat
