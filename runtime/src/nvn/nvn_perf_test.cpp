@@ -19,6 +19,7 @@
 #include "nvn.h"
 #include "nvn_copy_threads.h"
 #include "nvn_flicker_test.h"
+#include "nvn_skip_hidden.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -42,11 +43,11 @@ struct Variant {
     int map_rate = 0;   // NX_MAP_RATE; 0: the player's
     bool trusted = false;  // NX_KEEP_UPLOADS=2
     int hints = 100;   // of a frame's work reported to the system, which sets the clocks by it (perf_hint.cpp); 0: none
+    bool skip = false;  // NX_SKIP_HIDDEN
 };
 constexpr Variant kVariants[] = {
     {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, geometry kept and checked every fourth frame", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true},
-    {"1: as 0, the system told that a frame's work took three quarters of its time (lower clocks)", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 75},
-    {"2: as 0, no hints about the work to the system", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 0},
+    {"1: as 0, hidden objects left out", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count. The other speed settings stay the player's.
@@ -75,7 +76,7 @@ struct Sums {
 Sums g_sums[kMost];
 std::atomic<int> g_variant{0};  // written by the replay, read by the game's thread too
 uint64_t g_watts_seen = 0;
-bool g_busy = false;  // the last submit had kBusyDraws or more
+bool g_busy = false;  // the last submit had kBusyDraws or more, with those left out
 uint64_t g_step = 0, g_step_from = 0, g_step_frames = 0, g_last_begin = 0;
 uint64_t g_profile_until = 0;
 bool g_profiled = false;
@@ -180,6 +181,13 @@ bool perf_keep_trusted() {
     return test_on() && !power_test() ? variant(g_variant).trusted : set;
 }
 
+bool perf_skip_hidden() {
+    // NX_PERF_TEST=4 and NX_ZERO_DRAWS put their own queries around the same draws.
+    static const bool set = std::getenv("NX_SKIP_HIDDEN") && std::getenv("NX_SKIP_HIDDEN")[0] == '1' && !std::getenv("NX_ZERO_DRAWS") &&
+                            !(std::getenv("NX_PERF_TEST") && std::strchr("34", std::getenv("NX_PERF_TEST")[0]) && *std::getenv("NX_PERF_TEST"));
+    return test_on() && !power_test() ? variant(g_variant).skip : set;
+}
+
 int perf_map_rate() {
     static const int set = std::getenv("NX_MAP_RATE") ? std::clamp(std::atoi(std::getenv("NX_MAP_RATE")), 5, 60) : 60;
     const int v = test_on() && !power_test() ? variant(g_variant).map_rate : 0;
@@ -255,7 +263,7 @@ void perf_end_submit(uint64_t draws, uint64_t replay_ns) {
     if (!test_on()) return;
     const uint64_t now = plat::monotonic_ns(), period = g_last_begin ? now - g_last_begin : 0;
     g_last_begin = now;
-    g_busy = draws >= kBusyDraws;
+    g_busy = draws + skip_left_out() >= kBusyDraws;
     if (!counted() || !g_busy || !period || period > 250'000'000) return;  // a load is not a frame
     Sums& s = g_sums[g_variant];
     s.frames++, s.period_ns += period, s.replay_ns += replay_ns, s.draws += draws, s.slow += period > 33'400'000;
