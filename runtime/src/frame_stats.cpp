@@ -203,6 +203,17 @@ void place_fast_cores() {
 #endif
 }
 
+void place_middle_cores() {
+#if defined(__ANDROID__)
+    const Cpus& c = cpus();
+    if (!affinity_mode() || c.clusters < 3) return place_fast_cores();
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (size_t k = 0; k < c.cluster.size(); k++)
+        if (c.cluster[k] > 0 && c.cluster[k] < c.clusters - 1) CPU_SET(int(k), &set);
+    if (sched_setaffinity(0, sizeof set, &set) != 0) place_fast_cores();
+#endif
+}
 
 // Linux desktop (power-profiles-daemon): under its power-saver profile (and a laptop's "low-power" platform profile)
 // the CPU's energy preference is "power" and the package power limit low; the game's threads, which wake every few

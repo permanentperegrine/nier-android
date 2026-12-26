@@ -69,6 +69,16 @@ if(NX_TESTS AND NOT ANDROID)
         target_link_libraries(dedup_test PRIVATE Threads::Threads)
         add_test(NAME dedup COMMAND dedup_test)
         set_tests_properties(dedup PROPERTIES ENVIRONMENT NX_COPY_THREADS=2)
+        add_executable(replay_thread_test tests/replay_thread_test.cpp runtime/src/nvn/nvn_worker.cpp
+                       runtime/src/nvn/nvn_frames.cpp runtime/src/nvn/nvn_written.cpp runtime/src/nvn/nvn_dedup.cpp
+                       runtime/src/nvn/nvn_janitor.cpp runtime/src/nvn/nvn_copy_threads.cpp)
+        target_include_directories(replay_thread_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
+        target_link_libraries(replay_thread_test PRIVATE Threads::Threads)
+        foreach(on 0 1)
+            add_test(NAME replay_thread_${on} COMMAND replay_thread_test)
+            set_tests_properties(replay_thread_${on} PROPERTIES
+                                 ENVIRONMENT "NX_REPLAY_THREAD=${on};NX_COPY_THREADS=2;NX_RESULTS_CACHED=1")
+        endforeach()
     endif()
     if(WIN32)
         add_executable(memguard_test tests/memguard_test.cpp)

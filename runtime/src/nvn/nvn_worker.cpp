@@ -4,6 +4,7 @@
 // with every part under 16 ms; docs/nvn/DEBUG.md #40). Like a real GPU, the work now goes to a queue that one host
 // thread replays in order; the game only waits where NVN makes it wait: nvnSyncWait on a fenced sync, nvnQueueFinish,
 // memory pool invalidation and finalization, and a present queue at most two presents deep.
+#include <atomic>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
@@ -23,6 +24,8 @@ std::condition_variable g_cv, g_done_cv;
 std::deque<std::pair<uint64_t, std::function<void()>>> g_jobs;
 uint64_t g_enqueued = 0, g_done = 0;
 bool g_started = false;
+
+std::atomic<uint64_t> g_busy_ns{0};
 
 bool enabled() {
     static const bool on = [] {
@@ -46,7 +49,13 @@ void run() {
             job = std::move(g_jobs.front());
             g_jobs.pop_front();
         }
+        uint64_t from = 0, to = 0;
+        long faults[2], switches[2];
+        plat::thread_counters(from, faults, switches);
         job.second();
+        job.second = nullptr;  // its command lists go before anyone waiting for the job goes on
+        plat::thread_counters(to, faults, switches);
+        g_busy_ns.fetch_add(to - from, std::memory_order_relaxed);
         {
             std::lock_guard lk(g_lock);
             g_done = job.first;
@@ -56,6 +65,9 @@ void run() {
 }
 
 }  // namespace
+
+bool worker_on() { return enabled(); }
+uint64_t worker_take_busy_ns() { return g_busy_ns.exchange(0, std::memory_order_relaxed); }
 
 uint64_t worker_run(std::function<void()> job) {
     if (!enabled()) {

@@ -26,6 +26,7 @@ namespace plat {
 void yield() { std::this_thread::yield(); }
 void set_thread_name(const char*) {}
 void place_fast_cores() {}
+void place_middle_cores() {}
 uint64_t monotonic_ns() {
     return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::steady_clock::now().time_since_epoch()).count());
