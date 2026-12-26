@@ -310,7 +310,7 @@ final class SecondScreen extends Presentation {
         }
     }
 
-    /** Over the panel while the game is paused: dimmed, a fine grid, dark edges and the word, as on the game's screen. */
+    /** Over the panel while the game is paused or shows a scene: dimmed, a fine grid, dark edges and the word, as on the game's screen. */
     static final class Veil extends View {
         private static final int DIM = 0xA83D3934, WORD = 0xFFD8D3BD;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG), grid = new Paint(), edges = new Paint();
@@ -406,7 +406,7 @@ final class SecondScreen extends Presentation {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private volatile int tab;
-        volatile boolean paused;  // the game is
+        volatile boolean paused;  // the game is, or it shows a film or a scene
         Runnable whenSaid;       // called with each new state
         Runnable whenPaused;     // called on the activity's thread when that changes
         volatile boolean idle = true;  // nothing to show yet: the logo instead
@@ -457,11 +457,7 @@ final class SecondScreen extends Presentation {
         private final Runnable follow = new Runnable() {
             @Override
             public void run() {
-                boolean now = Live.isPaused();
-                if (now != paused) {
-                    paused = now;
-                    if (whenPaused != null) post(whenPaused);
-                }
+                boolean stopped = Live.isPaused(), scene = Live.isScene();
                 boolean none = Live.isIdle();
                 // The map's pictures take a moment: the logo stays until there is a map below it, though not for long.
                 long time = android.os.SystemClock.uptimeMillis();
@@ -473,6 +469,12 @@ final class SecondScreen extends Presentation {
                     idle = none;
                     logo = art;
                     if (whenIdle != null) post(whenIdle);
+                }
+                // Films and scenes look like the pause. Not behind the logo: the main menu's picture is a film too.
+                boolean now = stopped || scene && !none;
+                if (now != paused) {
+                    paused = now;
+                    if (whenPaused != null) post(whenPaused);
                 }
                 if (tab == 0 && !now && (own.update() || !own.seen && minimap.update())) postInvalidate();
                 mapHandler.postDelayed(this, tab == 0 && !now ? 16 : 100);

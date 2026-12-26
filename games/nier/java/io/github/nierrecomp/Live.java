@@ -29,6 +29,8 @@ final class Live {
 
     private static native boolean paused();
 
+    private static native boolean scene();
+
     private static native boolean idle();
 
     private static native int[] logo(int[] size);
@@ -75,6 +77,9 @@ final class Live {
 
     /** Whether the game is paused or has a menu open. */
     static boolean isPaused() { return loaded && paused(); }
+
+    /** Whether the game shows a film or a scene of its own. Always asked from the same thread. */
+    static boolean isScene() { return loaded && scene(); }
 
     /** Whether there is nothing to show yet: in the main menu, and while the game loads. */
     static boolean isIdle() { return loaded && idle(); }
