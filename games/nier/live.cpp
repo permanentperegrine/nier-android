@@ -793,6 +793,11 @@ void watch_quads() {
     // The launcher's "Main screen minimap": hidden, but only while the second screen is there to show one.
     if (const char* e = std::getenv("NX_HIDE_MINIMAP"); e && e[0] == '1') {
         w.hidden = w.wanted;
+        // The log of what was picked up is above the minimap: its newest line at 608, older ones 30 higher each. Where
+        // there is no minimap the game has it at 818, in the corner, and so it is here without one.
+        w.move.vs[0] = w.vs, w.move.vs[1] = "379716faf61494b4";  // its marks, and text
+        w.move.depth = 2.56607f;
+        w.move.top = 400, w.move.bottom = 623, w.move.down = 818 - 608;
         log("live: the game's minimap is hidden while the second screen shows one");
     }
     w.spot_wanted = [] { return plat::monotonic_ns() < g_logo_until.load(); };
