@@ -513,7 +513,7 @@ public class Launcher extends Activity {
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
                         "Power (switches 60 and 40 fps and distant shadows every 12 s, on battery)",
-                        "Flicker (stand still where it flickers; records it and tries a repair)"}, 0));
+                        "Flicker (stand still where it flickers; records what goes with it)"}, 0));
         build();
     }
 
@@ -1008,7 +1008,7 @@ public class Launcher extends Activity {
 
     // ---- logs ----
 
-    static final int LOG_TAIL = 1 << 20;  // the end of nx.log that goes in (the file grows with every run)
+    static final int LOG_TAIL = 3 << 20;  // the end of nx.log that goes in (the file grows with every run)
     static final int PROBE_TAIL = 8 << 20;  // of the recordings: one is several MB
     static final int SHARE_TEXT = 100000;  // what the share sheet gets as text (an Intent travels in ~1 MB at most)
 
@@ -1187,12 +1187,12 @@ public class Launcher extends Activity {
             if (Build.VERSION.SDK_INT >= 30) exitReasons(sb);
             File nxLog = new File(dataDir(), "nx.log");
             if (nxLog.canRead()) {
-                sb.append("\n=== nx.log").append(nxLog.length() > LOG_TAIL ? " (its last MB)" : "").append(" ===\n");
+                sb.append("\n=== nx.log").append(nxLog.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
                 sb.append(tail(nxLog, LOG_TAIL));
             }
             File nxLogPrev = new File(dataDir(), "nx.log.prev");
             if (nxLogPrev.canRead()) {
-                sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last MB)" : "").append(" ===\n");
+                sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
                 sb.append(tail(nxLogPrev, LOG_TAIL));
             }
             // The second screen's recordings (live.cpp).

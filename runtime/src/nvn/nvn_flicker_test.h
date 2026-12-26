@@ -1,6 +1,6 @@
 #pragma once
-// NX_PERF_TEST=3 ("Flicker test", nvn_flicker_test.cpp): what a frame that is dark every third time is
-// drawn from differently, and whether it stops when that is put right.
+// NX_PERF_TEST=3 ("Flicker test", nvn_flicker_test.cpp): what goes with a light that comes and goes
+// from frame to frame.
 #include <cstdint>
 #include <string>
 
