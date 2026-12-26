@@ -20,6 +20,7 @@
 #include <tuple>
 #include <vector>
 
+#include "nvn_copy_threads.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -541,6 +542,7 @@ Upload upload_alloc(uint64_t size, uint64_t align) {
     uint64_t at = (g_upload_used + align - 1) & ~(align - 1);
     if (at + size > g_upload_size) {
         log("nvn/vk: upload buffer full (%llu + %llu bytes)", (unsigned long long)at, (unsigned long long)size);
+        copy_join();
         at = 0;  // wraps: this submit's earlier data may be overwritten (grow the buffer when this shows)
         replay::dedup_reset();  // shared copies may be among them
     }
@@ -638,6 +640,7 @@ void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
         si.signalSemaphoreCount = 1;
         si.pSignalSemaphores = &signal;
     }
+    copy_join();  // the uploads it reads
     p_vkResetFences(g_device, 1, &g_fence);
     bool queued = check(p_vkQueueSubmit(g_queue, 1, &si, g_fence), "vkQueueSubmit");
     uint64_t t1 = plat::monotonic_ns();
@@ -667,6 +670,7 @@ void log_timing(uint64_t frames) {
     frame_log(frames);
     gpu_probe_log();
     write_back_log(frames);
+    copy_log(frames);
     creation_log(frames);  // pipelines and ASTC decodes of the window; saves the pipeline cache now and then
     g_timing = {};
 }
@@ -722,6 +726,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     }
     draw_end_rendering(g_cb);
     linear_targets_write_back(g_cb);
+    copy_join();  // all of them read guest memory, which the game may change once this returns
     const FrameTimes f1 = frame_times();  // the first part's submit and ring waits are not replay time
     g_timing.submits++;
     g_timing.replay_ns += plat::monotonic_ns() - t0 - (f1.encode_ns - f0.encode_ns) - (f1.fence_ns - f0.fence_ns);

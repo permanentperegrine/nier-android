@@ -49,6 +49,7 @@
 #include <tuple>
 #include <vector>
 
+#include "nvn_copy_threads.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -337,6 +338,7 @@ bool begin_part(VkCommandBuffer cb) {
 // Ends `cb` and queues it (Metal encoding happens inside vkQueueSubmit: MoltenVK's synchronous submits). False:
 // nothing was queued, `fence` will not signal.
 bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphore signal) {
+    copy_join();  // the uploads this part reads
     uint64_t t0 = plat::monotonic_ns();
     // The host reads compute results after the fence.
     VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -776,6 +778,7 @@ Upload frame_upload_alloc(uint64_t size, uint64_t align) {
                 g_current->waited = g_current->part;
             }
             log("nvn/vk: upload buffer full (%llu bytes in this submit)", (unsigned long long)(at + size - g_begin));
+            copy_join();  // into memory that is handed out again
             g_tail = at;  // reclaim a full lap when spill allocation is unavailable
             replay::dedup_reset();
             break;

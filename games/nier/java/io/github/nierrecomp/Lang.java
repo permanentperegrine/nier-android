@@ -308,6 +308,29 @@ final class Lang {
                 "Protokolle konnten nicht exportiert werden: %s", "Impossibile esportare i log: %s",
                 "Não foi possível exportar os registros: %s", "ログを書き出せませんでした：%s",
                 "로그를 내보낼 수 없습니다: %s", "无法导出日志：%s", "無法匯出記錄：%s");
+        // Performance options
+        put("Copies on several cores", "Copies sur plusieurs cœurs", "Kopieren auf mehreren Kernen", "Copie su più core",
+                "Cópias em vários núcleos", "複数コアでコピー", "여러 코어로 복사", "多核复制", "多核心複製");
+        put("Automatic", "Automatique", "Automatisch", "Automatico",
+                "Automático", "自動", "자동", "自动", "自動");
+        put("1 more core", "1 cœur de plus", "1 weiterer Kern", "1 core in più",
+                "Mais 1 núcleo", "1コア追加", "코어 1개 추가", "增加 1 个核心", "增加 1 個核心");
+        put("2 more cores", "2 cœurs de plus", "2 weitere Kerne", "2 core in più",
+                "Mais 2 núcleos", "2コア追加", "코어 2개 추가", "增加 2 个核心", "增加 2 個核心");
+        put("3 more cores", "3 cœurs de plus", "3 weitere Kerne", "3 core in più",
+                "Mais 3 núcleos", "3コア追加", "코어 3개 추가", "增加 3 个核心", "增加 3 個核心");
+        put("Drawing on its own thread (experimental)", "Rendu dans un thread séparé (expérimental)", "Zeichnen in eigenem Thread (experimentell)", "Disegno in un thread separato (sperimentale)",
+                "Desenho em thread própria (experimental)", "描画を別スレッドで実行（実験的）", "별도 스레드에서 그리기 (실험적)", "在独立线程中绘制（实验性）", "在獨立執行緒中繪製（實驗性）");
+        put("GPU hang diagnosis", "Diagnostic des blocages du GPU", "Diagnose von GPU-Hängern", "Diagnosi dei blocchi della GPU",
+                "Diagnóstico de travamentos da GPU", "GPU停止の診断", "GPU 멈춤 진단", "GPU 卡死诊断", "GPU 當機診斷");
+        put("Detailed (normal)", "Détaillé (normal)", "Ausführlich (normal)", "Dettagliata (normale)",
+                "Detalhado (normal)", "詳細（標準）", "자세히 (기본)", "详细（默认）", "詳細（預設）");
+        put("Reduced (faster, experimental)", "Réduit (plus rapide, expérimental)", "Reduziert (schneller, experimentell)", "Ridotta (più veloce, sperimentale)",
+                "Reduzido (mais rápido, experimental)", "簡易（高速、実験的）", "간단히 (더 빠름, 실험적)", "精简（更快，实验性）", "精簡（更快，實驗性）");
+        put("GPU at full clock", "GPU à fréquence maximale", "GPU mit vollem Takt", "GPU alla massima frequenza",
+                "GPU na frequência máxima", "GPUを最大クロックで動作", "GPU 최대 클럭", "GPU 最高频率", "GPU 最高頻率");
+        put("On (more heat and battery use)", "Activé (plus de chaleur et de batterie)", "An (mehr Wärme und Akkuverbrauch)", "Attivato (più calore e consumo)",
+                "Ativado (mais calor e consumo de bateria)", "オン（発熱と電池消費が増加）", "켬 (발열과 배터리 소모 증가)", "开（发热和耗电增加）", "開（發熱和耗電增加）");
         // The controls editor
         put("Drag the controls where you want them.\nThe d-pad and A B X Y move together. Red: they touch.",
                 "Faites glisser les commandes où vous voulez.\nLa croix et A B X Y bougent ensemble. En rouge : elles se touchent.",

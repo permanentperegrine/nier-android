@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <iterator>
 #include <map>
 #include <string>
@@ -19,7 +20,9 @@
 #include <arm_neon.h>
 #endif
 
+#include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
+#include "nvn_index_range.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -92,9 +95,94 @@ std::vector<It> overlapping(const uint8_t* p, uint64_t size) {
     return v;
 }
 
-// `bytes` of upload memory whose byte `anchor` is kAlign aligned (so it can start a binding).
+// Results memory. The CPU reads every region back (apply_write_back), and the upload ring is uncached on Adreno: ~1 GB/s,
+// about 2 ms a frame for NieR's 2.35 MB on the Thor. So regions get host-cached memory of their own where the device has
+// some that needs no invalidation, handed out in a circle and free again once the submit that used it retired. When it is
+// full or missing: the upload ring, as before. NX_RESULTS_CACHED=0: always the ring; 1: also off Android.
+constexpr uint64_t kResultsBytes = 32ull << 20;
+VkBuffer g_results = VK_NULL_HANDLE;
+uint8_t* g_results_ptr = nullptr;
+struct ResultsUse {
+    uint64_t start = 0, end = 0, serial = 0;
+};
+std::deque<ResultsUse> g_results_uses;  // oldest first
+uint64_t g_results_full = 0;            // for written_log
+
+bool results_make() {
+    static const bool ok = [] {
+        const char* e = std::getenv("NX_RESULTS_CACHED");
+#if defined(__ANDROID__)
+        const bool want = !(e && e[0] == '0');
+#else
+        const bool want = e && e[0] == '1';
+#endif
+        if (!want || !async_gpu()) return false;  // synchronous submits have no serials to free it by
+        VkDevice d = vk_device();
+        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bi.size = kResultsBytes;
+        bi.usage = kUploadUsage;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        if (p_vkCreateBuffer(d, &bi, nullptr, &buffer) != VK_SUCCESS) return false;
+        VkMemoryRequirements req{};
+        p_vkGetBufferMemoryRequirements(d, buffer, &req);
+        constexpr VkMemoryPropertyFlags flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                                VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+        VkPhysicalDeviceMemoryProperties mp{};
+        p_vkGetPhysicalDeviceMemoryProperties(vk_physical(), &mp);
+        uint32_t type = UINT32_MAX;
+        for (uint32_t k = 0; k < mp.memoryTypeCount && type == UINT32_MAX; k++)
+            if (req.memoryTypeBits >> k & 1 && (mp.memoryTypes[k].propertyFlags & flags) == flags) type = k;
+        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex = type;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void* p = nullptr;
+        if (type == UINT32_MAX || p_vkAllocateMemory(d, &ai, nullptr, &memory) != VK_SUCCESS ||
+            p_vkBindBufferMemory(d, buffer, memory, 0) != VK_SUCCESS ||
+            p_vkMapMemory(d, memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
+            p_vkDestroyBuffer(d, buffer, nullptr);
+            if (memory) p_vkFreeMemory(d, memory, nullptr);
+            log("nvn: no host-cached memory for compute results: in the upload ring as before");
+            return false;
+        }
+        g_results = buffer, g_results_ptr = static_cast<uint8_t*>(p);
+        log("nvn: compute results in %llu MB of host-cached memory (type %u, NX_RESULTS_CACHED)",
+            (unsigned long long)(kResultsBytes >> 20), type);
+        return true;
+    }();
+    return ok;
+}
+
+bool results_alloc(uint64_t bytes, Upload& out) {
+    if (!results_make()) return false;
+    const uint64_t done = frame_completed();
+    while (!g_results_uses.empty() && g_results_uses.front().serial <= done) g_results_uses.pop_front();
+    bytes = (bytes + kAlign - 1) & ~(kAlign - 1);
+    uint64_t start = 0;
+    bool fits = bytes <= kResultsBytes;
+    if (!g_results_uses.empty()) {
+        const uint64_t tail = g_results_uses.front().start, head = g_results_uses.back().end;
+        if (head > tail) {  // in use: [tail, head)
+            start = head + bytes <= kResultsBytes ? head : 0;
+            fits = start || bytes <= tail;
+        } else {  // in use: [tail, end) and [0, head)
+            start = head;
+            fits = head + bytes <= tail;
+        }
+    }
+    if (!fits) {
+        g_results_full++;
+        return false;
+    }
+    g_results_uses.push_back({start, start + bytes, frame_recording_serial()});
+    out = {g_results, start, g_results_ptr + start};
+    return true;
+}
+
+// `bytes` of results memory (or upload memory) whose byte `anchor` is kAlign aligned (so it can start a binding).
 Upload alloc_anchored(uint64_t bytes, uint64_t anchor) {
-    Upload u = upload_alloc(bytes + kAlign, kAlign);
+    Upload u;
+    if (!results_alloc(bytes + kAlign, u)) u = upload_alloc(bytes + kAlign, kAlign);
     uint64_t shift = (kAlign - anchor % kAlign) % kAlign;
     u.offset += shift, u.ptr += shift;
     return u;
@@ -277,6 +365,11 @@ bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded)
 
 }  // namespace
 
+Upload results_upload(uint64_t bytes) {
+    Upload u;
+    return results_alloc(bytes, u) ? u : upload_alloc(bytes, 16);
+}
+
 bool written_separate() {
     static const bool on = std::getenv("NX_COMPUTE_SEPARATE") != nullptr;
     return on;
@@ -304,9 +397,11 @@ Upload written_bind(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_
     r.cap = std::max(n + kTail, off + padded);
     r.up = alloc_anchored(r.cap, off);
     frame_guest_read(lo, n, kReadWrittenBind);  // deferred write-backs over these bytes land first (nvn_frames.cpp)
-    std::memcpy(r.up.ptr, lo, n);
+    // The guest bytes once, then both copies from there: the other way round they were read back out of the upload
+    // memory, which is uncached on most phones (~1 GB/s).
+    r.before = alloc_before(lo, n);
+    std::memcpy(r.up.ptr, r.before->data(), n);
     std::memset(r.up.ptr + n, 0, r.cap - n);
-    r.before = alloc_before(r.up.ptr, n);
     for (It it : old)  // their parts: as they were before their own GPU writes
         if (it->second.before)
             std::memcpy(r.before->data() + (it->first - lo), it->second.before->data(), it->second.before->size());
@@ -372,6 +467,7 @@ static bool region_parts(const uint8_t* p, uint64_t size, std::vector<It>& regs)
 // The clear in guest memory, after the earlier submits' results over it landed.
 static void written_clear_buffer_guest(const uint8_t* p, uint64_t size, uint32_t value) {
     frame_guest_read(p, size, kReadOther);
+    copy_before_write(p, size);
     uint8_t* q = const_cast<uint8_t*>(p);
     for (uint64_t k = 0; k < size; k += 4) std::memcpy(q + k, &value, std::min<uint64_t>(4, size - k));
     dedup_invalidate(p, size);
@@ -416,6 +512,7 @@ void written_copy_buffer(VkCommandBuffer cb, const uint8_t* src, const uint8_t* 
         cpu++;
         frame_guest_read(src, size, kReadOther);
         frame_guest_read(dst, size, kReadOther);
+        copy_before_write(dst, size);
         std::memmove(const_cast<uint8_t*>(dst), src, size);
         dedup_invalidate(dst, size);
         return;
@@ -454,14 +551,8 @@ static bool fetched_range(bool indexed, const Cmd& c, uint64_t& lo, uint64_t& hi
     if (indexed) {
         const uint8_t* p = guest_bytes(c.a[0]);
         if (!p) return false;
-        uint32_t isz = index_size(c.mask), restart = isz == 1 ? 0xFF : isz == 2 ? 0xFFFF : 0xFFFFFFFFu;
-        uint32_t mn = UINT32_MAX, mx = 0;
-        for (uint32_t k = 0; k < count; k++) {
-            uint32_t v = isz == 1 ? p[k] : isz == 2 ? reinterpret_cast<const uint16_t*>(p)[k] : reinterpret_cast<const uint32_t*>(p)[k];
-            if (v == restart) continue;
-            mn = std::min(mn, v), mx = std::max(mx, v);
-        }
-        if (mn == UINT32_MAX || int64_t(mn) + c.i[1] < 0) return false;
+        uint32_t mn = 0, mx = 0;
+        if (!index_range(p, count, index_size(c.mask), mn, mx) || int64_t(mn) + c.i[1] < 0) return false;
         lo = uint64_t(int64_t(mn) + c.i[1]), hi = uint64_t(int64_t(mx) + c.i[1]);
     } else {
         lo = uint32_t(c.i[0]), hi = uint64_t(uint32_t(c.i[0])) + count - 1;
@@ -517,13 +608,11 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
                     vs->hash.c_str());
         }
         if (ranged && from < end && end <= size && (from > 0 || end + 4096 < size) && !written_overlaps(p, size)) {
-            Upload u = dedup_upload(p + from, end - from, (end - from + 15) & ~15ull, 16);
-            if (u.offset >= from) {
-                u.offset -= from, u.ptr -= from;
-            } else {  // too near the ring's start to bind at offset - from: a copy of [0, end) with only the fetched part
-                u = upload_alloc((end + 15) & ~15ull, 16);
-                frame_guest_read(p + from, end - from, kReadVertex);
-                std::memcpy(u.ptr + from, p + from, end - from);
+            Upload u;
+            if (!sparse_upload(p, size, from, end, false, u)) {
+                u = dedup_upload(p + from, end - from, (end - from + 15) & ~15ull, 16);
+                if (u.offset >= from) u.offset -= from, u.ptr -= from;
+                else sparse_upload(p, size, from, end, true, u);  // too near the ring's start to bind at offset - from
             }
             in.vertex[s] = u;
         } else {
@@ -661,6 +750,10 @@ void written_log() {
         log("nvn: carried compute results: %llu ranges (%.1f MB), %llu adopted by the next submit, %llu refused (CPU "
             "writes), %llu not carried (arena full)", (unsigned long long)g_carried, double(g_carry_bytes) / 1e6,
             (unsigned long long)g_adopted, (unsigned long long)g_adopt_cpu, (unsigned long long)g_carry_full);
+    if (g_results_full)
+        log("nvn: %llu compute ranges in the upload ring: the host-cached memory was full",
+            (unsigned long long)g_results_full);
+    g_results_full = 0;
     g_shared = g_merged = g_composed = g_indirect = 0;
     g_carried = g_carry_bytes = g_adopted = g_adopt_cpu = g_carry_full = 0;
 }
@@ -685,6 +778,7 @@ void write_back_log(uint64_t frames) {
 
 void apply_write_back(const WriteBack& w) {
     static const bool whole = std::getenv("NX_WRITE_BACK_WHOLE") != nullptr;
+    copy_before_write(w.to, w.size);
     const uint64_t t0 = plat::monotonic_ns();
     g_wb_count++, g_wb_bytes += w.size;
     // The next submit's region adopted from this result (written_adopt): its initial content is the GPU's bytes, and

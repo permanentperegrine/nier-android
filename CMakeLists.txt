@@ -56,6 +56,20 @@ if(NX_TESTS AND NOT ANDROID)
     if(EXISTS "${CMAKE_SOURCE_DIR}/private/wonder/spirv")  # the game's own shaders: never in the repository
         add_test(NAME shader_cache COMMAND shader_cache_test "${CMAKE_SOURCE_DIR}/private/wonder")
     endif()
+    find_package(Threads REQUIRED)
+    add_executable(copy_threads_test tests/copy_threads_test.cpp runtime/src/nvn/nvn_copy_threads.cpp)
+    target_include_directories(copy_threads_test PRIVATE runtime/include runtime/src runtime/src/nvn)
+    target_link_libraries(copy_threads_test PRIVATE Threads::Threads)
+    add_test(NAME copy_threads COMMAND copy_threads_test)
+    set_tests_properties(copy_threads PROPERTIES ENVIRONMENT NX_COPY_THREADS=2)
+    find_path(NX_TEST_VULKAN vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include" "$ENV{VULKAN_SDK}/include")
+    if(NX_TEST_VULKAN)
+        add_executable(dedup_test tests/dedup_test.cpp runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp)
+        target_include_directories(dedup_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
+        target_link_libraries(dedup_test PRIVATE Threads::Threads)
+        add_test(NAME dedup COMMAND dedup_test)
+        set_tests_properties(dedup PROPERTIES ENVIRONMENT NX_COPY_THREADS=2)
+    endif()
     if(WIN32)
         add_executable(memguard_test tests/memguard_test.cpp)
         target_link_libraries(memguard_test PRIVATE psapi)
@@ -149,6 +163,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_ui_quads.cpp
     runtime/src/nvn/nvn_gpu_probe.cpp
     runtime/src/nvn/nvn_janitor.cpp
+    runtime/src/nvn/nvn_copy_threads.cpp
     runtime/src/nvn/nvn_trace.cpp
     runtime/src/nvn/nvn_device.cpp
     runtime/src/nvn/nvn_objects.cpp

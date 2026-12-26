@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
 #include "platform.h"
 
@@ -127,6 +128,7 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
             if (c.blob < list.blobs.size()) watch_write(c.a[0] + off, list.blobs[c.blob].size(), "UpdateUniformBuffer");
             if (c.blob < list.blobs.size())
                 if (uint8_t* p = const_cast<uint8_t*>(guest_bytes(c.a[0] + off))) {
+                    copy_before_write(p, list.blobs[c.blob].size());
                     std::memcpy(p, list.blobs[c.blob].data(), list.blobs[c.blob].size());
                     dedup_invalidate(p, list.blobs[c.blob].size());
                     written_cpu_write(p, list.blobs[c.blob].size());
@@ -158,6 +160,7 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
                 }
                 if (scale != 1.0) now = base + uint64_t(double(now - submit) * scale), last = std::max(last, now);
                 uint64_t v[2] = {++reports, fake ? submit_start_ns() : now};
+                copy_before_write(p, sizeof v);
                 std::memcpy(p, v, sizeof v);
                 dedup_invalidate(p, sizeof v);
                 written_cpu_write(p, sizeof v);
@@ -173,6 +176,7 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
         case Cmd::ReportValue:
             watch_write(c.a[0], 4, "ReportValue");
             if (uint8_t* p = const_cast<uint8_t*>(guest_bytes(c.a[0]))) {
+                copy_before_write(p, 4);
                 std::memcpy(p, &c.n, 4);
                 dedup_invalidate(p, 4);
             }
