@@ -75,8 +75,64 @@ struct Key {
 struct KeyHash {
     size_t operator()(const Key& k) const { return size_t((k.a * 0x9E3779B97F4A7C15ull) ^ (k.b * 0xC2B2AE3D27D4EB4Full >> 7)); }
 };
-std::unordered_map<Key, Mesh, KeyHash> g_meshes;
-std::unordered_map<Key, Placed, KeyHash> g_placed;
+
+// Draws come in nearly the same order in every frame, so each entry knows which one was asked for after it the last time, for each of
+// the two walks (what fills depth, and the scene). A look that finds it there hashes nothing, and the one after it is on its way into the
+// cache by then: in build 61's profile the looks were ~7% of the replay, nearly all of it waiting for memory.
+template <class V>
+class Entries {
+public:
+    V& get(const Key& k, int walk) {
+        if (Node* n = followed(k, walk)) return n->value;
+        return step(&*map_.try_emplace(k).first, walk)->value;
+    }
+    V* find(const Key& k, int walk) {
+        if (Node* n = followed(k, walk)) return &n->value;
+        const auto it = map_.find(k);
+        return it == map_.end() ? nullptr : &step(&*it, walk)->value;
+    }
+    V* peek(const Key& k) {  // out of turn
+        const auto it = map_.find(k);
+        return it == map_.end() ? nullptr : &it->second.value;
+    }
+    template <class F>
+    void erase_if(F&& gone) {
+        std::erase_if(map_, [&](const auto& e) { return gone(e.second.value); });
+        age_++, last_[0] = last_[1] = nullptr;  // nothing is followed to what was erased
+    }
+
+private:
+    struct Node {
+        V value;
+        const Key* key = nullptr;
+        Node* next[2] = {};
+        uint64_t age[2] = {};
+    };
+    Node* followed(const Key& k, int walk) {
+        Node* const from = last_[walk];
+        if (!from || from->age[walk] != age_ || !(*from->next[walk]->key == k)) return nullptr;
+        return moved(from->next[walk], walk);
+    }
+    Node* step(std::pair<const Key, Node>* e, int walk) {
+        e->second.key = &e->first;
+        if (Node* from = last_[walk]) from->next[walk] = &e->second, from->age[walk] = age_;
+        return moved(&e->second, walk);
+    }
+    Node* moved(Node* n, int walk) {
+        last_[walk] = n;
+        if (n->age[walk] == age_) {
+            const char* const at = reinterpret_cast<const char*>(n->next[walk]) - sizeof(Key);
+            for (size_t k = 0; k < sizeof(Node) + sizeof(Key); k += 64) __builtin_prefetch(at + k);
+        }
+        return n;
+    }
+    std::unordered_map<Key, Node, KeyHash> map_;
+    Node* last_[2] = {};
+    uint64_t age_ = 1;
+};
+enum { kFilling, kScene };  // walks
+Entries<Mesh> g_meshes;
+Entries<Placed> g_placed;
 std::unordered_set<const void*> g_distrusted;  // vertex shaders
 Seen g_camera;            // of the last submit that had one
 uint64_t g_camera_submit = 0;
@@ -102,6 +158,8 @@ Slot* g_slot = nullptr;    // the submit's; null: no tests in this one
 uint64_t g_submit = 1;
 uint64_t g_show_until = 0;
 Test g_testing;
+Mesh* g_testing_mesh = nullptr;     // of g_testing, until the next draw
+Placed* g_testing_place = nullptr;
 bool g_test_next = false;  // the draw skip_draw just let through
 bool g_unseen = false;     // and it is not to be seen
 
@@ -137,11 +195,11 @@ void read_results() {
                 o.hidden = 0;
             };
             if (t.placed)
-                if (const auto it = g_placed.find(t.place); it != g_placed.end() && it->second.life == t.place_life) result(it->second);
+                if (Placed* o = g_placed.peek(t.place); o && o->life == t.place_life) result(*o);
             const bool alone = came;
             if (t.in_mesh)
-                if (const auto it = g_meshes.find(t.mesh); it != g_meshes.end() && t.object < it->second.objects.size() && it->second.objects[t.object].life == t.life)
-                    result(it->second.objects[t.object]);
+                if (Mesh* m = g_meshes.peek(t.mesh); m && t.object < m->objects.size() && m->objects[t.object].life == t.life)
+                    result(m->objects[t.object]);
             if (t.shadow) shadows += alone;
             else appeared += came;
         }
@@ -186,7 +244,10 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     static bool was = false;
     g_test_next = g_unseen = false, g_slot = nullptr, g_left_out = 0;
     if (!skip_hidden_on()) {
-        if (was) g_meshes.clear(), g_placed.clear(), g_camera_submit = 0;
+        if (was) {
+            const auto all = [](const auto&) { return true; };
+            g_meshes.erase_if(all), g_placed.erase_if(all), g_camera_submit = 0;
+        }
         was = false;
         return;
     }
@@ -195,8 +256,8 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     read_results();
     g_stats.show_all += g_submit < g_show_until;
     if (++g_stats.submits == 600) report();
-    if (g_submit % 64 == 0) std::erase_if(g_placed, [](const auto& p) { return p.second.submit + 8 < g_submit; });
-    if (g_submit % kForgotten == 0) std::erase_if(g_meshes, [](const auto& m) { return m.second.submit + kForgotten < g_submit; });
+    if (g_submit % 64 == 0) g_placed.erase_if([](const Placed& p) { return p.submit + 8 < g_submit; });
+    if (g_submit % kForgotten == 0) g_meshes.erase_if([](const Mesh& m) { return m.submit + kForgotten < g_submit; });
     for (Slot& s : g_slots) {
         if (s.waiting) continue;
         if (!s.pool) {
@@ -229,7 +290,7 @@ bool skip_draw(const SkipDraw& d) {
     }
     Placed* p = nullptr;  // its own; not in the scene
     if (d.place && d.pass != SkipPass::Scene) {
-        p = &g_placed[place];
+        p = &g_placed.get(place, kFilling);
         if (p->submit != g_submit) {
             if (p->submit + 1 != g_submit) p->life++, p->hidden = 0, p->tested = false;  // it was away
             p->submit = g_submit;
@@ -239,6 +300,7 @@ bool skip_draw(const SkipDraw& d) {
         }
     }
     const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % kEvery == 0, room = g_slot && g_slot->tests.size() < kQueries;
+    g_testing_place = p;
     if (d.pass == SkipPass::Shadow) {
         if (!p) return false;
         if (room && (turn || !p->tested)) g_test_next = true, g_unseen = p->left_out, g_testing = {{}, 0, 0, place, p->life, true, false, true, p->left_out, {}, nullptr};
@@ -247,21 +309,22 @@ bool skip_draw(const SkipDraw& d) {
     }
     if (d.pass == SkipPass::Scene) {
         if (d.place)
-            if (const auto at = g_placed.find(place); at != g_placed.end() && at->second.submit == g_submit && at->second.left_out) {
+            if (const Placed* at = g_placed.find(place, kScene); at && at->submit == g_submit && at->left_out) {
                 g_stats.left_out[2]++, g_left_out++;
-                if (const auto m = g_meshes.find(key); m != g_meshes.end()) scene_count(m->second);
+                if (Mesh* m = g_meshes.find(key, kScene)) scene_count(*m);
                 return true;
             }
-        const auto it = g_meshes.find(key);
-        if (it == g_meshes.end()) return false;
-        Mesh& m = it->second;
+        Mesh* const known = g_meshes.find(key, kScene);
+        if (!known) return false;
+        Mesh& m = *known;
         scene_count(m);
         // More of them in the scene than in the depth: some draw no depth first.
         if (m.scene_seen > m.seen || m.submit != g_submit || m.scene_before != m.before || m.kept == g_submit || m.seen != m.before || !m.left_out) return false;
         g_stats.left_out[2]++, g_left_out++;
         return true;
     }
-    Mesh& m = g_meshes[key];
+    Mesh& m = g_meshes.get(key, kFilling);
+    g_testing_mesh = &m;
     if (m.submit != g_submit) {
         const uint32_t last = m.submit + 1 == g_submit ? m.seen : 0;
         if (last != m.before || last != m.objects.size()) {  // more or fewer than in the one before that
@@ -294,8 +357,8 @@ uint64_t skip_left_out() { return g_left_out; }
 int32_t skip_test_begin(VkCommandBuffer cb) {
     if (!g_test_next) return -1;
     g_test_next = false;
-    if (g_testing.in_mesh) g_meshes[g_testing.mesh].objects[g_testing.object].tested = true;
-    if (g_testing.placed) g_placed[g_testing.place].tested = true;
+    if (g_testing.in_mesh) g_testing_mesh->objects[g_testing.object].tested = true;
+    if (g_testing.placed) g_testing_place->tested = true;
     p_vkCmdBeginQuery(cb, g_slot->pool, uint32_t(g_slot->tests.size()), 0);  // not precise: any pixel is enough
     g_slot->tests.push_back(g_testing);
     g_stats.tests++;
