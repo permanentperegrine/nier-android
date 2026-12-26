@@ -153,8 +153,8 @@ bool perf_late_results() {
     return test_on() && !power_test() ? variant(g_variant).late : set;
 }
 
-// The games' dynamic resolution is made to hold the frame rate (nvn_gpu_busy.cpp). The value is the lowest scale in
-// percent, for the game's hooks; 0: off.
+// The games' dynamic resolution is made to hold the frame rate (nvn_gpu_busy.cpp). 0: off. How far
+// down it may go is the game's own setting (NieR: NX_NIER_MIN_SCALE).
 bool perf_hold_fps() {
     static const bool set = std::getenv("NX_HOLD_FPS") && std::atoi(std::getenv("NX_HOLD_FPS")) > 0;
     return test_on() && !power_test() ? variant(g_variant).hold : set;
