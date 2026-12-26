@@ -737,7 +737,7 @@ void take_quads(const nvn::UiFrame& frame) {
         if (const auto past = g_own.icons().held_past(); !past.empty()) {
             std::string s;
             for (double p : past) s += (s.empty() ? "" : ", ") + std::to_string(p);
-            log("live: own map: icons are also held this far past the window's edge: %s", s.c_str());
+            log("live: own map: icons are also held up to this far from the window's edge, by kind: %s", s.c_str());
         }
         static int reports = 0;
         if (g_own.icons().held() && g_own.live() && reports++ < 200)

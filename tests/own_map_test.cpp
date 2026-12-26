@@ -522,14 +522,44 @@ int main() {
         check(still(false, true), "and those that the list has");
         check(still(true, true), "and with both");
     }
+    // A far objective without one, of such a kind, on a walk with the camera turning: never at the window's edge as if that
+    // were its place, and where it is once the directions say so.
+    for (const double speed : {0.0, 0.02, 0.06}) {
+        OwnMap one;
+        size_t near = 0, off = 0, found = 0;
+        for (int k = 0; k < 900; k++) {
+            const double turn = speed * k, co = std::cos(turn), si = std::sin(turn), px = 0.3 * k, py = 0;
+            const double real_x = co * (420 - px) + si * (160 - py), real_y = co * (160 - py) - si * (420 - px);
+            const double in = std::min(1.0, 92 / std::max(std::fabs(real_x), std::fabs(real_y)));
+            std::vector<MapQuad> q = {quad(500, float(co), float(si), float(1440 - co * px - si * py), float(760 + si * px - co * py), 3000, 3000, 1024)};
+            MapQuad i;
+            i.icon = true, i.picture = i.part = 820;
+            const float m[6] = {1, 0, float(1440 + real_x * in + 1.7 * co), 0, 1, float(760 + real_y * in - 1.7 * si)};
+            std::copy(m, m + 6, i.m);
+            i.left = i.top = -8, i.right = i.bottom = 8;
+            q.push_back(i);
+            one.take(q, nullptr, t += 16 * ms);
+            if (k < 60) continue;
+            for (const MapQuad& m : one.now()) {
+                if (!m.icon) continue;
+                const double far = std::hypot(m.m[2], m.m[5]), real = std::hypot(real_x, real_y);
+                near += far < 0.6 * real;
+                if (far > 5000) continue;
+                found++, off += std::hypot(m.m[2] - real_x, m.m[5] - real_y) > 0.15 * real;
+            }
+        }
+        std::printf("a far objective: %zu frames at the edge, %zu with a place, %zu of them off\n", near, found, off);
+        check(near < 5 && found > 400 && off < 50, "a far objective whose icon is not in the middle of its quad is not put at the window's edge");
+    }
     // The middle of an icon's quad is a little below its place, so that it does not touch the window's upper and lower edge
     // when the game holds it there. An objective with an area, just outside: one circle, and all of the icon belongs to it.
-    {
+    // That distance is the same on the screen, or turns with the map.
+    for (const double speed : {0.01, 0.06}) for (const bool turns : {false, true}) {
         OwnMap one;
         size_t circles = 0, loose = 0;
         int last_loose = 0;
         for (int k = 0; k < 900; k++) {
-            const double turn = 0.01 * k, co = std::cos(turn), si = std::sin(turn);
+            const double turn = speed * k, co = std::cos(turn), si = std::sin(turn);
             double x = co * 105 + si * 48, y = co * 48 - si * 105;
             std::vector<MapQuad> q = {quad(500, float(co), float(si), 1440, 760, 3000, 3000, 1024)};
             q.push_back(quad(810, float(0.5 * co), float(0.5 * si), float(1440 + x), float(760 + y), 71, 71, 512));
@@ -538,7 +568,7 @@ int main() {
             {
                 MapQuad i;
                 i.icon = true, i.picture = i.part = 820;
-                const float m[6] = {1, 0, float(1440 + x), 0, 1, float(760 + y + 1.5)};
+                const float m[6] = {1, 0, float(1440 + x + (turns ? 1.7 * co : 0)), 0, 1, float(760 + y + (turns ? -1.7 * si : 1.5))};
                 std::copy(m, m + 6, i.m);
                 i.left = i.top = -8, i.right = i.bottom = 8;
                 q.push_back(i);

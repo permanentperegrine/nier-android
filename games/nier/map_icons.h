@@ -106,10 +106,10 @@ public:
     int near() const { return near_; }    // those of them that the game draws now
     // What the game drew of icons at the edge and circles in the last frame, and what is known of those: for the log.
     std::vector<std::string> report() const;
-    // Where the square holds icons whose quads do not touch its edge (held_at_), for the log.
+    // Where the square holds icons whose quads do not touch its edge, how far from it at most, for the log.
     std::vector<double> held_past() const {
         std::vector<double> out;
-        for (const auto& [part, past] : held_at_) out.insert(out.end(), past.begin(), past.end());
+        for (const auto& [part, past] : held_at_) out.push_back(past);
         return out;
     }
     int gone() const { return gone_; }      // icons forgotten because the game no longer drew them at their place, so far
@@ -129,6 +129,7 @@ private:
         bool twice = false;  // another one turned out to be the same
         bool moves = false;  // seen at different places
         Place first;         // seen here
+        Place rest;          // when it was last clearly not at the square's edge, or first seen there
         Place way;           // from the player to it, in the last frame that had it
         double half = 0;     // its size
         std::vector<Sight> sights;
@@ -165,7 +166,7 @@ private:
     std::vector<Edge> edges_;
     std::vector<MapQuad> raw_;  // report()
     float turn_[4] = {};
-    std::map<uint64_t, std::vector<double>> held_at_;  // by part: past the edge, when held
+    std::map<uint64_t, double> held_at_;  // by part, those held near the edge and not at it: how far from it at most
     Place player_;
     int frames_ = 0;  // in this area
     int held_ = 0, found_ = 0, areas_ = 0, near_ = 0, kept_ = 0;
