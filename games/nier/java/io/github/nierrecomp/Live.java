@@ -43,6 +43,8 @@ final class Live {
 
     private static native int mark(int heldMs);
 
+    private static native boolean marking();
+
     private static native void battery(long current, int millivolts, int percent, int tenthsCelsius, boolean plugged);
 
     static String read() { return loaded ? state() : ""; }
@@ -93,6 +95,9 @@ final class Live {
 
     /** Has the game use one of the player's items; what became of it is in the next states. */
     static void useItem(int id) { if (loaded) use(id); }
+
+    /** Whether a held finger marks moments: only while one of the performance tests is on. */
+    static boolean canMark() { return loaded && marking(); }
 
     /**
      * Marks this moment in nx.log: the player saw something, and has held a finger down for `heldMs` since. Answers the

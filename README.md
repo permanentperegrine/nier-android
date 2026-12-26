@@ -72,8 +72,9 @@ and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle lan
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
-With a second screen: hold a finger still on it for a second and a half, on any tab, when something looks wrong. That
-marks the moment in the log, with the camera's place and the performance test's settings of the seconds before.
+With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
+when something looks wrong. That marks the moment in the log, with the camera's place and the test's settings of the
+seconds before.
 
 ## Requirements
 
