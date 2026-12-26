@@ -96,6 +96,8 @@ private:
         bool known = false, area = false, held = false;
         bool pins = false;   // has been held: always there while its objective is
         bool sure = false;   // that it was: any icon is at the square's edge for a frame or two on its way out or in
+        bool guess = false;  // `at` is only where the square held it when it came
+        bool twice = false;  // another one turned out to be the same
         bool moves = false;  // seen at different places
         Place first;         // seen here
         Place way;           // from the player to it, in the last frame that had it
