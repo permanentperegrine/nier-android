@@ -474,8 +474,9 @@ std::vector<Quest> find_quests(Range read_only) {
 }
 
 QuestState quest_state(uint32_t value) {
-    if (value > 100 && value < 200) return {QuestState::kRunning, value - 100};
-    if (value > 200 && value < 300) return {QuestState::kFailed, value - 200};
+    if (value == 1) return {QuestState::kRunning, QuestState::kToReport};
+    if (value >= 100 && value < 200) return {QuestState::kRunning, value - 100};
+    if (value >= 200 && value < 300) return {QuestState::kFailed, value - 200};
     if (value >= 2 && value <= 4) return {QuestState::kDone, value};
     return {};
 }
@@ -509,11 +510,13 @@ std::string quest_name(const std::map<std::string, std::string>& texts, uint32_t
 
 std::string quest_help(const std::map<std::string, std::string>& texts, uint32_t number, QuestState state) {
     std::string s;
+    if (state.kind == QuestState::kRunning && state.step == QuestState::kToReport)
+        s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/CLR", number);
     if (state.kind == QuestState::kRunning)  // some steps have no text of their own: the last one that has
         for (uint32_t k = state.step; k > 0 && s.empty(); k--) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/RUN_%u", number, k);
     if (state.kind == QuestState::kFailed) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/FAIL_%u", number, state.step);
     if (state.kind == QuestState::kDone) {
-        if (state.step != 4) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/CLR", number);
+        if (state.step == 4) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/FIN", number);
         if (s.empty()) s = quest_text(texts, "PAUSE_QUEST_HELP_Q%03u/DONE", number);
     }
     return s;

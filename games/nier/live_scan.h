@@ -134,10 +134,12 @@ std::vector<Quest> find_quests(Range read_only);
 // Where a quest's state is in the save-shaped block: the last places are another list's.
 constexpr uint32_t quest_state_offset(uint32_t place) { return (place < 66 ? 0x3840c : 0x38578) + 4 * place; }
 
-// What the game's quest menu makes of a state: 101.. the step it is at, 201.. how it failed, 2 to 4 done.
+// What the game's quest menu makes of a state: 101.. the step it is at, 1 all of it done but not reported yet (still
+// active), 201.. how it failed, 2 to 4 done.
 struct QuestState {
     enum Kind { kNotShown, kRunning, kFailed, kDone } kind = kNotShown;
     uint32_t step = 0;
+    static constexpr uint32_t kToReport = 100;  // the step of a running one after all others
 };
 QuestState quest_state(uint32_t value);
 
