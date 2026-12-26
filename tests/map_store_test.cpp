@@ -28,11 +28,14 @@ int main(int argc, char** argv) {
         }
     }
     std::vector<StoredMarker> out;
-    check(read_map_store(address, data.data(), false, out) && out.size() == 21 + 150 - 6 && out.back().list == 7 && out.back().z == 149, "the entries of one world");
+    check(read_map_store(address, data.data(), false, 0, out) && out.size() == 21 + 150 - 6 && out.back().list == 7 && out.back().z == 149, "the entries of one world");
     check(out[out.size() - 1].kind() == out[out.size() - 2].kind() && out[out.size() - 1].id() != out[out.size() - 2].id(), "two of a kind");
-    check(read_map_store(address, data.data(), true, out) && out.size() == 6, "and those of the other");
+    check(read_map_store(address, data.data(), true, 0, out) && out.size() == 6, "and those of the other");
+    check(read_map_store(address, data.data(), false, 0x80000000u >> 9, out) && out.size() == 21 + 150 - 6 - 3, "a kind that the player took off the map");
+    put(kStoreOffsets[7] + 0x20 + 0x20, uint32_t(0));
+    check(read_map_store(address, data.data(), false, 0, out) && out.size() == 21 + 150 - 6 - 1, "an entry that is off");
     put(kStoreOffsets[3] + 16, uint64_t(151));
-    check(!read_map_store(address, data.data(), false, out), "something else is no list");
+    check(!read_map_store(address, data.data(), false, 0, out), "something else is no list");
 
     if (argc > 1) {
         std::map<uint64_t, uint32_t> code;
@@ -44,7 +47,7 @@ int main(int argc, char** argv) {
         const char* why = "";
         const bool ok = find_map_store([&](uint64_t a) { return code.count(a) ? code[a] : 0; }, s, why);
         std::printf("lists %llx flags %llx %s\n", (unsigned long long)s.lists, (unsigned long long)s.flags, why);
-        check(ok && s.lists == 0x12bac98 && s.flags == 0x12b5ba0, "the game's code");
+        check(ok && s.lists == 0x12bac98 && s.flags == 0x12b5ba0 && s.options == 0x12b5d10, "the game's code");
         code[0x80b9c8] ^= 1;
         check(!find_map_store([&](uint64_t a) { return code.count(a) ? code[a] : 0; }, s, why), "other code is not taken");
     }

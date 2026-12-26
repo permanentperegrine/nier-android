@@ -214,6 +214,19 @@ int main() {
         }
         check(fit.solve() && std::fabs(fit.scale - 1.8) < 1e-6 && std::fabs(fit.distance - 5) < 1e-5 && std::fabs(fit.left - 2400) < 1e-3 &&
                   std::fabs(fit.top - 1868) < 1e-3, "the map's plane in the world");
+        // The camera's distance changes, so that what is measured is a little off, as in the game.
+        WorldFit rough;
+        const double known = 1024.0 / 560;
+        for (int k = 0; k < 400; k++) {
+            const double turn = 0.05 * k, px = -300 + 0.3 * k, pz = -60 + 0.5 * k, d = 5 + 0.008 * k + 0.5 * std::sin(0.7 * k);
+            rough.add(px - d * std::sin(turn), pz - d * std::cos(turn), std::sin(turn), std::cos(turn), known * px + 877.5, known * pz - 680.5);
+        }
+        check(rough.solve() && !rough.sure && rough.solve(known) && rough.sure && rough.scale == known && std::fabs(rough.left - 877.5) < 1 &&
+                  std::fabs(rough.top + 680.5) < 1, "and with the scale that is known");
+        check(rough.solve(2.5) && !rough.sure, "but not when it is another one");
+        WorldFit ahead;
+        for (int k = 0; k < 400; k++) ahead.add(k, 5, 0, 1, known * k + 10, known * 10 + 0.01 * k);
+        check(!ahead.solve(known) || !ahead.sure, "nor when the camera only looks one way");
         const Range list{base + (58 << 20), base + (60 << 20)};
         std::memset(m + (58 << 20), 0, 2 << 20);
         const std::vector<Place2> places = {{100, 200}, {-340, 50}, {77, -900}};

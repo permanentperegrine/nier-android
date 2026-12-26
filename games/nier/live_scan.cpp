@@ -648,7 +648,8 @@ void WorldFit::add(double eye_x, double eye_z, double look_x, double look_z, dou
         }
 }
 
-bool WorldFit::solve() {
+bool WorldFit::solve(double known) {
+    sure = false;
     if (count < 20 || std::max(high_[0] - low_[0], high_[1] - low_[1]) < 60) return false;
     double m[4][5];
     for (int i = 0; i < 4; i++) std::copy(a_[i], a_[i] + 4, m[i]), m[i][4] = b_[i];
@@ -664,7 +665,14 @@ bool WorldFit::solve() {
     scale = m[0][4] / m[0][0], left = m[2][4] / m[2][2], top = m[3][4] / m[3][3];
     if (std::fabs(scale) < 0.01) return false;
     distance = m[1][4] / m[1][1] / scale;
-    return true;
+    if (!known || std::fabs(scale / known - 1) > 0.02) return true;
+    // The other three with that scale: how the plane's places, less the camera's, go with where it looks.
+    const double n = count, spread = a_[1][1] - (a_[1][2] * a_[1][2] + a_[1][3] * a_[1][3]) / n;
+    if (spread < 0.05 * n) return true;
+    const double x = b_[2] - known * a_[0][2], y = b_[3] - known * a_[0][3], along = b_[1] - known * a_[0][1];
+    const double look = (along - (a_[1][2] * x + a_[1][3] * y) / n) / spread;
+    scale = known, distance = look / known, left = (x - look * a_[1][2]) / n, top = (y - look * a_[1][3]) / n;
+    return sure = true;
 }
 
 std::vector<PlaceHit> find_places(const std::vector<Range>& ranges, const std::vector<Place2>& places, float reach, size_t each) {

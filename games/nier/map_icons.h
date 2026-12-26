@@ -56,7 +56,7 @@ public:
 
     // The game's list, and the world on the plane of the map's pictures: scale * world + left, top. That is known to some
     // metres only; the icons that are at places of the list say the rest.
-    void set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top);
+    void set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top, bool sure = false);
     struct MarkerCounts {
         int listed = 0, agree = 0, shown = 0, kinds = 0, known_kinds = 0, refused = 0;
         double off_x = 0, off_y = 0;  // on the plane
@@ -138,7 +138,7 @@ private:
     std::vector<Marker> markers_;
     std::map<uint32_t, Kind> kinds_;
     std::map<uint64_t, int> absent_;  // frames
-    bool aligned_ = false;
+    bool aligned_ = false, sure_ = false;
     Place shift_;
     int agree_ = 0, marked_ = 0;
 };

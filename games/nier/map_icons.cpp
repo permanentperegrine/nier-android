@@ -49,15 +49,17 @@ void MapIcons::clear() {
     if (!pieces_.empty()) before_.push_back({std::move(pieces_), std::move(looks_), std::move(icons_)});
     while (!before_.empty() && pictures().size() > kMostInAll) before_.erase(before_.begin());
     pieces_.clear(), looks_.clear(), icons_.clear(), frames_ = 0;
-    markers_.clear(), aligned_ = false, agree_ = 0;
+    markers_.clear(), aligned_ = false, agree_ = 0, shift_ = {};
 }
 
 bool MapIcons::icon_at(Place at) const {
     return std::any_of(icons_.begin(), icons_.end(), [&](const Icon& i) { return i.known && std::hypot(i.at.x - at.x, i.at.y - at.y) < kCovers; });
 }
 
-void MapIcons::set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top) {
+void MapIcons::set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top, bool sure) {
     if (pieces_.empty()) return;
+    if (sure != sure_) aligned_ = false, agree_ = 0, shift_ = {};
+    sure_ = sure;
     std::vector<Marker> now;
     for (const MapMarker& m : markers) now.push_back({{scale * m.x + left, scale * m.y + top}, m.kind, m.id, false});
     // The icons by where they are: this runs between the game's frames.
@@ -99,7 +101,8 @@ void MapIcons::set_markers(const std::vector<MapMarker>& markers, double scale, 
         const size_t places = size_t(std::unique(with.begin(), with.end()) - with.begin());
         if (places > most && 2 * n >= icons) most = places, best = {sum.x / double(n), sum.y / double(n)};
     }
-    if (most >= 3) aligned_ = true, shift_ = best, agree_ = int(most);
+    if (most >= (sure ? 2 : 3)) shift_ = best, agree_ = int(most);
+    aligned_ = sure || agree_;
     for (Marker& m : now) m.at.x += shift_.x, m.at.y += shift_.y, near(m.at, kCovers, [&](const Icon&, const Place&) { m.covered = true; });
     if (aligned_) markers_ = std::move(now);
     else markers_.clear();
