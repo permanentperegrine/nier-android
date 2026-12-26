@@ -27,6 +27,21 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private boolean started;
     private PowerSampler power;
     private boolean backMenu;
+    static boolean alive;  // there is one in this process
+    private static final int RUNS = 15;  // seconds with new frames after which the start went well (Launcher.skip)
+    private final android.os.Handler clock = new android.os.Handler(android.os.Looper.getMainLooper());
+    private int good;
+    private long frames;
+    private final Runnable watch = new Runnable() {
+        @Override
+        public void run() {
+            long now = Live.frames();
+            if (now > frames) good++;
+            frames = now;
+            if (good >= RUNS) Launcher.started(GameActivity.this);
+            else clock.postDelayed(this, 1000);
+        }
+    };
     private android.app.Dialog menu;  // the settings, on the game's own screen
 
     @Override
@@ -39,6 +54,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             Log.w(TAG, "back button", e);
         }
         super.onCreate(state);
+        alive = true;
         Live.load();
         if ("0".equals(config.get("NX_SECOND_SCREEN"))) return;
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
@@ -48,6 +64,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     protected void onStart() {
         super.onStart();
         started = true;
+        if (good < RUNS) clock.postDelayed(watch, 1000);
         power = new PowerSampler(this);
         if (displays == null) return;
         displays.registerDisplayListener(this, null);
@@ -57,6 +74,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     @Override
     protected void onStop() {
         started = false;
+        clock.removeCallbacks(watch);
+        if (good > 0 && Live.frames() > frames) Launcher.started(this);  // left early, but it ran
         if (power != null) power.stop();
         power = null;
         if (displays != null) displays.unregisterDisplayListener(this);
@@ -67,6 +86,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
 
     @Override
     protected void onDestroy() {
+        alive = false;
         close();
         super.onDestroy();
     }

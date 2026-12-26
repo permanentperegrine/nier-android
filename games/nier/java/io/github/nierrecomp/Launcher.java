@@ -64,6 +64,8 @@ import java.util.Map;
  *   FPS counter off (default) or on (NX_SHOW_FPS)
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
  *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
+ *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
+ *               get into the game; also in the menu during play (GameMenu). Off by default
  *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
@@ -395,6 +397,9 @@ public class Launcher extends Activity {
     /** Every setting, each at its default; for the menu during play too (GameMenu). */
     static List<Option> allOptions() {
         List<Option> options = new ArrayList<>();
+        options.add(new Option(SKIP, "Abrir el juego directamente", "Skip this launcher", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (se cambia en el juego con el botón Atrás)"},
+                new String[] {"Off", "On (change it in the game with the Back button)"}, 0));
         // The game's texts (runtime language.h): its own language names, as a console lists them.
         options.add(new Option("language", "Idioma de textos y subtítulos", "Text and subtitle language",
                 new String[] {"auto", "en-US", "es", "fr", "de", "it", "ja", "ko", "zh-Hans", "zh-Hant"},
@@ -546,12 +551,75 @@ public class Launcher extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         options.addAll(allOptions());
         build();
+        if (state == null) skip();  // else Android brings us back, as when the game was left
+    }
+
+    // ---- straight into the game ----
+
+    static final String SKIP = "SKIP_LAUNCHER";
+    private String shownBecause;  // although it is to be skipped
+
+    /** Starts the game at once when the player wants that, unless it did not go well the last time. */
+    private void skip() {
+        if (!hasAccess() || !"1".equals(readConfig(new File(dataDir(), "config.txt")).get(SKIP)) || !dataReady()) return;
+        if (GameActivity.alive) {  // opened again by another app while the game is there: back to it
+            if (!isTaskRoot()) finish();
+            return;
+        }
+        boolean stuck = prefs().getBoolean("starting", false), crashed = Build.VERSION.SDK_INT >= 30 && newCrash();
+        if (stuck || crashed) {
+            started(this);  // told once
+            shownBecause = stuck ? t("El último inicio no llegó al juego, así que esta vez se muestra el lanzador.",
+                    "The last start did not get into the game, so the launcher is shown this time.")
+                    : t("El juego se cerró por un error, así que esta vez se muestra el lanzador.",
+                    "The game closed with an error, so the launcher is shown this time.");
+            return;
+        }
+        getWindow().getDecorView().setAlpha(0);  // not seen for a moment before the game
+        startGame();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        getWindow().getDecorView().setAlpha(1);
+    }
+
+    private void startGame() {
+        prefs().edit().putBoolean("starting", true).commit();  // on the disk before anything can go wrong
+        startActivity(new Intent(this, GameActivity.class));
+    }
+
+    /** The game runs (GameActivity). */
+    static void started(Context c) {
+        c.getSharedPreferences("game", MODE_PRIVATE).edit().putBoolean("starting", false).apply();
+    }
+
+    // Whether the app's last end was a crash that was not told yet. The runtime ends itself with a status when it cannot go on.
+    @android.annotation.TargetApi(30)
+    private boolean newCrash() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 8)) {
+                if (!getPackageName().equals(x.getProcessName())) continue;
+                int why = x.getReason();
+                boolean crash = why == android.app.ApplicationExitInfo.REASON_CRASH || why == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+                        || why == android.app.ApplicationExitInfo.REASON_ANR
+                        || why == android.app.ApplicationExitInfo.REASON_EXIT_SELF && x.getStatus() != 0;
+                if (!crash || x.getTimestamp() == prefs().getLong("crash_told", 0)) return false;
+                prefs().edit().putLong("crash_told", x.getTimestamp()).apply();
+                return true;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return false;
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refresh();
+        if (shownBecause != null) status.setText(shownBecause + "\n" + status.getText());
     }
 
     void build() {
@@ -765,7 +833,7 @@ public class Launcher extends Activity {
                 }
                 SaveFiles.convertExistingSaves();
                 save();
-                startActivity(new Intent(Launcher.this, GameActivity.class));
+                startGame();
             }
         });
 
