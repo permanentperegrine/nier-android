@@ -189,31 +189,27 @@ void thread_counters(uint64_t& cpu_ns, long faults[2], long switches[2]) {
     thread_usage(faults, switches);
 }
 
-void place_fast_cores() {
+void place_thread(int64_t tid, Cores cores) {
 #if defined(__ANDROID__)
     const Cpus& c = cpus();
-    int mode = affinity_mode();
-    if (!mode || c.clusters < 2) return;
+    if (!affinity_mode() || c.clusters < 2) return;
+    if (c.clusters < 3) cores = Cores::Fast;
     cpu_set_t set;
     CPU_ZERO(&set);
+    const int top = c.clusters - 1;
     for (size_t k = 0; k < c.cluster.size(); k++) {
-        if (c.cluster[k] > 0) CPU_SET(int(k), &set);
+        const int cl = c.cluster[k];
+        if (cores == Cores::Fastest ? cl == top : cl > 0 && (cores == Cores::Fast || cl < top)) CPU_SET(int(k), &set);
     }
-    sched_setaffinity(0, sizeof set, &set);
+    // Refused when Android took those cores offline (heat): all the big ones instead.
+    if (sched_setaffinity(pid_t(tid), sizeof set, &set) != 0 && cores != Cores::Fast) place_thread(tid, Cores::Fast);
+#else
+    (void)tid, (void)cores;
 #endif
 }
 
-void place_middle_cores() {
-#if defined(__ANDROID__)
-    const Cpus& c = cpus();
-    if (!affinity_mode() || c.clusters < 3) return place_fast_cores();
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    for (size_t k = 0; k < c.cluster.size(); k++)
-        if (c.cluster[k] > 0 && c.cluster[k] < c.clusters - 1) CPU_SET(int(k), &set);
-    if (sched_setaffinity(0, sizeof set, &set) != 0) place_fast_cores();
-#endif
-}
+void place_fast_cores() { place_thread(0, Cores::Fast); }
+void place_middle_cores() { place_thread(0, Cores::Middle); }
 
 // Linux desktop (power-profiles-daemon): under its power-saver profile (and a laptop's "low-power" platform profile)
 // the CPU's energy preference is "power" and the package power limit low; the game's threads, which wake every few

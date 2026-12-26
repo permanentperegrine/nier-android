@@ -32,7 +32,7 @@ bool enabled() {
         // Off unless NX_REPLAY_THREAD=1: with the replay a frame behind, the course's render passes multiplied
         // (1.3 M ended by target changes against 125 k) and it ran slower (docs/nvn/DEBUG.md #40).
         const char* e = std::getenv("NX_REPLAY_THREAD");
-        return e && e[0] == '1';
+        return e && (e[0] == '1' || e[0] == '2');  // 2: on the fastest core (nvn_perf_test.cpp)
     }();
     return on;
 }

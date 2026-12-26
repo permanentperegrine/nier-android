@@ -596,6 +596,17 @@ float opaque_threshold_for(const std::string& hash) {
     return 0;
 }
 
+// NX_SHADER_LOOPS=<fs hash>:<turns>: the loops of that fragment shader end after so many turns (0: none, as it is).
+// NieR's light volumes (games/nier/game.cpp, NX_NIER_GI_VOLUMES).
+uint32_t shader_loops_for(const std::string& hash) {
+    static const std::pair<std::string, uint32_t> one = [] {
+        const char* e = std::getenv("NX_SHADER_LOOPS");
+        const char* colon = e ? std::strchr(e, ':') : nullptr;
+        return colon ? std::pair{std::string(e, colon), uint32_t(std::atoi(colon + 1))} : std::pair{std::string(), 0u};
+    }();
+    return !one.first.empty() && hash == one.first ? one.second : 0;
+}
+
 uint32_t unwritten_inputs(const ShaderInfo* vs, const ShaderInfo* fs) {
     uint32_t mask = 0;
     if (!vs || !fs) return 0;
@@ -632,11 +643,15 @@ std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, u
         return uint32_t(e ? std::atoi(e) : 0);
 #endif
     }();
-    if (loop_limit && s->stage != ShaderStage::Compute)
-        if (const uint32_t loops = limit_loops(code, loop_limit, next)) {
+    const uint32_t own_limit = s->stage == ShaderStage::Fragment ? shader_loops_for(s->hash) : 0;
+    if (const uint32_t limit = own_limit ? own_limit : loop_limit; limit && s->stage != ShaderStage::Compute) {
+        const uint32_t loops = limit_loops(code, limit, next);
+        if (loops) {
             code.swap(next);
             gpu_trail_loops(s, loops);
         }
+        if (own_limit) log("nvn/vk: shader %s: its %u loops end after %u turns", s->hash.c_str(), loops, own_limit);
+    }
     if (s->stage == ShaderStage::Fragment)
         if (float t = opaque_threshold_for(s->hash); t > 0 && opaque_threshold(code, t, next)) {
             code.swap(next);

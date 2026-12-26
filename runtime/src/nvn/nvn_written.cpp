@@ -549,15 +549,25 @@ bool written_indirect(VkCommandBuffer cb, const uint8_t* p) {
 }
 
 // The vertices [lo, hi] and the last instance a draw fetches; false when unknown (no count, no indices).
+IndexSpan g_index_span;  // the last one worked out, for draw_inputs_shared
+const uint8_t* g_index_span_at = nullptr;
+
 static bool fetched_range(bool indexed, const Cmd& c, uint64_t& lo, uint64_t& hi, uint64_t& inst_lo, uint64_t& inst_hi) {
     uint32_t count = uint32_t(indexed ? c.i[0] : c.i[1]);
     if (!count) return false;
     if (indexed) {
         const uint8_t* p = guest_bytes(c.a[0]);
         if (!p) return false;
-        uint32_t mn = 0, mx = 0;
-        if (!index_range(p, count, index_size(c.mask), mn, mx) || int64_t(mn) + c.i[1] < 0) return false;
-        lo = uint64_t(int64_t(mn) + c.i[1]), hi = uint64_t(int64_t(mx) + c.i[1]);
+        const uint32_t bytes = index_size(c.mask);
+        IndexSpan span;
+        if (const IndexSpan* known = dedup_index_span(p, uint64_t(count) * bytes, bytes)) {
+            span = *known;
+        } else {
+            span.index_bytes = bytes, span.any = index_range(p, count, bytes, span.lo, span.hi);
+            g_index_span = span, g_index_span_at = p;
+        }
+        if (!span.any || int64_t(span.lo) + c.i[1] < 0) return false;
+        lo = uint64_t(int64_t(span.lo) + c.i[1]), hi = uint64_t(int64_t(span.hi) + c.i[1]);
     } else {
         lo = uint32_t(c.i[0]), hi = uint64_t(uint32_t(c.i[0])) + count - 1;
     }
@@ -567,6 +577,7 @@ static bool fetched_range(bool indexed, const Cmd& c, uint64_t& lo, uint64_t& hi
 }
 
 bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const Cmd& c, DrawInputs& in) {
+    g_index_span_at = nullptr;
     // Vertex buffers: the bound ranges of the streams the vertex shader reads (the pipeline declares no others).
     for (const ShaderIo& io : vs->refl.inputs)
         if (io.location < g_state.attribs.size() && g_state.attribs[io.location].stream < 15)

@@ -415,12 +415,13 @@ void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
 // 512 or more (P5R: 2048 and 1024, D32). Their clears stay: the maps say "lit" everywhere. NieR's 2048x2048 map also
 // writes one colour target of its size (format 0xfa): a single 2D colour target as large as the square depth counts
 // too (not a cube face: the environment maps are drawn into those).
+// NX_SHADOWS=2 ("nearby only"): NieR's map holds its cascades side by side, each with a viewport of half the map. The
+// first (at the origin, ~90 draws in the Thor's log 16) covers what is near the camera and is kept; the next one (the
+// same objects and more, 200-250 draws of a busy frame's ~1,600) is skipped. A map with one viewport is drawn whole.
 bool shadow_draw_skipped(const Targets& t) {
-    static const bool off = [] {
-        const char* e = std::getenv("NX_SHADOWS");
-        return e && e[0] == '0';
-    }();
-    if (!off || !t.depth) return false;
+    const int shadows = perf_shadows();
+    if (shadows == 1 || !t.depth) return false;
+    if (shadows == 2 && (!g_state.has_viewport || (g_state.viewport[0] <= 0 && g_state.viewport[1] <= 0))) return false;
     const GpuImage* d = image_of(t.depth);
     if (!d || d->width != d->height || d->width < 512 || (d->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) return false;
     if (depth_only(t)) return true;
@@ -1227,6 +1228,7 @@ void draw_end_rendering(VkCommandBuffer cb, int reason) {  // and the pending cl
     clears_flush(cb);
 }
 bool pass_open() { return g_rendering; }
+uint64_t draws_done() { return g_stats.done; }
 bool pass_open_on(const Targets& t) { return g_rendering && targets_same(g_pass, t); }
 VkExtent2D pass_extent() { return g_pass_extent; }
 void pass_begin(VkCommandBuffer cb, const Targets& t) { begin_rendering(cb, t); }

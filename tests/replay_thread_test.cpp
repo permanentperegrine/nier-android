@@ -5,6 +5,7 @@
 // vertices of the next frame. Meant for -fsanitize=thread, with NX_REPLAY_THREAD=0 and 1:
 //   g++ -std=c++20 -O1 -g -w -fsanitize=thread -pthread -Iruntime/include -Iruntime/src -Iruntime/src/nvn
 //       -I<Vulkan headers> tests/replay_thread_test.cpp runtime/src/nvn/nvn_{worker,frames,written,dedup,janitor,copy_threads}.cpp
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -55,7 +56,8 @@ void gpu() {
             g_gpu_queue.pop_front();
         }
         for (auto& c : q.commands) c();
-        std::this_thread::sleep_for(std::chrono::microseconds(g_gpu_us));
+        // A frame has eight commands: the dispatch, six draws and the copy of the results for the next frame.
+        std::this_thread::sleep_for(std::chrono::microseconds(g_gpu_us * int(q.commands.size()) / 8));
         {
             std::lock_guard lk(g_gpu_queue_lock);
             q.fence->signaled = true;
@@ -195,10 +197,12 @@ VkFormat vk_vertex_format(uint32_t) { return VK_FORMAT_UNDEFINED; }
 uint32_t vk_block_bytes(VkFormat) { return 4; }
 uint64_t hash_memory(const uint8_t*, uint64_t) { return 0; }
 void forget_image_views(const GpuImage&) {}
+int perf_early_parts() { static const int n = std::getenv("NX_EARLY_SUBMIT") ? std::atoi(std::getenv("NX_EARLY_SUBMIT")) : 0; return n; }
 void gpu_busy_log(uint64_t) {}
 void gpu_busy_retired(uint32_t, uint32_t, bool, uint64_t) {}
 void gpu_busy_part_begin(uint32_t, uint32_t, VkCommandBuffer) {}
 void gpu_busy_part_end(uint32_t, uint32_t, VkCommandBuffer) {}
+void gpu_trail_retired(uint32_t) {}
 void gpu_trail_begin(uint32_t, VkCommandBuffer) {}
 void gpu_trail_mark(VkCommandBuffer, const std::string&) {}
 void pass_end_only(VkCommandBuffer, int) {}
@@ -227,10 +231,11 @@ using namespace nx::nvn::replay;
 
 namespace {
 
-constexpr uint32_t kWords = 30000, kVertexBytes = 600000, kBuffered = 3;
+constexpr uint32_t kWords = 30000, kVertexBytes = 600000, kMaxBuffered = 3;
+uint32_t g_buffered = 3;  // frames in flight: the game waits for the one that many before (NieR: 2)
 int g_replay_us = 0, g_game_us = 0;
 std::vector<uint32_t>& g_results = *new std::vector<uint32_t>(kWords);  // guest memory the compute shader works on
-std::vector<uint32_t>& g_vertices = *new std::vector<uint32_t>(kBuffered * kVertexBytes / 4);
+std::vector<uint32_t>& g_vertices = *new std::vector<uint32_t>(kMaxBuffered * kVertexBytes / 4);
 
 const uint8_t* bytes(const void* p) { return static_cast<const uint8_t*>(p); }
 
@@ -239,24 +244,28 @@ void replay_frame(uint32_t frame) {
     free_retired_images(frame_completed());
     VkCommandBuffer cb = frame_begin(true);
     dedup_reset(), written_reset();
-    auto& commands = *of<Commands>(cb);
+    auto* commands = of<Commands>(cb);
+    // Its draws count as 100 each; the parts of NX_EARLY_SUBMIT are queued between them.
+    frame_early_begin(frame * 600ull);
+    uint64_t draws = frame * 600ull;
     // The dispatch: every word plus one, in place.
     const Upload r = written_bind(cb, bytes(g_results.data()), kWords * 4, kWords * 4);
     auto* words = reinterpret_cast<uint32_t*>(of<FakeBuffer>(r.buffer)->bytes + r.offset);
-    commands.push_back([words, frame] {
+    commands->push_back([words, frame] {
         for (uint32_t k = 0; k < kWords; k++) {
             if (words[k] != frame) return error("the dispatch's input is not the last frame's result", words[k], frame);
             words[k]++;
         }
     });
-    std::this_thread::sleep_for(std::chrono::microseconds(g_replay_us));
     // Draws over parts of this frame's vertices.
-    const uint8_t* pool = bytes(g_vertices.data()) + frame % kBuffered * uint64_t(kVertexBytes);
+    const uint8_t* pool = bytes(g_vertices.data()) + frame % g_buffered * uint64_t(kVertexBytes);
     g_upload_kind = kUploadVertex;
     for (uint64_t from = 0; from < kVertexBytes; from += 100000) {
+        std::this_thread::sleep_for(std::chrono::microseconds(g_replay_us / 6));
+        cb = frame_early(cb, draws), commands = of<Commands>(cb), draws += 100;
         const Upload u = dedup_upload(pool + from, 100000, 100000, 16);
         const auto* v = reinterpret_cast<const uint32_t*>(of<FakeBuffer>(u.buffer)->bytes + u.offset);
-        commands.push_back([v, frame] {
+        commands->push_back([v, frame] {
             for (uint32_t k = 0; k < 25000; k++)
                 if (v[k] != frame) return error("a draw's vertices are of another frame", v[k], frame);
         });
@@ -285,24 +294,25 @@ int main(int argc, char** argv) {
     g_replay_us = argc > 2 ? std::atoi(argv[2]) : 0;
     g_game_us = argc > 3 ? std::atoi(argv[3]) : 0;
     g_gpu_us = argc > 4 ? std::atoi(argv[4]) : 0;
+    if (argc > 5) g_buffered = std::clamp(std::atoi(argv[5]), 2, int(kMaxBuffered));
     std::thread(gpu).detach();
     static uint8_t* ring = new uint8_t[8 << 20];
     static FakeBuffer buffer{8 << 20, ring};
     frame_init(VK_NULL_HANDLE, 0, VkBuffer(&buffer), ring, 8 << 20);
-    static Sync syncs[kBuffered];
+    static Sync syncs[kMaxBuffered];
     static uint64_t queued[2] = {};
     uint64_t t0 = nx::plat::monotonic_ns(), late = 0;
     for (uint32_t frame = 0; frame < frames; frame++) {
-        std::this_thread::sleep_for(std::chrono::microseconds(g_game_us));
         // The frame that used these vertices last (and with it every one before) is done.
-        Sync& s = syncs[frame % kBuffered];
+        Sync& s = syncs[frame % g_buffered];
         worker_wait(s.job);
         if (uint64_t serial = s.serial) gpu_wait(serial);
-        if (frame >= kBuffered) {
-            const uint32_t least = frame - kBuffered + 1;
+        if (frame >= g_buffered) {
+            const uint32_t least = frame - g_buffered + 1;
             if (g_results[0] < least || g_results[kWords - 1] < least) error("results missing after a wait", g_results[0], least);
         }
-        for (uint32_t k = 0; k < kVertexBytes / 4; k++) g_vertices[frame % kBuffered * (kVertexBytes / 4) + k] = frame;
+        std::this_thread::sleep_for(std::chrono::microseconds(g_game_us));
+        for (uint32_t k = 0; k < kVertexBytes / 4; k++) g_vertices[frame % g_buffered * (kVertexBytes / 4) + k] = frame;
         worker_run([frame] { replay_frame(frame); });
         worker_wait(queued[frame % 2]);
         queued[frame % 2] = worker_run([] { present(); });

@@ -708,6 +708,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     } else if (pipelined()) {  // what the retired submits were the last to use (they free nothing themselves)
         free_retired_images(frame_completed());
     }
+    perf_begin_submit();  // NX_PERF_TEST
     if (!begin(true)) return;
     draw_begin_submit();
     gpu_profile_begin(g_cb);
@@ -718,6 +719,8 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     size_t split_after = gpu_profile_on() || zero_draws_on() ? SIZE_MAX : frame_plan_split(lists);
     uint64_t t0 = plat::monotonic_ns();
     const FrameTimes f0 = frame_times();
+    const uint64_t draws0 = draws_done();
+    frame_early_begin(draws0);
     Targets st;
     for (size_t k = 0; k < lists.size(); k++) {
         replay_list(g_cb, st, *lists[k], 0);
@@ -729,7 +732,9 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     copy_join();  // all of them read guest memory, which the game may change once this returns
     const FrameTimes f1 = frame_times();  // the first part's submit and ring waits are not replay time
     g_timing.submits++;
-    g_timing.replay_ns += plat::monotonic_ns() - t0 - (f1.encode_ns - f0.encode_ns) - (f1.fence_ns - f0.fence_ns);
+    const uint64_t replay_ns = plat::monotonic_ns() - t0 - (f1.encode_ns - f0.encode_ns) - (f1.fence_ns - f0.fence_ns);
+    g_timing.replay_ns += replay_ns;
+    perf_end_submit(draws_done() - draws0, replay_ns);
     g_timing.upload_bytes += async ? frame_upload_used() : g_upload_used;
     gpu_profile_mark(g_cb, "end");
     if (async) replay::written_carry(g_cb);  // its compute results copied for the next submit (nvn_written.cpp)

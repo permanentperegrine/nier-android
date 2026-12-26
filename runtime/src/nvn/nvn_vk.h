@@ -241,6 +241,20 @@ VkCommandBuffer frame_cb(VkCommandBuffer cb);
 // Chunks (nvn_frames.cpp, NX_SUBMIT_CHUNK_DRAWS): for replay_list before each command, with the draws done so far;
 // returns the command buffer to go on with (a new part once enough draws were recorded).
 VkCommandBuffer frame_chunk(VkCommandBuffer cb, uint64_t draws, bool pass_open);
+// NX_EARLY_SUBMIT (nvn_frames.cpp): for replay_list where the replay moves on to other targets, with the draws done so
+// far; ends the open pass and queues what is recorded when a part of the submit is due.
+VkCommandBuffer frame_early(VkCommandBuffer cb, uint64_t draws);
+bool frame_early_due(uint64_t draws);
+void frame_early_begin(uint64_t draws);  // a submit's replay begins
+// The switches that NX_PERF_TEST changes while the game runs, and what it measures (nvn_perf_test.cpp).
+bool perf_trail_split();
+int perf_shadows();        // NX_SHADOWS: 0 none, 1 all, 2 the nearest cascade only (nvn_draw.cpp)
+bool perf_time_passes();   // this submit's passes are timed for the report (nvn_gpu_trail.cpp)
+bool perf_test_on();       // NX_PERF_TEST=1
+int perf_early_parts();
+void perf_begin_submit();
+void perf_end_submit(uint64_t draws, uint64_t replay_ns);
+void perf_gpu_time(uint64_t ns);  // of a retired submit
 // Host time inside vkQueueSubmit (with vkEndCommandBuffer: Metal encoding) and inside vkWaitForFences, running
 // totals in every mode (the synchronous path adds its own).
 struct FrameTimes {
@@ -299,6 +313,7 @@ bool clears_keep_pending();  // NX_CLEARS_V2
 void clears_begin_submit();
 void clears_log();
 bool pass_open();
+uint64_t draws_done();  // draws replayed so far
 void clears_flush_reason(int why);  // nvn_clears.cpp: what the next clears_flush is counted as
 void clears_log_mismatch(const char* what, const Targets& t);  // live_flags clears_why
 bool live_clears_why();  // nvn_draw.cpp  // a render pass is being recorded
@@ -382,6 +397,9 @@ void gpu_trail_draw(const TrailDraw& d);
 bool gpu_trail_split(const struct ShaderInfo* vs, const struct ShaderInfo* fs, uint32_t color_count);
 void gpu_trail_loops(const struct ShaderInfo* s, uint32_t loops);  // from any thread
 void gpu_trail_report();
+// Once the slot's fences passed: how long each pass took, for the performance test (nvn_perf_test.cpp).
+void gpu_trail_retired(uint32_t slot);
+void gpu_trail_log_times();
 void gpu_busy_part_begin(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_part_end(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t replay_ns);

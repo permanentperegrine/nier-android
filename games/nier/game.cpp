@@ -165,6 +165,17 @@ void game::after_init() {
 #else
     setenv("NX_GPU_TIME_FEED", "1", 0);
 #endif
+    // The global illumination's light volumes: a half-resolution pass (fs e81544bcc66d4abc) looks for the volumes around
+    // each pixel in a list of 128 (12,288 bytes: position, matrix, half extents). NX_NIER_GI_VOLUMES=<n>: only the
+    // first n, which is cheaper and may light some places wrong. Off by default: all of them.
+    if (const char* e = std::getenv("NX_NIER_GI_VOLUMES"); e && std::atoi(e) > 0 && std::atoi(e) < 128) {
+        const std::string v = "e81544bcc66d4abc:" + std::to_string(std::atoi(e));
+#if defined(_WIN32)
+        if (!std::getenv("NX_SHADER_LOOPS")) _putenv_s("NX_SHADER_LOOPS", v.c_str());
+#else
+        setenv("NX_SHADER_LOOPS", v.c_str(), 0);
+#endif
+    }
     const LoadedModule* m = module_at(find_symbol("nnMain"));
     if (!m) return;
     g_main = m->base;
