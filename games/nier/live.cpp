@@ -1231,8 +1231,9 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
 }
 
 // The panel's own map (own_map.h). `quads`: 12 floats each, the six of the matrix, left, top, width, height, alpha,
-// and MapQuad::Show, in the order to draw them, around 0, 0 in the minimap's units; `ids`: their pictures. How many there are, 0 while there
-// is no map, or -1 when no frame was drawn since the last call.
+// and MapQuad::Show, in the order to draw them, around 0, 0 in the minimap's units; `ids`: two each, the picture and the part
+// of the texture, which stays the same in other colours. How many there are, 0 while there is no map, or -1 when no frame was
+// drawn since the last call.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env, jclass, jfloatArray quads, jlongArray ids) {
     static uint64_t last = 0;
     const uint64_t time = nx::plat::monotonic_ns();
@@ -1247,14 +1248,14 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env
         last = nx::g_own_frames, given = time;
         now = nx::g_own.now();
     }
-    const size_t n = std::min({now.size(), size_t(env->GetArrayLength(ids)), size_t(env->GetArrayLength(quads)) / 12});
+    const size_t n = std::min({now.size(), size_t(env->GetArrayLength(ids)) / 2, size_t(env->GetArrayLength(quads)) / 12});
     std::vector<jfloat> f;
     std::vector<jlong> i;
     for (size_t k = 0; k < n; k++) {
         const nier::live::MapQuad& q = now[k];
         f.insert(f.end(), q.m, q.m + 6);
         f.insert(f.end(), {q.left, q.top, q.right - q.left, q.bottom - q.top, q.alpha, float(q.show)});
-        i.push_back(jlong(q.picture));
+        i.insert(i.end(), {jlong(q.picture), jlong(q.part ? q.part : q.picture)});
     }
     env->SetFloatArrayRegion(quads, 0, jsize(f.size()), f.data());
     env->SetLongArrayRegion(ids, 0, jsize(i.size()), i.data());

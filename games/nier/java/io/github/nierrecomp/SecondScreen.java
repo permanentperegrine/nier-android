@@ -420,13 +420,17 @@ final class SecondScreen extends Presentation {
         private float scroll, downY, lastY;
         private boolean dragging;
         private static final int GROUND = 0xFF4F4A42;  // what the game has behind its maps
-        // How much the map shows, in widths of the game's minimap. Two fingers change it, a double tap puts it back.
+        // How much the map shows, in widths of the game's minimap. Two fingers change it. One moves the map, which then
+        // stays at that place; a double tap puts back both, around the player.
         static final float ACROSS = 1.6f, CLOSEST = 0.5f, WIDEST = 8;
         private final android.content.SharedPreferences kept;
         float across;
         private float span;        // between the two fingers, at the last event; 0: not zooming
         private boolean pinched;   // since the first finger came down: lifting them is no tap
         private long tapped = -1000;
+        private float downX, lastX, midX, midY;  // the last two: between the two fingers
+        private final MapSpot spot = new MapSpot();
+        private Live.OwnMap.Quad[] shown;  // the frame that `spot` knows
         final Live.OwnMap own = new Live.OwnMap();
         final Live.Minimap minimap = new Live.Minimap();  // until there is one of our own
         private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -645,20 +649,25 @@ final class SecondScreen extends Presentation {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            float y = e.getY();
+            float x = e.getX(), y = e.getY();
             if (tab == 0 && pinch(e)) return true;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     pinched = false;
+                    downX = lastX = x;
                     downY = lastY = y;
                     dragging = false;
                     break;
                 case MotionEvent.ACTION_MOVE:
-                    if (Math.abs(y - downY) > 2 * u()) dragging = true;
-                    if (dragging && tab != 0) {
+                    if (Math.abs(y - downY) > 2 * u() || tab == 0 && Math.abs(x - downX) > 2 * u()) dragging = true;
+                    if (dragging && tab == 0) {
+                        tapped = -1000;
+                        if (!pinched && place.contains(downX, downY)) moveMap(lastX - x, lastY - y);
+                    } else if (dragging) {
                         scroll = Math.max(0, Math.min(maxScroll(), scroll + lastY - y));
                         invalidate();
                     }
+                    lastX = x;
                     lastY = y;
                     break;
                 case MotionEvent.ACTION_UP:
@@ -669,7 +678,20 @@ final class SecondScreen extends Presentation {
             return true;
         }
 
-        /** Two fingers on the map: what is between them grows and shrinks with their distance. */
+        /** Of the map: the panel's pixels for one of its units. */
+        private float mapScale() { return Math.min(place.width(), place.height()) / (228 * across); }
+
+        /** Moves what is in the middle of the map, by the panel's pixels. */
+        private void moveMap(float dx, float dy) {
+            if (shown == null) return;  // no map, or only the game's minimap
+            spot.move(dx / mapScale(), dy / mapScale());
+            invalidate();
+        }
+
+        /**
+         * Two fingers on the map: what is between them grows and shrinks with their distance. Around the player while the
+         * map follows them, else around the fingers, and it goes along with them.
+         */
         private boolean pinch(MotionEvent e) {
             int action = e.getActionMasked();
             if (e.getPointerCount() < 2 || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -680,11 +702,17 @@ final class SecondScreen extends Presentation {
             pinched = true;
             float now = (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
             now = Math.max(now, 4 * u());
+            float x = (e.getX(0) + e.getX(1)) / 2, y = (e.getY(0) + e.getY(1)) / 2;
             if (span > 0) {
+                float before = mapScale();
                 across = Math.max(CLOSEST, Math.min(WIDEST, across * span / now));
+                float grown = mapScale() / before;  // what was between the fingers is there again
+                if (spot.moved()) moveMap((midX - place.centerX()) * grown - (x - place.centerX()), (midY - place.centerY()) * grown - (y - place.centerY()));
                 invalidate();
             }
             span = now;
+            midX = x;
+            midY = y;
             return true;
         }
 
@@ -733,6 +761,7 @@ final class SecondScreen extends Presentation {
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - tapped < 350) {
                     across = ACROSS;
+                    spot.reset();
                     kept.edit().putFloat("across", across).apply();
                     invalidate();
                 }
@@ -830,6 +859,14 @@ final class SecondScreen extends Presentation {
             place.set(left, top, right, bottom);
             Live.OwnMap.Quad[] quads = own.frame;
             android.graphics.Bitmap picture = own.seen ? null : minimap.picture;
+            if (quads != shown) {
+                shown = quads;
+                java.util.ArrayList<MapSpot.Piece> pieces = new java.util.ArrayList<>();
+                if (quads != null) for (Live.OwnMap.Quad q : quads) if (q.piece != null) pieces.add(q.piece);
+                spot.frame(pieces);
+            }
+            own.viewX = spot.x();
+            own.viewY = spot.y();
             if (quads == null && picture == null) {
                 noMap(c);
                 return;
@@ -842,18 +879,19 @@ final class SecondScreen extends Presentation {
                 c.save();
                 c.clipRect(place);
                 c.translate(place.centerX(), place.centerY());
-                float scale = Math.min(place.width(), place.height()) / (228 * across);
+                float scale = mapScale(), midX = spot.x(), midY = spot.y();
                 c.scale(scale, scale);
+                c.translate(-midX, -midY);
                 for (Live.OwnMap.Quad q : quads) {
                     boolean far = q.show == Live.OwnMap.FAR || q.show == Live.OwnMap.FAR_AREA;
-                    float in = far ? inside(q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
+                    float in = far ? inside(q.x - midX, q.y - midY, q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
                     if (q.show == Live.OwnMap.FAR_AREA && in == 1) continue;  // its circle is in view
                     if (q.show == Live.OwnMap.PLAIN && Math.max(q.halfWidth, q.halfHeight) < 32
-                            && (Math.abs(q.x) > place.width() / 2 / scale + 32 || Math.abs(q.y) > place.height() / 2 / scale + 32)) continue;
+                            && (Math.abs(q.x - midX) > place.width() / 2 / scale + 32 || Math.abs(q.y - midY) > place.height() / 2 / scale + 32)) continue;
                     smooth.setAlpha(q.alpha);
                     if (in < 1) {
                         c.save();
-                        c.translate(q.x * (in - 1), q.y * (in - 1));
+                        c.translate((q.x - midX) * (in - 1), (q.y - midY) * (in - 1));
                     }
                     // The large one has no smaller levels: only where the small one would be enlarged.
                     if (q.sharp != null && q.grown * scale > 0.9f) c.drawBitmap(q.sharp, q.sharpPlace, smooth);
@@ -877,10 +915,10 @@ final class SecondScreen extends Presentation {
             }
         }
 
-        /** How much of the way from the player to an icon is in view, all of the icon: 1 when its own place is. */
-        private float inside(Live.OwnMap.Quad q, float halfWidth, float halfHeight) {
-            float x = Math.abs(q.x) / Math.max(1, halfWidth - q.halfWidth * 1.3f);
-            float y = Math.abs(q.y) / Math.max(1, halfHeight - q.halfHeight * 1.3f);
+        /** How much of the way from the middle to an icon, atX, atY from it, is in view, all of the icon: 1 when its own place is. */
+        private float inside(float atX, float atY, Live.OwnMap.Quad q, float halfWidth, float halfHeight) {
+            float x = Math.abs(atX) / Math.max(1, halfWidth - q.halfWidth * 1.3f);
+            float y = Math.abs(atY) / Math.max(1, halfHeight - q.halfHeight * 1.3f);
             return 1 / Math.max(1, Math.max(x, y));
         }
 
