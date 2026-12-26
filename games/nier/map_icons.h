@@ -21,6 +21,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace nier::live {
@@ -35,6 +36,18 @@ struct MapQuad {
     bool icon = false;  // the objective, a save point, ...: always upright
     enum Show { kPlain, kFar, kFarArea, kArea } show = kPlain;
 };
+
+// A piece of a map: where the middle of its coordinates is on the plane of that map.
+struct MapPiece {
+    uint64_t part = 0;
+    double x = 0, y = 0;
+    MapQuad look;
+    bool plain = false;  // others look the same
+};
+bool same_ground(const MapPiece& a, const MapPiece& b);
+// Whether they are of one map: they have a piece in common, and all of those say the same. What to add to `a`'s places for
+// those on `b`'s plane.
+bool same_map(const std::vector<MapPiece>& a, const std::vector<MapPiece>& b, double& dx, double& dy);
 
 struct MapMarker {
     double x = 0, y = 0;  // in the world
@@ -53,6 +66,13 @@ public:
     std::vector<MapQuad> rest(const std::vector<MapQuad>& maps) const;
     // The pictures of all pieces that are kept, also of the maps from before.
     std::vector<uint64_t> pictures() const;
+
+    // Those of this map whose places are certain, and the ones kept from earlier starts of the game (map_pieces.h): shown
+    // as soon as one of the same map is there.
+    std::vector<MapPiece> pieces() const;
+    void remember(std::vector<std::vector<MapPiece>> maps) { saved_ = std::move(maps); }
+    // Another picture for a piece that the game does not draw now.
+    void picture(uint64_t part, uint64_t picture);
 
     // The game's list, and the world on the plane of the map's pictures: scale * world + left, top. That is known to some
     // metres only; the icons that are at places of the list say the rest.
@@ -122,9 +142,15 @@ private:
         std::vector<Icon> icons;
     };
     std::vector<Area> before_;
+    std::vector<std::vector<MapPiece>> saved_;
+    struct Seen { int right = 0, wrong = 0; };  // frames: at its place, elsewhere
+    std::map<uint64_t, Seen> seen_;
+    std::set<uint64_t> drawn_;  // in the last frame
+    void join();
     Place player_;
     int frames_ = 0;  // in this area
     int held_ = 0, found_ = 0, areas_ = 0, near_ = 0, kept_ = 0;
+    int joins_ = 0;  // frames
     int gone_ = 0, clears_ = 0, dropped_ = 0;
 
     struct Marker {
