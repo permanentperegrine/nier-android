@@ -28,19 +28,20 @@ struct Variant {
     bool trim;         // NX_PASS_TRIM
     bool late = false;  // NX_LATE_RESULTS
     bool first = true;  // the replay's thread goes before others (plat::put_thread_first)
+    bool hold = false;  // NX_HOLD_FPS
     int cap = 0;       // frames a second at most; 0: the player's
 };
 constexpr Variant kVariants[] = {
-    {"0: one part early, the GPU's results a frame late", false, 1, false, -1, false, true, false},
-    {"1: as 0, the replay's thread before the others", false, 1, false, -1, false, true, true},
+    {"0: one part early, the GPU's results a frame late", false, 1, false, -1, false, true},
+    {"1: as 0, the 3D resolution lowered to hold the frame rate", false, 1, false, -1, false, true, true, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count.
 constexpr Variant kPower[] = {
-    {"60 fps limit", false, 1, false, -1, false, false, true, 60},
-    {"40 fps limit", false, 1, false, -1, false, false, true, 40},
-    {"40 fps limit, unused targets skipped", false, 1, false, -1, true, false, true, 40},
-    {"30 fps limit", false, 1, false, -1, false, false, true, 30},
+    {"60 fps limit", false, 1, false, -1, false, false, true, false, 60},
+    {"40 fps limit", false, 1, false, -1, false, false, true, false, 40},
+    {"40 fps limit, unused targets skipped", false, 1, false, -1, true, false, true, false, 40},
+    {"30 fps limit", false, 1, false, -1, false, false, true, false, 30},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -125,6 +126,13 @@ int perf_early_parts() {
 bool perf_late_results() {
     static const bool set = std::getenv("NX_LATE_RESULTS") && std::getenv("NX_LATE_RESULTS")[0] == '1';
     return test_on() && !power_test() ? variant(g_variant).late : set;
+}
+
+// The games' dynamic resolution is made to hold the frame rate (nvn_gpu_busy.cpp). The value is the lowest scale in
+// percent, for the game's hooks; 0: off.
+bool perf_hold_fps() {
+    static const bool set = std::getenv("NX_HOLD_FPS") && std::atoi(std::getenv("NX_HOLD_FPS")) > 0;
+    return test_on() && !power_test() ? variant(g_variant).hold : set;
 }
 
 bool perf_pass_trim() {

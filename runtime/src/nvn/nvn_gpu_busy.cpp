@@ -11,6 +11,10 @@
 // at (nvn_draw_state.cpp). The replay writes those reports when it records them, long before the GPU runs the frame,
 // so NieR's dynamic resolution measured the replay (~11 ms on the Adreno 610) instead of the GPU (~41 ms in the load
 // menu) and never lowered the resolution (PROGRESO 27).
+//
+// NX_HOLD_FPS (perf_hold_fps, nvn_perf_test.cpp): the engine lowers its 3D resolution when the GPU takes over 32 ms and
+// raises it under 30, which holds 30 fps. With this the times it is told are stretched, so that those two bounds lie just
+// under a frame's length at the wanted rate instead (60, or NX_FPS_CAP): 14.5 and 15.5 ms at 60.
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -32,6 +36,17 @@ uint64_t g_parts = 0, g_not_ready = 0;
 double g_feed_gpu_ns = 0, g_feed_replay_ns = 0;  // EMAs over replayed frames (NX_GPU_TIME_FEED)
 std::atomic<double> g_scale{1.0};
 uint64_t g_feed_logs = 0;
+std::atomic<uint32_t> g_scene_w{0}, g_scene_h{0};  // the 3D scene's viewport, last drawn
+uint64_t g_scene_n = 0, g_scene_sum = 0;           // of its heights over the logged frames
+uint32_t g_scene_low = UINT32_MAX;
+
+double stretch() {
+    if (!perf_hold_fps()) return 1.0;
+    constexpr double kLowersAt = 32.0, kBeside = 1.2;  // ms: the engine's bound; what a frame takes beside the replayed submit
+    static const bool sixty = std::getenv("NX_FPS_CAP") && std::atoi(std::getenv("NX_FPS_CAP")) > 30;
+    const int cap = perf_frame_cap();  // 0 at 30 and at 60: held by the present interval
+    return std::max(1.0, kLowersAt / (1000.0 / (cap > 0 ? cap : sixty ? 60 : 30) - kBeside));
+}
 
 bool profile_on() {
     static const bool on = [] {
@@ -62,7 +77,11 @@ uint64_t read_sysfs(const char* path) {
 
 bool gpu_busy_on() { return profile_on() || feed_on(); }
 
-double gpu_time_scale() { return feed_on() ? g_scale.load(std::memory_order_relaxed) : 1.0; }
+double gpu_time_scale() { return feed_on() ? g_scale.load(std::memory_order_relaxed) * stretch() : 1.0; }
+
+void gpu_busy_scene(uint32_t width, uint32_t height) {
+    g_scene_w.store(width, std::memory_order_relaxed), g_scene_h.store(height, std::memory_order_relaxed);
+}
 
 void gpu_busy_part_begin(uint32_t slot, uint32_t part, VkCommandBuffer cb) {
     if (!gpu_busy_on() || slot >= kSlots || part >= kParts) return;
@@ -111,7 +130,10 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
     if (last > first) g_span_ns += double(last - first) * g_period_ns;
     if (replay && slot_ns > 0) perf_gpu_time(uint64_t(slot_ns));
     if (feed_on() && replay && replay_ns && slot_ns > 0) {
-        constexpr double kKeep = 0.9;  // ~10 frames: the engine's own averaging does the rest
+        // ~10 frames: the engine's own averaging does the rest. Fewer when it is to hold a rate: it goes 1% per frame, and
+        // what it learns late it overshoots by.
+        const double kKeep = perf_hold_fps() ? 0.6 : 0.9;
+        if (const uint32_t h = g_scene_h.load(std::memory_order_relaxed)) g_scene_n++, g_scene_sum += h, g_scene_low = std::min(g_scene_low, h);
         g_feed_gpu_ns = g_feed_gpu_ns ? kKeep * g_feed_gpu_ns + (1 - kKeep) * slot_ns : slot_ns;
         g_feed_replay_ns = g_feed_replay_ns ? kKeep * g_feed_replay_ns + (1 - kKeep) * double(replay_ns) : double(replay_ns);
         g_scale.store(std::clamp(g_feed_gpu_ns / g_feed_replay_ns, 0.05, 8.0), std::memory_order_relaxed);
@@ -120,9 +142,13 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
 
 void gpu_busy_log(uint64_t frames) {
     if (!gpu_busy_on() || !frames) return;
-    if (feed_on() && g_feed_logs++ % 10 == 0)
-        log("gpu time feed: GPU %.2f ms, replay %.2f ms per frame: report timestamps x%.2f", g_feed_gpu_ns / 1e6,
-            g_feed_replay_ns / 1e6, g_scale.load());
+    if (feed_on() && g_feed_logs++ % 10 == 0) {
+        log("gpu time feed: GPU %.2f ms, replay %.2f ms per frame: report timestamps x%.2f (of that x%.2f to hold the frame "
+            "rate); the 3D scene at %ux%u, %.0f lines on average, %u at least", g_feed_gpu_ns / 1e6,
+            g_feed_replay_ns / 1e6, gpu_time_scale(), stretch(), g_scene_w.load(), g_scene_h.load(),
+            g_scene_n ? double(g_scene_sum) / double(g_scene_n) : 0.0, g_scene_n ? g_scene_low : 0);
+        g_scene_n = g_scene_sum = 0, g_scene_low = UINT32_MAX;
+    }
     if (!profile_on()) {
         g_busy_ns = g_span_ns = g_present_ns = 0, g_parts = g_not_ready = 0;
         return;
