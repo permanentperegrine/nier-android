@@ -265,6 +265,7 @@ public:
         file_ = plat::fopen_utf8(path, "ab");
         if (file_ && std::fseek(file_, 0, SEEK_END) == 0 && std::ftell(file_) > (6 << 20) && std::strcmp(name, kProgress) == 0) {
             std::fclose(file_);
+            std::rename(path.c_str(), (path.substr(0, path.size() - 4) + "-before.txt").c_str());  // the last one is kept
             file_ = plat::fopen_utf8(path, "wb");
         }
         if (!file_) log("live: cannot write Download/%s", name);
