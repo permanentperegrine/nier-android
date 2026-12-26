@@ -32,6 +32,8 @@ public:
     const MapIcons& icons() const { return icons_; }
     void teach(const std::map<uint32_t, std::vector<MapQuad>>& looks) { icons_.teach(looks); }
     void set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top, bool sure = false) { icons_.set_markers(markers, scale, left, top, sure); }
+    void remember(std::vector<std::vector<MapPiece>> maps) { icons_.remember(std::move(maps)); }
+    void piece_picture(uint64_t part, uint64_t picture) { icons_.picture(part, picture); }
     bool turns() const { return follows_; }    // the map is known to turn with the camera
     // Else a mark, around its own middle. The open world's map is of many pieces that are around theirs too, so the size
     // tells: marks are up to some 190 wide.
