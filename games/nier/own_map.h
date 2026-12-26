@@ -30,6 +30,7 @@ public:
 
     bool live() const { return live_; }        // the last frame's own, not kept ones
     const MapIcons& icons() const { return icons_; }
+    void teach(const std::map<uint32_t, std::vector<MapQuad>>& looks) { icons_.teach(looks); }
     void set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top, bool sure = false) { icons_.set_markers(markers, scale, left, top, sure); }
     bool turns() const { return follows_; }    // the map is known to turn with the camera
     // Else a mark, around its own middle. The open world's map is of many pieces that are around theirs too, so the size

@@ -63,6 +63,10 @@ public:
     };
     MarkerCounts markers() const;
     std::vector<uint64_t> kind_pictures() const;
+    // The looks learned so far, for the next start of the game (map_looks.h); empty while the places are not lined up. And
+    // those from an earlier one, for the kinds that are not known yet.
+    std::map<uint32_t, std::vector<MapQuad>> learned() const;
+    void teach(const std::map<uint32_t, std::vector<MapQuad>>& looks);
 
     // The icons and areas with a known place, and the player, on the plane of the map's pictures: for the recordings.
     struct Known {
@@ -129,6 +133,7 @@ private:
     };
     struct Kind {
         std::vector<MapQuad> look;  // around its place, on the screen
+        bool taught = false;        // the look is from an earlier start
         std::map<uint64_t, bool> drawn;  // those that were inside the window: whether the game drew them
         bool shown() const;
     };

@@ -33,6 +33,7 @@ constexpr int kSettled = 30, kGone = 30, kDone = 5, kSeen = 45;  // frames
 constexpr int kForget = 90;          // frames
 
 constexpr double kOff = 24, kAgree = 3;  // on the plane: how far the list's places may be off, and how much that may differ
+constexpr double kSureOff = 12;      // as kOff, when the scale is known
 constexpr double kCell = 32;         // more than either
 constexpr double kThere = 3;         // a drawn icon this near to a place of the list is the one of the list
 constexpr double kCovers = 25;       // on the plane: one that is kept this near is
@@ -101,7 +102,8 @@ void MapIcons::set_markers(const std::vector<MapMarker>& markers, double scale, 
         const size_t places = size_t(std::unique(with.begin(), with.end()) - with.begin());
         if (places > most && 2 * n >= icons) most = places, best = {sum.x / double(n), sum.y / double(n)};
     }
-    if (most >= (sure ? 2 : 3)) shift_ = best, agree_ = int(most);
+    // One is enough when it is only off by what the camera's height makes it.
+    if (most >= (!sure ? 3 : std::hypot(best.x, best.y) < kSureOff ? 1 : 2)) shift_ = best, agree_ = int(most);
     aligned_ = sure || agree_;
     for (Marker& m : now) m.at.x += shift_.x, m.at.y += shift_.y, near(m.at, kCovers, [&](const Icon&, const Place&) { m.covered = true; });
     if (aligned_) markers_ = std::move(now);
@@ -110,6 +112,7 @@ void MapIcons::set_markers(const std::vector<MapMarker>& markers, double scale, 
 
 bool MapIcons::Kind::shown() const {
     const auto n = std::count_if(drawn.begin(), drawn.end(), [](const auto& d) { return d.second; });
+    if (taught && drawn.empty()) return true;
     return !look.empty() && n > 0 && 2 * size_t(n) >= drawn.size();
 }
 
@@ -138,9 +141,9 @@ void MapIcons::look_at_markers(const std::vector<MapQuad>& marks, const float* m
         }
         if (!look.empty()) {
             Kind& kind = kinds_[k.kind];
-            if (kind.look.size() == look.size())
+            if (kind.look.size() == look.size() && !kind.taught)
                 for (size_t n = 0; n < look.size(); n++) look[n].alpha = std::max(look[n].alpha, kind.look[n].alpha);
-            kind.look = std::move(look), kind.drawn[k.id] = true;
+            kind.taught = false, kind.look = std::move(look), kind.drawn[k.id] = true;
             absent_.erase(k.id);
         } else if (++absent_[k.id] > kSeen) {
             kinds_[k.kind].drawn[k.id] = false;
@@ -213,6 +216,18 @@ std::vector<uint64_t> MapIcons::kind_pictures() const {
     for (const auto& [k, kind] : kinds_)
         for (const MapQuad& q : kind.look) out.push_back(q.picture);
     return out;
+}
+
+std::map<uint32_t, std::vector<MapQuad>> MapIcons::learned() const {
+    std::map<uint32_t, std::vector<MapQuad>> out;
+    for (const auto& [k, kind] : kinds_)
+        if (agree_ && kind.shown()) out[k] = kind.look;
+    return out;
+}
+
+void MapIcons::teach(const std::map<uint32_t, std::vector<MapQuad>>& looks) {
+    for (const auto& [k, look] : looks)
+        if (Kind& kind = kinds_[k]; kind.look.empty()) kind.look = look, kind.taught = true;
 }
 
 std::vector<MapQuad> MapIcons::rest(const std::vector<MapQuad>& maps) const {
