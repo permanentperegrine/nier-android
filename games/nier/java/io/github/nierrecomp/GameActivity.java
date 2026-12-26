@@ -21,13 +21,21 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private SecondScreen second;
     private boolean started;
     private PowerSampler power;
+    private boolean backMenu;
+    private android.app.Dialog menu;  // the settings on the game's own screen, where there is no second one
 
     @Override
     protected void onCreate(Bundle state) {
+        java.util.Map<String, String> config = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt"));
+        backMenu = !"0".equals(config.get("NX_BACK_MENU"));
+        try {
+            android.system.Os.setenv("NX_BACK_MENU", backMenu ? "1" : "0", true);  // the runtime then leaves Back to us
+        } catch (android.system.ErrnoException e) {
+            Log.w(TAG, "back button", e);
+        }
         super.onCreate(state);
         Live.load();
-        String on = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt")).get("NX_SECOND_SCREEN");
-        if ("0".equals(on)) return;
+        if ("0".equals(config.get("NX_SECOND_SCREEN"))) return;
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
     }
 
@@ -48,6 +56,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         power = null;
         if (displays != null) displays.unregisterDisplayListener(this);
         close();
+        closeMenu();
         super.onStop();
     }
 
@@ -55,6 +64,54 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     protected void onDestroy() {
         close();
         super.onDestroy();
+    }
+
+    /**
+     * Back shows the settings and hides them again. The runtime sees every key first and only leaves this one to us. The
+     * game goes on, and keeps the controller: the menu is for the fingers.
+     */
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK || !backMenu) return super.dispatchKeyEvent(e);
+        if (e.getAction() == android.view.KeyEvent.ACTION_UP && !e.isCanceled()) toggleMenu();
+        return true;
+    }
+
+    void toggleMenu() {
+        if (second != null && second.isShowing()) {
+            second.toggleMenu();
+            return;
+        }
+        if (menu != null) {
+            closeMenu();
+            return;
+        }
+        android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        GameMenu view = new GameMenu(this, new Runnable() {
+            @Override
+            public void run() { closeMenu(); }
+        });
+        view.open();
+        d.setContentView(view);
+        d.setCancelable(false);
+        android.view.Window w = d.getWindow();
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        int high = getWindow().getDecorView().getHeight();
+        w.setLayout(high, high);
+        w.setGravity(android.view.Gravity.END);
+        d.show();
+        menu = d;
+    }
+
+    private void closeMenu() {
+        if (menu == null) return;
+        try {
+            menu.dismiss();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "menu: dismiss", e);
+        }
+        menu = null;
     }
 
     /** The display for the panel: one Android offers for presentations, else any other than the game's own. */
@@ -81,7 +138,12 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         if (d == null) return;
         try {
             SecondScreen s = new SecondScreen(this, d);
+            s.whenBack = backMenu ? new Runnable() {
+                @Override
+                public void run() { toggleMenu(); }
+            } : null;
             s.show();
+            closeMenu();
             second = s;
             String line = "second screen: shown on display " + d.getDisplayId() + " (" + d.getName() + ", "
                     + d.getMode().getPhysicalWidth() + "x" + d.getMode().getPhysicalHeight() + ")";

@@ -185,6 +185,12 @@ int32_t on_input(android_app*, AInputEvent* e) {
     int32_t type = AInputEvent_getType(e);
     int32_t src = AInputEvent_getSource(e);
     if (type == AINPUT_EVENT_TYPE_KEY) {
+        // NX_BACK_MENU=1 (set by the activities that have one): Back is the activity's, for its menu, not the minus button.
+        static const bool menu = [] {
+            const char* m = std::getenv("NX_BACK_MENU");
+            return m && m[0] == '1';
+        }();
+        if (menu && AKeyEvent_getKeyCode(e) == AKEYCODE_BACK) return 0;
         uint64_t b = key_to_button(AKeyEvent_getKeyCode(e));
         if (!b) return 0;
         g_gamepad = true;

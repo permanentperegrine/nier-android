@@ -62,6 +62,9 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(setting_history_test tests/setting_history_test.cpp)
     target_include_directories(setting_history_test PRIVATE runtime/src)
     add_test(NAME setting_history COMMAND setting_history_test)
+    add_executable(live_settings_test tests/live_settings_test.cpp runtime/src/nvn/nvn_live_settings.cpp)
+    target_include_directories(live_settings_test PRIVATE runtime/src)
+    add_test(NAME live_settings COMMAND live_settings_test)
     add_executable(address_map_test tests/address_map_test.cpp)
     target_include_directories(address_map_test PRIVATE runtime/src/nvn)
     add_test(NAME address_map COMMAND address_map_test)
@@ -197,6 +200,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_gpu_busy.cpp
     runtime/src/nvn/nvn_gpu_trail.cpp
     runtime/src/nvn/nvn_perf_test.cpp
+    runtime/src/nvn/nvn_live_settings.cpp
     runtime/src/nvn/nvn_window_grab.cpp
     runtime/src/nvn/nvn_ui_quads.cpp
     runtime/src/nvn/nvn_gpu_probe.cpp

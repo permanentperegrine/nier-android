@@ -13,6 +13,7 @@
 #include <cstring>
 #include <vector>
 
+#include "nvn_live_settings.h"
 #include "nvn_vk.h"
 #include "platform.h"
 #include "touch_layout.h"
@@ -448,10 +449,7 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     plat::OverlayShape shapes[kOverlayMax];
     size_t count = plat::touch_overlay(shapes, kOverlayMax);
     // NX_SHOW_FPS=1 (the launcher's FPS counter, off by default): presents over the last second, top left.
-    static const bool show_fps = [] {
-        const char* e = std::getenv("NX_SHOW_FPS");
-        return e && e[0] == '1';
-    }();
+    const bool show_fps = live(Live::ShowFps) != 0;
     if (show_fps && count < kOverlayMax) {
         static uint64_t t0 = plat::monotonic_ns(), frames = 0;
         static uint32_t fps = 0;

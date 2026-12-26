@@ -47,6 +47,18 @@ final class Live {
 
     private static native void battery(long current, int millivolts, int percent, int tenthsCelsius, boolean plugged);
 
+    private static native int ask(String name, String value);
+
+    private static native int test();
+
+    static final int LATER = 0, NOW = 1, RESTART = 2;
+
+    /** Gives one of the settings (NX_...) another value: NOW, or only from the next start on; LATER: not yet possible. */
+    static int set(String name, String value) { return loaded ? ask(name, value) : LATER; }
+
+    /** The performance test that is on, 0: none, -1: not known yet. */
+    static int testMode() { return loaded ? test() : -1; }
+
     static String read() { return loaded ? state() : ""; }
 
     /** The battery's state once a second, for the log and the performance test (runtime power_log.cpp). */

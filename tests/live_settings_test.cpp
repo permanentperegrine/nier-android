@@ -1,0 +1,36 @@
+// The switches that change while the game runs (nvn_live_settings.h).
+#include <cstdio>
+#include <cstdlib>
+
+#include "nvn/nvn_live_settings.h"
+
+using namespace nx::nvn;
+
+static void check(bool ok, const char* what) {
+    if (ok) return;
+    std::printf("failed: %s\n", what);
+    std::exit(1);
+}
+
+int main() {
+#if defined(_WIN32)
+    _putenv_s("NX_FPS_CAP", "60"), _putenv_s("NX_SKIP_HIDDEN", "2"), _putenv_s("NX_NIER_MIN_SCALE", "0.8333");
+#else
+    setenv("NX_FPS_CAP", "60", 1), setenv("NX_SKIP_HIDDEN", "2", 1), setenv("NX_NIER_MIN_SCALE", "0.8333", 1);
+#endif
+    check(live(Live::SkipHidden) == 2 && live(Live::MinScale) == 8333, "the environment's");
+    check(live(Live::Shadows) == 1 && live(Live::TrailSplit) == 1 && live(Live::MapRate) == 60 && live(Live::Test) == 0, "unset ones");
+    check(live_take().empty(), "nothing asked for");
+    check(live_ask("NX_PERF_TEST", "3") == LiveAnswer::Taken, "the flicker test");
+    check(live(Live::Test) == 0 && live_asked(Live::Test) == 3, "not before it is taken");
+    auto c = live_take();
+    check(c.size() == 1 && c[0].which == Live::Test && c[0].from == 0 && c[0].to == 3 && live(Live::Test) == 3, "taken");
+    check(live_take().empty(), "only once");
+    live_ask("NX_SHADOWS", "0"), live_ask("NX_SHADOWS", "1");
+    check(live_take().empty(), "there and back is no change");
+    check(live_ask("NX_REPLAY_THREAD", "1") == LiveAnswer::Restart, "not one of them");
+    check(live_ask("NX_FPS_CAP", "40") == LiveAnswer::Taken && live_ask("NX_FPS_CAP", "30") == LiveAnswer::Restart, "30 fps is a mode of the game");
+    check(live_asked(Live::FpsCap) == 40, "a refused one changes nothing");
+    check(live_ask("NX_PERF_TEST", "2") == LiveAnswer::Taken, "the power test, from 60 fps");
+    std::puts("ok");
+}

@@ -37,6 +37,7 @@
 #include "logo_file.h"
 #include "map_looks.h"
 #include "map_store.h"
+#include "nvn/nvn_live_settings.h"
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
@@ -840,14 +841,13 @@ void watch_quads() {
     const float half = kMapSide / 2, border[4] = {kMapX - half, kMapY - half, kMapX + half, kMapY + half};
     std::copy(border, border + 4, w.border);
     // The launcher's "Main screen minimap": hidden, but only while the second screen is there to show one.
-    if (const char* e = std::getenv("NX_HIDE_MINIMAP"); e && e[0] == '1') {
-        w.hidden = w.wanted;
-        // The log of what was picked up is above the minimap: its newest line at 608, older ones 30 higher each. Where
+    w.hidden = [] { return nvn::live(nvn::Live::HideMinimap) && plat::monotonic_ns() < g_own_until.load(); };
+    {
+        // While it is, that is. The log of what was picked up is above the minimap: its newest line at 608, older ones 30 higher each. Where
         // there is no minimap the game has it at 818, in the corner, and so it is here without one.
         w.move.vs[0] = w.vs, w.move.vs[1] = "379716faf61494b4";  // its marks, and text
         w.move.depth = 2.56607f;
         w.move.top = 400, w.move.bottom = 623, w.move.down = 818 - 608;
-        log("live: the game's minimap is hidden while the second screen shows one");
     }
     w.spot_wanted = [] { return plat::monotonic_ns() < g_logo_until.load(); };
     w.spot = logo_spot;
@@ -1291,7 +1291,21 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_battery(JNIEnv*
 
 // Whether the player can mark moments: only while one of the performance tests is on.
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_marking(JNIEnv*, jclass) {
-    return nx::nvn::perf_test_mode() != 0 ? JNI_TRUE : JNI_FALSE;
+    return nx::g_frame.load() && nx::nvn::perf_test_mode() != 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+// The menu's settings (GameMenu.java), not before the first frame: config.txt may not have been read until then. ask: 1 on
+// with the next frame, 2 only from the next start on, 0 not yet possible. test: which one is on or about to be, -1 not yet known.
+extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_ask(JNIEnv* env, jclass, jstring name, jstring value) {
+    if (!nx::g_frame.load()) return 0;
+    const char *n = env->GetStringUTFChars(name, nullptr), *v = env->GetStringUTFChars(value, nullptr);
+    const bool taken = n && v && nx::nvn::live_ask(n, v) == nx::nvn::LiveAnswer::Taken;
+    if (n) env->ReleaseStringUTFChars(name, n);
+    if (v) env->ReleaseStringUTFChars(value, v);
+    return taken ? 1 : 2;
+}
+extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_test(JNIEnv*, jclass) {
+    return nx::g_frame.load() ? nx::nvn::live_asked(nx::nvn::Live::Test) : -1;
 }
 
 // Marks this moment in the log (nx::mark).

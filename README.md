@@ -72,6 +72,10 @@ and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle lan
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
+**Back** during play opens these settings on the second screen, or beside the game where there is none, while the game
+goes on. The performance test and most of the graphics settings change at once, the others with the next start. If your
+controller has no other minus button, set **Back button in the game** to it.
+
 With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place and the test's settings of the
 seconds before.

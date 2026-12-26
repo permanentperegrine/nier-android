@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "nvn_draw_state.h"
+#include "nvn_live_settings.h"
 #include "nvn_readback.h"
 #include "platform.h"
 
@@ -119,6 +120,8 @@ struct Found {
 std::map<std::string, Found> g_found;
 std::atomic<int> g_recordings{0};
 std::atomic<bool> g_comparing{false};
+bool g_restarted = false;  // under g_lock: the test was switched, and has not begun anew yet
+uint64_t g_from = 0;       // the first submit since then
 
 // The submit's targets, in the order of the last draw into each.
 struct Target {
@@ -733,6 +736,7 @@ void compare_kept() {
 }
 
 void picture_seen(const Copy& c) {
+    if (c.of < g_from) return;
     if (c.raw) {
         const auto* p = reinterpret_cast<const uint8_t*>(c.r.texels);
         for (const auto& f : g_frames)
@@ -923,12 +927,33 @@ void choose_snaps() {
 }  // namespace
 
 bool flicker_test_on() {
-    static const bool on = std::getenv("NX_PERF_TEST") && std::getenv("NX_PERF_TEST")[0] == '3';
-    return on;
+    return live(Live::Test) == 3;
+}
+// The copies stay: the GPU may still write into them. What they hold is not looked at (g_from).
+static void forget() {
+    g_screens.clear(), g_frames.clear(), g_snaps.clear();
+    g_keep = g_rest = 0;
+    g_after.clear(), g_before.clear(), g_guilty.clear();
+}
+void flicker_restart() {
+    std::lock_guard lk(g_lock);
+    forget();
+    g_restarted = true;
 }
 void flicker_begin_submit(uint64_t serial) {
     if (!flicker_test_on()) return;
     std::lock_guard lk(g_lock);
+    if (g_restarted && !g_comparing) {  // a comparison still at work counts with those before
+        forget();  // that comparison may have left where to look next
+        g_restarted = false, g_from = serial, g_recordings = 0;
+        std::lock_guard found(g_found_lock);
+        g_found.clear();
+        log("flicker test: ready, up to %d recordings", kMost);
+    }
+    if (g_restarted) {
+        g_serial = serial, g_targets.clear();
+        return;
+    }
     collect();
     if (g_rest) g_rest--;
     g_serial = serial, g_targets.clear(), g_order = 0, g_tiles = {};

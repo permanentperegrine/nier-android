@@ -56,8 +56,8 @@ VkDevice g_fault_device = VK_NULL_HANDLE;
 PFN_vkGetDeviceFaultInfoEXT g_fault_info = nullptr;
 
 bool trail_on() {
+    if (perf_test_on()) return true;
     static const bool on = [] {
-        if (perf_test_on()) return true;
         const char* e = std::getenv("NX_GPU_TRAIL");
 #if defined(__ANDROID__)
         return e ? e[0] == '1' : plat::kDiagnostics;

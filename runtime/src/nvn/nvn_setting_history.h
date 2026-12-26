@@ -36,6 +36,12 @@ public:
         return out;
     }
 
+    // Another test, whose settings have the same numbers.
+    void clear() {
+        std::lock_guard lk(lock_);
+        changes_.clear();
+    }
+
 private:
     static constexpr size_t kKept = 32;
     struct Change {

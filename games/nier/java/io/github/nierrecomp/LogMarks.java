@@ -10,10 +10,11 @@ import java.util.ArrayDeque;
 
 /**
  * The moments the player marked (SecondScreen.Marker, "MARK 1: ..." in nx.log). The exported logs only hold the end of a
- * long nx.log, so its marks go in from all of it, and with the lines around them where the end no longer has those.
+ * long nx.log, so its marks go in from all of it, and with the lines around them where the end no longer has those. What
+ * the player changed in the menu meanwhile (GameMenu, "SETTING: ...") goes in between them, in order.
  */
 final class LogMarks {
-    static final String START = "MARK ";
+    static final String START = "MARK ", SETTING = "SETTING: ";
     private static final int BEFORE = 150, AFTER = 30, LINE = 400;  // the log writes some 12 lines a second
 
     private LogMarks() {}
@@ -31,6 +32,7 @@ final class LogMarks {
                 boolean gone = at < cut;
                 at += line.length() + 1;
                 boolean mark = line.startsWith(START);
+                if (line.startsWith(SETTING)) marks.append(line).append('\n');
                 if (!mark && !gone && after == 0) continue;
                 String s = line.length() > LINE ? line.substring(0, LINE) + "..." : line;
                 if (mark) {

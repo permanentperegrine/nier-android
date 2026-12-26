@@ -160,11 +160,7 @@ uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of) {
     return h | 1;
 }
 bool skip_hidden_possible() {
-    static const bool v = [] {
-        const char *set = std::getenv("NX_SKIP_HIDDEN"), *test = std::getenv("NX_PERF_TEST");
-        return (set && (set[0] == '1' || set[0] == '2')) || (test && test[0] == '1');
-    }();
-    return v;
+    return !render_pass_objects();
 }
 
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {

@@ -28,5 +28,7 @@ int main() {
     s = h.between(100 + 990 * 8, 100 + 1000 * 8);
     check(s.size() == 10 && s.front().setting == 0 && s.back().setting == 4, "the latest are kept");
     check(h.between(0, 1'000'000).size() == 32, "old ones are forgotten");
+    h.clear();
+    check(h.between(0, 1'000'000).empty(), "none of the test before");
     std::puts("ok");
 }

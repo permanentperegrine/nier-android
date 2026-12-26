@@ -19,7 +19,9 @@ struct SkipDraw {
 bool skip_hidden_on();
 bool skip_shadows_on();  // the shadow maps as well
 uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of);
-bool skip_hidden_possible();  // on, or the speed test may turn it on: pipelines leave depth writes to set_dynamic
+// Whether it can be turned on: pipelines then leave depth writes to set_dynamic. The same for the whole session, as they are
+// made once. Core in Vulkan 1.3, which the devices without render pass objects have.
+bool skip_hidden_possible();
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial);  // no pass open
 bool skip_draw(const SkipDraw& d);                            // true: leave it out
 bool skip_unseen();                                           // it is drawn for its test only: no depth is to be written

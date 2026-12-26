@@ -15,6 +15,7 @@
 
 #include "nvn_flicker_test.h"
 #include "nvn_hidden_test.h"
+#include "nvn_live_settings.h"
 #include "nvn_skip_hidden.h"
 #include "nvn_input_watch.h"
 #include "nvn_draw_state.h"
@@ -497,11 +498,7 @@ bool shadow_draw_skipped(const Targets& t) {
 
 // NX_DISABLE_BLOOM=1 (the launcher's "Post-procesado: desactivado"): no draws into bloom/blur mip chains.
 bool bloom_draw_skipped(const Targets& t) {
-    static const bool off = [] {
-        const char* e = std::getenv("NX_DISABLE_BLOOM");
-        return e && (e[0] == '1' || std::strcmp(e, "true") == 0);
-    }();
-    if (!off) return false;
+    if (!live(Live::NoBloom)) return false;
     if (t.color_count > 0 && t.views.level[0] > 0) return true;
     return false;
 }
