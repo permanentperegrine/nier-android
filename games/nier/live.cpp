@@ -892,19 +892,36 @@ void poll_markers() {
     for (const StoredMarker& m : stored) markers.push_back({double(m.x), double(m.z), m.kind(), m.id()});
     MapIcons::MarkerCounts c;
     bool sure = false;
+    double at_x = 0, at_z = 0;
+    std::map<uint32_t, std::vector<MapQuad>> looks;
     {
         std::lock_guard lk(g_own_lock);
         WorldFit fit = g_fit;
         if (g_fit_of != g_own.icons().clears() || !fit.solve(kMapScale)) return;
         g_own.set_markers(markers, fit.scale, fit.left, fit.top, fit.sure);
         sure = fit.sure;
-        c = g_own.icons().markers();
+        c = g_own.icons().markers(), looks = g_own.icons().learned();
+        at_x = (g_own.icons().player_x() - fit.left - c.off_x) / fit.scale, at_z = (g_own.icons().player_y() - fit.top - c.off_y) / fit.scale;
     }
     static uint64_t reported = 0;
     if (const uint64_t now = plat::monotonic_ns(); now - reported > 20'000 * kMs) {
         reported = now;
         log("live: own map: icons from the game's list: %d listed, their places %s, %d agree (off by %.1f %.1f), %d of %d kinds known, %d shown, %d not drawn by the game",
             c.listed, sure ? "known" : "not sure", c.agree, c.off_x, c.off_y, c.known_kinds, c.kinds, c.shown, c.refused);
+        // How far the nearest of each list is, for the kinds that were not seen yet.
+        std::string line;
+        for (int l = 0; l < kStoreLists; l++) {
+            const StoredMarker* nearest = nullptr;
+            const auto far = [&](const StoredMarker& m) { return std::hypot(double(m.x) - at_x, double(m.z) - at_z); };
+            for (const StoredMarker& m : stored)
+                if (m.list == l && (!nearest || far(m) < far(*nearest))) nearest = &m;
+            if (!nearest) continue;
+            char part[96];
+            std::snprintf(part, sizeof part, "%s list %d%s %.0f m (%.0f %.0f)", line.empty() ? "" : ",", l, looks.count(nearest->kind()) ? "" : " unseen",
+                          far(*nearest), double(nearest->x), double(nearest->z));
+            line += part;
+        }
+        log("live: own map: the player is at %.0f %.0f; the nearest of%s", at_x, at_z, line.c_str());
     }
 }
 
