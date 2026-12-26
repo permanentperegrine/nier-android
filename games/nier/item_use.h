@@ -5,6 +5,10 @@
 #include <cstdint>
 #include <functional>
 
+namespace nx {
+struct CPU;
+}
+
 namespace nier::use {
 
 // Offsets in the main module.
@@ -27,6 +31,11 @@ enum Answer { kNone, kWaiting, kUsed, kRefused, kPaused };
 void install();              // once, before the game starts
 bool ready();                // whether items can be used from the panel
 void request(uint32_t id);   // from any thread
+// The same for something else than an item: `work` gets the address of the one played, on the game's thread, and says whether
+// it was done. `id` is for answer().
+using Work = std::function<bool(nx::CPU&, uint64_t player)>;
+void request_work(uint32_t id, Work work);
+void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word);  // gear_use.h, called by install()
 bool paused();               // whether a menu or the pause screen has stopped the game. From any thread; cheap
 uint64_t player();           // the address of the one played, as of the last frame of play, or 0. From any thread; cheap
 bool player_present();       // whether the game has had someone to play for a second, in play. From any thread; cheap

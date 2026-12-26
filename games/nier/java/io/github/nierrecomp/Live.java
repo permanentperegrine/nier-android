@@ -27,6 +27,8 @@ final class Live {
 
     private static native void use(int id);
 
+    private static native void change(int what, int set, int slot, int id);
+
     private static native boolean paused();
 
     private static native boolean scene();
@@ -117,6 +119,15 @@ final class Live {
 
     /** Has the game use one of the player's items; what became of it is in the next states. */
     static void useItem(int id) { if (loaded) use(id); }
+
+    /** Takes the first or the second set of weapons (0, 1) in hand. */
+    static void useSet(int set) { if (loaded) change(0, set, 0, 0); }
+
+    /** Puts a weapon in a set, 0: none; slot: 0 for light attacks, 1 for heavy ones. */
+    static void equip(int set, int slot, int weapon) { if (loaded) change(1, set, slot, weapon); }
+
+    /** Takes one of the three sets of chips (0 to 2). */
+    static void useChips(int loadout) { if (loaded) change(2, 0, 0, loadout); }
 
     /** Whether a held finger marks moments: only while one of the performance tests is on. */
     static boolean canMark() { return loaded && marking(); }
@@ -403,8 +414,11 @@ final class Live {
         final List<String[]> quests = new ArrayList<>();  // name, text, state (SecondScreen.QUESTS), number
         final List<String[]> weapons = new ArrayList<>(), programs = new ArrayList<>();  // name, level, id
         final List<String[]> chips = new ArrayList<>();  // name, cost, "101": the loadouts that have it, id
-        final List<String[]> sets = new ArrayList<>();   // the two weapons' ids, "0": none; two sets or, with nobody to play, none
+        // The light and the heavy weapon's ids, "0": none, "-": 9S has no heavy one; "1" if in use; "1" if it can be changed.
+        // Two sets or, with nobody to play, none.
+        final List<String[]> sets = new ArrayList<>();
         int loadout = -1;  // the one in use, -1: not known
+        String loadouts = "000", fists = "";  // "101": the loadouts that can be taken; the game's name for having no weapon
 
         void parse(String text) {
             status = "";
@@ -416,6 +430,8 @@ final class Live {
             chips.clear();
             sets.clear();
             loadout = -1;
+            loadouts = "000";
+            fists = "";
             for (String row : text.split("\n")) {
                 String[] f = row.split("\t", -1);
                 if (f[0].equals("status") && f.length > 1) status = f[1];
@@ -424,8 +440,11 @@ final class Live {
                     items.add(new String[] {name(f[1], f[3]), f[2], f[4], f[1], f[5]});
                 else if (f[0].equals("quest") && f.length > 4)
                     quests.add(new String[] {f[3].isEmpty() ? "Quest " + f[1] : f[3], f[4], f[2], f[1]});
-                else if (f[0].equals("loadout") && f.length > 1) loadout = Integer.parseInt(f[1]);
-                else if (f[0].equals("set") && f.length > 2) sets.add(new String[] {f[1], f[2]});
+                else if (f[0].equals("loadout") && f.length > 2) {
+                    loadout = Integer.parseInt(f[1]);
+                    loadouts = f[2];
+                } else if (f[0].equals("set") && f.length > 4) sets.add(new String[] {f[1], f[2], f[3], f[4]});
+                else if (f[0].equals("fists") && f.length > 1) fists = f[1];
                 else if (f[0].equals("weapon") && f.length > 3)
                     weapons.add(new String[] {f[3].isEmpty() ? "Weapon " + f[1] : f[3], f[2], f[1]});
                 else if (f[0].equals("program") && f.length > 3)
