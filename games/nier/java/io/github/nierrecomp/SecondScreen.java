@@ -694,6 +694,13 @@ final class SecondScreen extends Presentation {
             return id.equals("0") ? "-" : "Program " + id;
         }
 
+        /** Whether the pod that a tap would change has this program; with several pods and none chosen, whether any has it. */
+        private boolean inPod(String program) {
+            String one = podToFill();
+            for (String[] p : live.pods) if ((one == null || p[2].equals(one)) && p[1].equals(program)) return true;
+            return false;
+        }
+
         /** The pods in the list of programs, above them. */
         private int podRows() { return skillList == 0 ? live.pods.size() : 0; }
 
@@ -1274,7 +1281,7 @@ final class SecondScreen extends Presentation {
             for (String[] row : rows) {
                 if (y > itemsTop() - (ROW + 1) * u && y < listBottom())
                     if (row.length == 1) bar(c, 4 * u, w - 4 * u, y, true, row[0], "TAP");
-                    else bar(c, 4 * u, w - 4 * u, y, false, row[0], (skillList == 0 ? "Lv. " : "Cost ") + row[1]);
+                    else bar(c, 4 * u, w - 4 * u, y, skillList == 0 && inPod(row[2]), row[0], (skillList == 0 ? "Lv. " : "Cost ") + row[1]);
                 y += ROW * u;
             }
             c.restore();
