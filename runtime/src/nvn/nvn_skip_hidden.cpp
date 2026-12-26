@@ -1,21 +1,21 @@
 // NX_SKIP_HIDDEN=1, the launcher's "Skip hidden objects". In the city ruins of NieR about 55-70% of the draws that fill the
-// scene's depth and 40-50% of those into the shadow maps left no pixel, and 97-99% of them left none in the next frame either
-// (docs/nvn/android-perf/THOR-2612.md). Each costs the replay ~9 us and the GPU its vertices, twice for the scene: it is drawn once
-// for the depth and again for the light.
+// scene's depth left no pixel, and 97-99% of them left none in the next frame either (docs/nvn/android-perf/THOR-2612.md). Each costs
+// the replay ~9 us and the GPU its vertices, twice: it is drawn once for the depth and again for the light.
 //
-// An object is tested with an occlusion query in one submit of kEvery. One that left no pixel in kNeeded tests in a row is left out,
-// but for the submits in which it is tested again. So a thing that comes into view can show up some frames late: kEvery and the
-// submits its result is under way. To keep that rare:
-// - when several show up at once the camera is turning: everything is drawn for the next kShowAll submits;
-// - one that shows up after having been left out must stay hidden for twice as many tests before it is left out again;
-// - the lit scene leaves a draw out only when all objects with its mesh were left out of the depth in the same submit. Depth
-//   without light would be a black hole; without both, what is behind the object shows. All of them, because nothing says that
-//   the scene draws them in the same order as the depth.
-// Objects are told apart by their mesh and their number among those with the same mesh. When there are more or fewer of one mesh
-// than in the submit before, the numbers may have moved: all of them start again.
+// The objects of a mesh are tested with occlusion queries in one submit of kEvery. When none of them left a pixel in kNeeded tests in
+// a row they are left out, of the depth and of the lit scene, which must agree: depth without light would be a black hole. All
+// objects of the mesh, because the game may draw them in another order in the next frame, or in the other pass.
+// - The tests go on: the depth pass draws them without writing depth, and the scene still leaves them out. Build 57 drew them
+//   as always for that one frame, so a tree that came into view flashed: there for the test, gone until its result was known.
+//   Now a thing that comes into view is up to kEvery submits late, and those its result is under way.
+// - One that shows up after having been left out must stay hidden for four times as many tests before it is left out again.
+// - When several show up at once the camera is turning: everything is drawn for the next kShowAll submits.
+// - When there are more or fewer objects of a mesh than in the submit before, all of them start again.
+// Not the shadow maps: only 40-60 draws of a frame could be left out there, and a shadow that comes late shows as well.
 #include "nvn_skip_hidden.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <unordered_map>
 #include <vector>
 
@@ -28,7 +28,7 @@ using namespace vk;
 namespace {
 
 constexpr uint64_t kEvery = 4, kShowAll = 12;
-constexpr uint8_t kNeeded = 2, kNeededMost = 32;
+constexpr uint8_t kNeeded = 3, kNeededMost = 96;
 constexpr uint32_t kQueries = 2048;
 constexpr int kSlots = 6;             // submits whose results can be under way
 constexpr uint64_t kForgotten = 600;  // submits without the mesh
@@ -43,7 +43,7 @@ struct Mesh {
     std::vector<Thing> objects;
     uint64_t submit = 0;               // the last one it was drawn in
     uint32_t seen = 0, before = 0;     // how many of it in that submit so far, and in the one before
-    uint32_t left_out = 0;             // of those seen
+    bool left_out = false;             // in that submit
     uint64_t scene_submit = 0;
     uint32_t scene_seen = 0, scene_before = 0;
 };
@@ -73,9 +73,10 @@ uint64_t g_show_until = 0;
 Key g_testing{};
 uint32_t g_testing_object = 0;
 bool g_test_next = false;  // the draw skip_draw just let through
+bool g_unseen = false;     // and it is not to be seen
 
 struct {
-    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, tests = 0, appeared = 0, show_all = 0, mixed = 0;
+    uint64_t submits = 0, draws[3] = {}, left_out[3] = {}, tests = 0, appeared = 0, show_all = 0;
 } g_stats;
 
 void read_results() {
@@ -102,7 +103,7 @@ void read_results() {
                 o.hidden = std::min<uint8_t>(o.hidden + 1, o.needed);
                 continue;
             }
-            if (o.hidden >= o.needed) appeared++, o.needed = std::min<uint8_t>(o.needed * 2, kNeededMost);
+            if (o.hidden >= o.needed) appeared++, o.needed = std::min<uint8_t>(o.needed * 4, kNeededMost);
             o.hidden = 0;
         }
         g_stats.appeared += appeared;
@@ -112,11 +113,10 @@ void read_results() {
 
 void report() {
     const double n = double(g_stats.submits);
-    log("nvn: hidden objects per frame: left out %.0f of %.0f draws into shadow maps, %.0f of %.0f that fill the depth, %.0f of %.0f of the scene "
-        "(%.0f stay as another one with their mesh shows); %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames",
+    log("nvn: hidden objects per frame: left out %.0f of %.0f draws that fill the depth, %.0f of %.0f of the scene; %.0f tested, %.2f came into view, "
+        "everything drawn in %.0f%% of the frames",
         double(g_stats.left_out[1]) / n, double(g_stats.draws[1]) / n, double(g_stats.left_out[2]) / n, double(g_stats.draws[2]) / n,
-        double(g_stats.left_out[3]) / n, double(g_stats.draws[3]) / n, double(g_stats.mixed) / n, double(g_stats.tests) / n, double(g_stats.appeared) / n,
-        100.0 * double(g_stats.show_all) / n);
+        double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n);
     g_stats = {};
 }
 
@@ -125,10 +125,17 @@ uint64_t g_left_out = 0;  // in this submit
 }  // namespace
 
 bool skip_hidden_on() { return perf_skip_hidden(); }
+bool skip_hidden_possible() {
+    static const bool v = [] {
+        const char *set = std::getenv("NX_SKIP_HIDDEN"), *test = std::getenv("NX_PERF_TEST");
+        return (set && set[0] == '1') || (test && test[0] == '1');
+    }();
+    return v;
+}
 
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     static bool was = false;
-    g_test_next = false, g_slot = nullptr, g_left_out = 0;
+    g_test_next = g_unseen = false, g_slot = nullptr, g_left_out = 0;
     if (!skip_hidden_on()) {
         if (was) g_meshes.clear();
         was = false;
@@ -155,12 +162,10 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
 }
 
 bool skip_draw(const SkipDraw& d) {
-    g_test_next = false;
+    g_test_next = g_unseen = false;
     if (d.pass == SkipPass::None) return false;
     g_stats.draws[int(d.pass)]++;
-    // The scene looks for its object in the depth's.
-    const Key key{d.indices ^ (d.pass == SkipPass::Shadow ? d.target * 0x100000001B3ull : 0),
-                  (uint64_t(d.count) << 32 | uint32_t(d.base)) ^ uint64_t(d.instances) << 20};
+    const Key key{d.indices, (uint64_t(d.count) << 32 | uint32_t(d.base)) ^ uint64_t(d.instances) << 20};
     if (d.pass == SkipPass::Scene) {
         const auto it = g_meshes.find(key);
         if (it == g_meshes.end()) return false;
@@ -168,11 +173,7 @@ bool skip_draw(const SkipDraw& d) {
         if (m.scene_submit != g_submit) m.scene_before = m.scene_submit + 1 == g_submit ? m.scene_seen : 0, m.scene_submit = g_submit, m.scene_seen = 0;
         // More of them in the scene than in the depth: some draw no depth first.
         if (++m.scene_seen > m.seen || m.submit != g_submit || m.scene_before != m.before || !m.left_out) return false;
-        if (m.left_out != m.seen) {
-            g_stats.mixed++;
-            return false;
-        }
-        g_stats.left_out[3]++, g_left_out++;
+        g_stats.left_out[2]++, g_left_out++;
         return true;
     }
     Mesh& m = g_meshes[key];
@@ -182,28 +183,26 @@ bool skip_draw(const SkipDraw& d) {
             for (Thing& o : m.objects) o.life++, o.hidden = 0, o.tested = false;
             m.objects.resize(last);
         }
-        m.before = last, m.submit = g_submit, m.seen = 0, m.left_out = 0;
+        m.before = last, m.submit = g_submit, m.seen = 0;
+        m.left_out = last && g_submit >= g_show_until && std::all_of(m.objects.begin(), m.objects.end(), [](const Thing& o) { return o.hidden >= o.needed; });
     }
     const uint32_t n = m.seen++;
     if (n >= m.objects.size()) m.objects.resize(n + 1);
-    Thing& o = m.objects[n];
-    const bool due = (g_submit + (KeyHash{}(key) >> 20)) % kEvery == 0;  // all of a mesh at once: the scene needs them all
     const bool settled = n < m.before;
-    if (settled && o.hidden >= o.needed && !due && g_submit >= g_show_until) {
-        m.left_out++, g_left_out++;
-        g_stats.left_out[int(d.pass)]++;
-        return true;
-    }
-    if (settled && (due || !o.tested)) g_test_next = true, g_testing = key, g_testing_object = n;
-    return false;
+    if (settled && ((g_submit + (KeyHash{}(key) >> 20)) % kEvery == 0 || !m.objects[n].tested) && g_slot && g_slot->tests.size() < kQueries)
+        g_test_next = true, g_unseen = m.left_out, g_testing = key, g_testing_object = n;
+    if (!settled || !m.left_out) return false;
+    g_stats.left_out[1] += !g_test_next, g_left_out += !g_test_next;
+    return !g_test_next;
 }
+
+bool skip_unseen() { return g_unseen; }
 
 uint64_t skip_left_out() { return g_left_out; }
 
 int32_t skip_test_begin(VkCommandBuffer cb) {
     if (!g_test_next) return -1;
     g_test_next = false;
-    if (!g_slot || g_slot->tests.size() >= kQueries) return -1;
     Thing& o = g_meshes[g_testing].objects[g_testing_object];
     o.tested = true;
     p_vkCmdBeginQuery(cb, g_slot->pool, uint32_t(g_slot->tests.size()), 0);  // not precise: any pixel is enough
