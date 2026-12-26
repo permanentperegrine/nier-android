@@ -228,6 +228,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_kept_uploads.cpp
     runtime/src/nvn/nvn_input_watch.cpp
     runtime/src/nvn/nvn_flicker_test.cpp
+    runtime/src/nvn/nvn_hidden_test.cpp
     runtime/src/nvn/nvn_pass_trim.cpp
     runtime/src/nvn/nvn_buffer_cache.cpp
     runtime/src/nvn/nvn_written.cpp

@@ -24,6 +24,7 @@ namespace {
 
 std::atomic<uint64_t> g_samples{0};
 std::atomic<uint32_t> g_milliwatts{0};
+std::atomic<uint32_t> g_clocks[3]{};  // MHz, the slowest kind of core first
 
 #if defined(__linux__)
 // The process's threads by CPU time since the last call, in percent of one core, the busiest first.
@@ -73,8 +74,57 @@ std::string busiest_threads(double seconds) {
     }
     return s;
 }
+
+// The clocks: one core of each kind (their highest clocks differ), in MHz. Read once a second, so it is a sample only.
+struct Clock {
+    int cpu = 0;
+    long most = 0, least = 0;  // what the system allows
+    double sum = 0;
+    int n = 0;
+};
+long read_khz(int cpu, const char* what) {
+    char path[96];
+    std::snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/%s", cpu, what);
+    long v = 0;
+    if (FILE* f = std::fopen(path, "r")) {
+        if (std::fscanf(f, "%ld", &v) != 1) v = 0;
+        std::fclose(f);
+    }
+    return v;
+}
+std::vector<Clock>& clocks() {
+    static std::vector<Clock> all = [] {
+        std::vector<Clock> v;
+        for (int cpu = 0; cpu < 32; cpu++) {
+            const long most = read_khz(cpu, "cpuinfo_max_freq");
+            if (most && (v.empty() || v.back().most != most)) v.push_back({cpu, most});
+        }
+        return v;
+    }();
+    return all;
+}
+void sample_clocks() {
+    int k = 0;
+    for (Clock& c : clocks()) {
+        const long now = read_khz(c.cpu, "scaling_cur_freq");
+        if (now) c.sum += double(now) / 1000, c.n++;
+        if (k < 3) g_clocks[k++].store(uint32_t(now / 1000), std::memory_order_relaxed);
+    }
+}
+std::string clocks_text() {
+    std::string s;
+    for (Clock& c : clocks()) {
+        char b[96];
+        std::snprintf(b, sizeof b, "%s cpu%d %.0f of %ld (least allowed %ld)", s.empty() ? "; MHz:" : ",", c.cpu, c.n ? c.sum / c.n : 0.0,
+                      read_khz(c.cpu, "scaling_max_freq") / 1000, read_khz(c.cpu, "scaling_min_freq") / 1000);
+        s += b, c.sum = 0, c.n = 0;
+    }
+    return s;
+}
 #else
 std::string busiest_threads(double) { return {}; }
+void sample_clocks() {}
+std::string clocks_text() { return {}; }
 #endif
 
 }  // namespace
@@ -85,6 +135,7 @@ void battery_sample(int64_t current, int millivolts, int percent, int tenths_cel
     if (ua < 20'000) ua *= 1000;  // no device plays on under 20 mA
     const double watts = double(ua) / 1e6 * double(millivolts) / 1e3;
     if (current == INT64_MIN || millivolts <= 0 || watts <= 0 || watts > 100) return;
+    sample_clocks();
     if (!plugged) g_milliwatts.store(uint32_t(watts * 1000), std::memory_order_relaxed), g_samples.fetch_add(1, std::memory_order_release);
     static uint64_t from = 0, frames = 0;
     static double sum = 0;
@@ -97,9 +148,9 @@ void battery_sample(int64_t current, int millivolts, int percent, int tenths_cel
     sum += watts, n++;
     if (now - from < 10'000'000'000ull) return;
     const double s = double(now - from) / 1e9;
-    log("power: %.1f W from the battery%s, %.1f fps, battery %d%%, %.1f C%s", sum / n,
+    log("power: %.1f W from the battery%s, %.1f fps, battery %d%%, %.1f C%s%s", sum / n,
         plugged ? " (plugged in: not what the game uses)" : "", double(g_frame.load() - frames) / s, percent,
-        tenths_celsius / 10.0, busiest_threads(s).c_str());
+        tenths_celsius / 10.0, busiest_threads(s).c_str(), clocks_text().c_str());
     from = now, frames = g_frame.load(), sum = 0, n = 0;
 }
 
@@ -108,5 +159,7 @@ double battery_watts(uint64_t& samples) {
     samples = g_samples.load(std::memory_order_acquire);
     return double(g_milliwatts.load(std::memory_order_relaxed)) / 1000.0;
 }
+
+int cpu_clock(int kind) { return kind >= 0 && kind < 3 ? int(g_clocks[kind].load(std::memory_order_relaxed)) : 0; }
 
 }  // namespace nx::plat

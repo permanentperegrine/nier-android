@@ -22,6 +22,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_flicker_test.h"
+#include "nvn_hidden_test.h"
 #include "nvn_index_ahead.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -722,6 +723,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     draw_begin_submit();
     gpu_profile_begin(g_cb);
     zero_draws_begin_submit(g_cb);
+    hidden_begin_submit(g_cb, frame_recording_serial());  // NX_PERF_TEST=4
     occlusion_begin_submit(g_cb);
     // Pipelined: the part up to the last dispatch is queued as soon as it is recorded (nvn_frames.cpp). Not with the
     // profile or the zero-draw queries: they span the submit, which is then waited for whole.
