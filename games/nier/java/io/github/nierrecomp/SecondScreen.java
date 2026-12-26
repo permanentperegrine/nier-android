@@ -522,6 +522,7 @@ final class SecondScreen extends Presentation {
             tab = k;
             chosen = null;
             slot = -1;
+            pod = null;
             scroll = 0;
             invalidate();
         }
@@ -664,9 +665,11 @@ final class SecondScreen extends Presentation {
                 return end == null ? 0 : Math.max(0, end.top + end.height - (listBottom() - itemsTop()));
             }
             if (tab == 3) return Math.max(0, weaponRows().size() * ROW * u() - (listBottom() - weaponsTop()));
-            if (tab == 4) return Math.max(0, skillRows().size() * ROW * u() - (listBottom() - itemsTop()));
+            if (tab == 4) return Math.max(0, (skillRows().size() + podRows()) * ROW * u() + programsDown() - (listBottom() - itemsTop()));
             return Math.max(0, rows.size() * ROW * u() - (listBottom() - itemsTop()));
         }
+
+        private float programsDown() { return podRows() > 0 ? 2.5f * u() : 0; }  // between the pods and the programs
 
         private float weaponsTop() { return 57.6f * u(); }
 
@@ -681,6 +684,18 @@ final class SecondScreen extends Presentation {
         }
 
         private int skillList;  // of SKILLS
+        private String pod;     // the number of the one that is getting another program, null: none
+
+        /** The pod that a tapped program goes to: the chosen one, or the only one. */
+        private String podToFill() { return pod == null && live.pods.size() == 1 ? live.pods.get(0)[2] : pod; }
+
+        private String programName(String id) {
+            for (String[] p : live.programs) if (p[2].equals(id)) return p[0];
+            return id.equals("0") ? "-" : "Program " + id;
+        }
+
+        /** The pods in the list of programs, above them. */
+        private int podRows() { return skillList == 0 ? live.pods.size() : 0; }
 
         private float skillLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / SKILLS.length; }
 
@@ -807,11 +822,14 @@ final class SecondScreen extends Presentation {
                 tapWeapons(x, y);
             } else if (tab == 4 && live.loadout >= 0 && y >= itemsTop() && y < listBottom()) {
                 java.util.List<String[]> rows = skillRows();
-                if (y - itemsTop() + scroll < ROW * u() && !rows.isEmpty() && rows.get(0).length == 1) Live.useChips(skillList - 1);
+                float at = y - itemsTop() + scroll;
+                if (skillList == 0) tapPrograms(at);
+                else if (at < ROW * u() && !rows.isEmpty() && rows.get(0).length == 1) Live.useChips(skillList - 1);
             } else if (tab == 4 && live.loadout >= 0 && y >= 30 * u() && y < 38.5f * u()) {
                 for (int k = 0; k < SKILLS.length; k++)
                     if (x >= skillLeft(k) && x < skillLeft(k + 1)) {
                         skillList = k;
+                        pod = null;
                         scroll = 0;
                         invalidate();
                     }
@@ -896,6 +914,7 @@ final class SecondScreen extends Presentation {
             text.setTextSize(3.2f * u);
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
             if (s.isEmpty() && tab == 3 && canChange()) s = slot < 0 ? "Tap a slot to change it" : "Now tap a weapon";
+            if (s.isEmpty() && tab == 4 && skillList == 0 && canChange() && live.pods.size() > 1) s = pod == null ? "Tap a pod to change it" : "Now tap a program";
             if (tab == 0) label(c, s);
             else c.drawText(s, w - 4 * u - text.measureText(s), 28 * u, text);
         }
@@ -1209,6 +1228,20 @@ final class SecondScreen extends Presentation {
             invalidate();
         }
 
+        // A pod, then a program: the pod gets it. With one pod only the program.
+        private void tapPrograms(float y) {
+            if (!canChange()) return;
+            float row = ROW * u(), below = y - podRows() * row - programsDown();
+            if (y < podRows() * row) {
+                String tapped = live.pods.get((int) (y / row))[2];
+                pod = tapped.equals(pod) ? null : tapped;
+            } else if (below >= 0 && below < live.programs.size() * row && podToFill() != null) {
+                Live.useProgram(Integer.parseInt(podToFill()), Integer.parseInt(live.programs.get((int) (below / row))[2]));
+                pod = null;
+            }
+            invalidate();
+        }
+
         private void skills(Canvas c) {
             float u = u(), w = getWidth();
             if (live.loadout < 0) {
@@ -1232,6 +1265,12 @@ final class SecondScreen extends Presentation {
             c.save();
             c.clipRect(0, itemsTop() - u, w, listBottom());
             float y = itemsTop() - scroll;
+            for (int k = 0; k < podRows(); k++) {
+                String[] p = live.pods.get(k);
+                bar(c, 4 * u, w - 4 * u, y, p[2].equals(pod), p[0], programName(p[1]));
+                y += ROW * u;
+            }
+            y += programsDown();
             for (String[] row : rows) {
                 if (y > itemsTop() - (ROW + 1) * u && y < listBottom())
                     if (row.length == 1) bar(c, 4 * u, w - 4 * u, y, true, row[0], "TAP");

@@ -6,6 +6,7 @@
 
 #include <nx/runtime.h>
 
+#include "gear_use.h"
 #include "live_scan.h"
 #include "platform.h"
 
@@ -63,6 +64,7 @@ void tick_hook(CPU& c) {
         const uint64_t player = run(c, g_player);
         g_who.store(player, std::memory_order_relaxed);
         const bool there = player != 0;
+        if (there && frame % 60 == 0) watch_pods(c);
         c.x[0] = result;
         if (there != (g_present.load(std::memory_order_relaxed) != 0)) {
             g_present.store(there ? frame : 0, std::memory_order_relaxed);

@@ -47,24 +47,10 @@ int main() {
     };
     check(refused(0x31dfc, 5) && refused(0x31e00, 9) && refused(0x323bc, 1070) && refused(0x324b4, 3) && refused(0x386f4, 12), "another block is refused");
 
-    // A function with a branch over its first RET, another one behind it, and one that ends in a jump to the first.
-    std::vector<uint32_t> code(0x4000, 0);
-    const uint64_t base = 0x100000;
-    auto put = [&](size_t k, std::vector<uint32_t> v) { std::copy(v.begin(), v.end(), code.begin() + long(k)); };
-    put(0x1000, {0xa9bf7bfd, 0x910003fd, 0x34000080, 0x94000fff, 0xa8c17bfd, 0xd65f03c0, 0x52800020, 0xa8c17bfd, 0xd65f03c0,
-                 0xd10083ff, 0x910083ff, 0x17fffff5});
-    put(0x2002, {0xd65f03c0});
-    auto instruction = [&](uint64_t a) { return a >= base && (a - base) / 4 < code.size() ? code[(a - base) / 4] : 0; };
-    const Range f = find_function(instruction, base + 0x4000, false), last = find_function(instruction, base + 0x4028, true);
-    check(f.from == base + 0x4000 && f.to == base + 0x4024, "a function ends behind its last RET");
-    check(find_function(instruction, base + 0x4018, true).from == f.from, "and is found from inside");
-    check(calls_of(instruction, f) == std::vector<uint64_t>{base + 0x8008}, "what it calls");
-    check(last.from == base + 0x4024 && last.to == base + 0x4030 && calls_of(instruction, last) == std::vector<uint64_t>{base + 0x4000}, "a jump at the end is a call");
-
-    const uint32_t stores[4] = {0xb91f4801, 0xb95f4801, 0x5283e900, 0x52800000};  // STR W1, [X0, #0x1f48]; LDR; MOVZ W0, #0x1f48; MOVZ W0, #0
-    const uint64_t a = reinterpret_cast<uint64_t>(stores);
-    const auto found = find_stores({a, a + sizeof stores}, {0x1f48});
-    check(found.size() == 2 && found[0].second == a && found[1].second == a + 8, "stores at an offset, and the offset itself");
+    check(!g.pod[0] && !g.pod[1], "no program is none");
+    at(0x38734) = 1, at(0x3873c) = 24;
+    check(read_gear(word, g) && g.pod[0] == 2001 && g.pod[1] == 0 && g.pod[2] == 2024, "the pods' programs");
+    check(refused(0x38738, 2001), "an item's number is not a program's");
 
     std::printf("%d failed\n", g_failed);
     return g_failed != 0;

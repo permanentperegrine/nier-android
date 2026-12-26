@@ -40,6 +40,10 @@ bool gear_code_known(const std::function<uint32_t(uint64_t)>& word) {
         {0x747f98, 0x748040, 0x6c6df98ccb5e4b26ull},  // the menu takes another loadout
         {0x6610cc, 0x6612d0, 0xe7d2b46767f30684ull},  // its chips take effect
         {0x6639e0, 0x663a40, 0x84c0c8d313529d32ull},  // whether it has the OS chip
+        {0x74befc, 0x74bfe8, 0xe84d505e9601862dull},  // the menu gives a pod a program
+        {0x65e2b8, 0x65e2d8, 0x8108501881596d1dull},  // its number
+        {0x2598d8, 0x259a98, 0xf1b599d80107e3b2ull},  // the pods take it up
+        {0x604e30, 0x604ec0, 0x21af53883bd3f342ull},  // whether there is that pod
     };
     return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const auto& p) {
         uint64_t h = 0xcbf29ce484222325ull;

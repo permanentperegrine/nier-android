@@ -78,7 +78,7 @@ Gear g_gear;
 bool g_gear_found = false;
 int g_who = -1;                     // whose sets are in use (Gear::kOthers, kNines), -1: nobody is played
 uint32_t g_set = 0;                 // the one in hand, 0 or 1; 2: something else is
-std::map<uint32_t, std::string> g_weapon_names, g_program_names, g_chip_names;  // by name_number()
+std::map<uint32_t, std::string> g_weapon_names, g_program_names, g_chip_names, g_pod_names;  // by name_number(); the pods from 1 on
 
 void status(const char* fmt, ...) {
     char buf[256];
@@ -588,160 +588,6 @@ void record_screen() {
     status("Recording this screen (6 of 6)");
     report_files(r);
     status("Recorded. You can go on playing");
-}
-
-// How the game itself gives a pod another program and takes the other set in play, for having it do that when one is tapped
-// on the panel: the code that has to do with it, once, and then what changes in the player's data and object while the player changes something.
-constexpr const char* kGearMark = "=== gear 2:";
-
-bool gear_code_recorded() {
-    FILE* f = plat::fopen_utf8(plat::data_root() + "/../Download/" + kProgress, "rb");
-    if (!f) return false;
-    char row[256];
-    bool found = false;
-    while (!found && std::fgets(row, sizeof row, f)) found = std::strncmp(row, kGearMark, std::strlen(kGearMark)) == 0;
-    std::fclose(f);
-    return found;
-}
-
-std::vector<std::string> g_gear_texts;  // what the menu's pages for them say; the thread's own
-
-void keep_gear_texts(const std::vector<TextTable>& tables) {
-    g_gear_texts.clear();
-    for (const TextTable& t : tables)
-        for (const auto& [key, text] : t.rows)
-            for (const char* p : {"PAUSE_EQUIP", "PAUSE_ACT_SKILL", "PAUSE_PSV_SKILL", "PAUSE_CHIP", "PAUSE_WP", "CORE_POD", "CORE_ACT_SKILL_NAME"})
-                if (key.compare(0, std::strlen(p), p) == 0) g_gear_texts.push_back(key + "\t" + text);
-}
-
-std::set<uint64_t> g_code_done;  // the functions that are in the recording
-
-uint32_t code_word(uint64_t at) {
-    static const Range text = module_ranges().text;
-    static uint64_t from = 1;  // of the block that was read last
-    static uint32_t block[1024];
-    if (!text.has(at)) return 0;
-    if (const uint64_t b = at & ~4095ull; b != from) {
-        if (!read_memory(b, block, sizeof block)) std::memset(block, 0, sizeof block);
-        from = b;
-    }
-    return block[(at & 4095) / 4];
-}
-
-// Writes the function, those it calls, and so on for `depth` calls. Not the libraries' and the menus' drawing, which are at
-// both ends of the code. `words`: how many more may be written.
-void report_function(Report& r, uint64_t address, bool inside, int depth, int64_t& words) {
-    std::deque<std::pair<Range, int>> next;
-    const auto add = [&](uint64_t a, bool in, int left) {
-        Range f = find_function(code_word, a, in);
-        if (in && !f.has(a)) f = {a - 0x200, a + 0x400};  // one without the usual first instructions
-        if (f.size() && g_code_done.insert(f.from).second) next.push_back({f, left});
-    };
-    add(address, inside, depth);
-    const uint64_t base = main_module()->base;
-    while (!next.empty() && words > 0) {
-        const auto [f, left] = next.front();
-        next.pop_front();
-        report_code(r, f.from, f.to);
-        words -= int64_t(f.size() / 4);
-        if (left <= 0) continue;
-        for (uint64_t to : calls_of(code_word, f))
-            if (to >= base + 0xc0000 && to < base + 0x8a0000) add(to, false, left - 1);
-    }
-}
-
-void record_gear_code() {
-    if (gear_code_recorded()) return log("live: gear: its code is recorded already");
-    Report r(kProgress);
-    if (!r.ok()) return;
-    const uint64_t t0 = plat::monotonic_ns();
-    report_header(r, "gear");
-    report_save_data(r);
-    const uint64_t player = nier::use::player(), base = main_module()->base;
-    r.line("-- the player at %s", where(player).c_str());
-    report_words(r, player, 0x800 / 4);
-    for (const std::string& t : g_gear_texts) r.line("text %s", t.c_str());
-
-    // Each pod's program is a number at 0x38734 of the save-shaped block; this table and this list turn it into an item's.
-    for (uint64_t at : {0x12c3008ull, 0x12b8198ull}) {
-        uint64_t list = 0;
-        if (!read_memory(base + at, &list, 8)) continue;
-        r.line("-- the programs' numbers at %s", where(list).c_str());
-        report_words(r, list, 0x50 / 4);
-    }
-    int64_t programs = 60000, sets = 60000;  // at most
-    const Range text = module_ranges().text;
-    r.line("-- code: what has to do with the pods' programs");
-    for (uint64_t at : find_code_refs(text, {}, {0x38728, 0x38734})) report_function(r, at, true, 1, programs);
-    r.line("-- code: what has to do with the set and the pod in use");
-    for (uint64_t at : find_code_refs(text, {}, {0x107b8, 0x107c0})) report_function(r, at, true, 0, sets);
-    for (uint64_t at : find_code_refs(text, {}, {0x10800, 0x10804})) report_function(r, at, true, 0, sets);
-    for (const auto& [offset, at] : find_stores(text, {0x7b8, 0x800})) report_function(r, at, true, 0, sets);
-    report_function(r, base + 0x22d764, false, 1, sets);
-    // Written last: a recording that was cut short is made again.
-    r.line("%s %zu functions, %lld %lld words left", kGearMark, g_code_done.size(), (long long)programs, (long long)sets);
-    log("live: gear: %zu functions recorded in %.1f s", g_code_done.size(), double(plat::monotonic_ns() - t0) / 1e9);
-}
-
-// Which small numbers change in the player's data and in the object of the one played, and once the code that stores the
-// object's. Those that change all the time are left out after a while.
-void watch_gear() {
-    constexpr uint32_t kObject = 0x18000, kFrom = 0x30000;
-    static std::vector<uint32_t> last[2];
-    static std::vector<uint8_t> times[2];
-    static uint64_t object = 0, wait_until = 0;
-    static int lines = 0;
-    static int64_t words = 60000;
-    static std::set<uint32_t> looked, wanted;
-    const uint64_t player = nier::use::player();
-    if (!g_players || !player || lines > 6000) return;
-    const uint64_t now_ns = plat::monotonic_ns();
-    if (player != object) {
-        object = player, wait_until = now_ns + 3'000'000'000ull;
-        last[1].clear();
-        times[1].clear();
-    }
-    const std::pair<uint64_t, uint32_t> blocks[2] = {{g_players - kItems + kFrom, uint32_t(kSize) - kFrom}, {player, kObject}};
-    const auto small = [](uint32_t v) { return v < 0x10000 || v == kNone; };
-    std::string found;
-    for (int b = 0; b < 2; b++) {
-        std::vector<uint32_t> now(blocks[b].second / 4);
-        if (!read_memory(blocks[b].first, now.data(), now.size() * 4)) continue;
-        if (last[b].size() != now.size()) {
-            last[b] = std::move(now), times[b].assign(last[b].size(), 0);
-            continue;
-        }
-        for (size_t k = 0; k < now.size(); k++) {
-            if (now[k] == last[b][k] || !small(now[k]) || !small(last[b][k]) || times[b][k] >= 16) continue;
-            times[b][k]++;
-            if (now_ns < wait_until) continue;
-            char s[64];
-            const uint32_t offset = uint32_t(4 * k) + (b ? 0 : kFrom);
-            std::snprintf(s, sizeof s, " %s%x:%d>%d", b ? "object+" : "", offset, int(last[b][k]), int(now[k]));
-            found += s;
-            const bool number = (now[k] < 16 || now[k] == kNone) && (last[b][k] < 16 || last[b][k] == kNone);
-            const bool thing = now[k] >= 1000 && now[k] < 4000;
-            if (b && offset >= 0x800 && (number || thing) && looked.size() + wanted.size() < 300 && !looked.count(offset)) wanted.insert(offset);
-        }
-        last[b] = std::move(now);
-    }
-    static uint64_t next = 0;
-    if (found.empty() && (wanted.empty() || now_ns < next)) return;
-    Report r(kProgress);
-    if (!r.ok()) return;
-    if (!found.empty()) r.line("gear: frame %llu%s", (unsigned long long)g_frame.load(), found.substr(0, 3000).c_str()), lines++;
-    if (wanted.empty() || now_ns < next || words <= 0) return;
-    next = now_ns + 15'000'000'000ull;
-    const std::vector<uint32_t> offsets(wanted.begin(), wanted.end());
-    looked.insert(wanted.begin(), wanted.end());
-    wanted.clear();
-    std::map<uint32_t, std::vector<uint64_t>> places;
-    for (const auto& [offset, at] : find_stores(module_ranges().text, offsets)) places[offset].push_back(at);
-    for (const auto& [offset, at] : places) {
-        r.line("-- code: object+%x has %zu stores", offset, at.size());
-        if (at.size() <= 12)  // else the offset is another object's too
-            for (uint64_t a : at) report_function(r, a, true, 0, words);
-    }
 }
 
 // ---- the minimap ----
@@ -1425,10 +1271,6 @@ void run() {
             named = false;
             status(g_tables.empty() ? "No items found. Load a save first" : "");
         }
-        // Once the player is in the game for a while, and has what the menu keeps.
-        static int played = 0;
-        if (g_players && nier::use::player_present() && ++played == 75) record_gear_code();
-        if (played > 75) watch_gear();
         if (turn++ % 3) continue;
         poll_items();
         poll_quests();
@@ -1452,7 +1294,6 @@ void run() {
             auto texts = find_text_tables(everything(), 200000);
             auto names = item_titles(texts);
             auto quests = quest_texts(texts);
-            keep_gear_texts(texts);
             auto weapons = numbered_texts(texts, kWeaponNames), programs = numbered_texts(texts, kProgramNames), chips = numbered_texts(texts, kChipNames);
             if (names.size() < 50) names = find_item_names(everything(), how);
             log("live: %zu item names: %s; %zu texts of quests; %zu weapons, %zu programs, %zu chips", names.size(), how.c_str(), quests.size(),
@@ -1460,7 +1301,7 @@ void run() {
             std::lock_guard lk(g_lock);
             g_names = std::move(names);
             g_quest_texts = std::move(quests);
-            g_weapon_names = std::move(weapons), g_program_names = std::move(programs), g_chip_names = std::move(chips);
+            g_weapon_names = std::move(weapons), g_program_names = std::move(programs), g_chip_names = std::move(chips), g_pod_names = numbered_texts(texts, kPodNames);
         }
     }
 }
@@ -1526,6 +1367,8 @@ std::string text_state() {
     }
     for (const Gear::Weapon& w : g_gear.weapons)
         s += "weapon\t" + std::to_string(w.id) + "\t" + std::to_string(w.level) + "\t" + name(g_weapon_names, w.id) + "\n";
+    for (uint32_t k = 0; k < Gear::kPods; k++)
+        if (nier::use::has_pod(k)) s += "pod\t" + std::to_string(k) + "\t" + std::to_string(g_gear.pod[k]) + "\t" + name(g_pod_names, k + 1) + "\n";
     for (const Gear::Program& p : g_gear.programs)
         s += "program\t" + std::to_string(p.id) + "\t" + std::to_string(p.level) + "\t" + name(g_program_names, p.id) + "\n";
     for (const Gear::Chip& c : g_gear.chips)
@@ -1540,7 +1383,8 @@ std::string text_state() {
 
 // Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind usable),
 // quest (number, QuestState::Kind, name, text), loadout (0 to 2, "101": those that can be taken), set (its light and its heavy
-// weapon, 0: none, -: 9S has no heavy one; "1" if in use; "1" if it can be changed; twice), fists (name), weapon (id level name), program (id level name), chip (id, cost, "101": the loadouts that have it, name).
+// weapon, 0: none, -: 9S has no heavy one; "1" if in use; "1" if it can be changed; twice), fists (name), pod (0 to 2, its program or 0, name),
+// weapon (id level name), program (id level name), chip (id, cost, "101": the loadouts that have it, name).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {
     static std::once_flag once;
     std::call_once(once, [] { std::thread(nx::run).detach(); });

@@ -1,5 +1,8 @@
 #include "gear_use.h"
 
+#include <algorithm>
+#include <atomic>
+
 #include <nx/runtime.h>
 
 #include "item_use.h"
@@ -14,11 +17,13 @@ using namespace nx;
 constexpr uint64_t kData = 0x12b5d10;      // the address of the player's data, which is a save's from 0xc on
 constexpr uint64_t kInventory = 0x12bca70; // the address of an object that starts with that of the save's block at 0x3056c
 constexpr uint64_t kBusyHands = 0x12c2f50; // the address of a flag with which the menu leaves out one of the calls
-constexpr uint64_t kNewWeapons = 0x225dac, kWeaponsDone = 0x258b38, kEffects = 0x6610cc, kRefresh = 0x22d764;
+constexpr uint64_t kNewWeapons = 0x225dac, kWeaponsDone = 0x258b38, kEffects = 0x6610cc, kRefresh = 0x22d764,
+                   kNewPrograms = 0x2598d8, kHasPod = 0x604e30;
 constexpr uint64_t kTakeWeapons = 0x2d8;   // in the table of the player's virtual functions
-constexpr uint32_t kSaveStart = 0xc, kSets = 0x386f4, kSetsSize = 20, kLoadout = 0x324b4, kInventoryAt = 0x3056c;
+constexpr uint32_t kSaveStart = 0xc, kSets = 0x386f4, kSetsSize = 20, kLoadout = 0x324b4, kInventoryAt = 0x3056c, kPodPrograms = 0x38734;
 
 uint64_t g_base = 0;
+std::atomic<uint32_t> g_pods{0};  // a bit for each that the player has
 
 void run(CPU& c, uint64_t fn, uint64_t a, uint64_t b = 0) {
     c.x[0] = a, c.x[1] = b;
@@ -47,6 +52,13 @@ bool apply(CPU& c, uint64_t player, const Change& change) {
         run(c, g_base + kRefresh, player);
         return true;
     }
+    if (change.what == Change::kProgram) {
+        const bool owned = std::any_of(gear.programs.begin(), gear.programs.end(), [&](const auto& p) { return p.id == change.id; });
+        if (!owned || !has_pod(change.set)) return false;
+        st<uint32_t>(save + kPodPrograms + 4 * change.set, change.id - live::kFirstProgram);
+        run(c, g_base + kNewPrograms, player);
+        return true;
+    }
     if (change.what == Change::kSet) {
         if (change.set > 1 || ld<uint32_t>(player + kSetInUse) > 1) return false;
         st<uint32_t>(player + kSetInUse, change.set);
@@ -65,7 +77,19 @@ bool apply(CPU& c, uint64_t player, const Change& change) {
 
 void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word) {
     if (gear_code_known(word)) g_base = base;
-    log("live: weapons and chip sets %s from the panel", g_base ? "can be changed" : "cannot be changed: the code is not as expected");
+    log("live: weapons, chip sets and programs %s from the panel", g_base ? "can be changed" : "cannot be changed: the code is not as expected");
+}
+
+bool has_pod(uint32_t pod) { return pod < live::Gear::kPods && g_pods.load(std::memory_order_relaxed) >> pod & 1; }
+
+void watch_pods(CPU& c) {
+    if (!g_base) return;
+    uint32_t pods = 0;
+    for (uint32_t k = 0; k < live::Gear::kPods; k++) {
+        run(c, g_base + kHasPod, k);
+        if (uint32_t(c.x[0])) pods |= 1u << k;
+    }
+    if (g_pods.exchange(pods) != pods) log("live: gear: pods %x", pods);
 }
 
 bool gear_ready() { return g_base && ready(); }

@@ -8,13 +8,17 @@
 
 #include "gear.h"
 
+namespace nx {
+struct CPU;
+}
+
 namespace nier::use {
 
 struct Change {
-    enum What : uint32_t { kSet, kWeapon, kLoadout } what;
-    uint32_t set;     // kSet, kWeapon: 0 or 1
+    enum What : uint32_t { kSet, kWeapon, kLoadout, kProgram } what;
+    uint32_t set;     // kSet, kWeapon: 0 or 1; kProgram: the pod, 0 to 2
     uint32_t slot;    // kWeapon: 0 light, 1 heavy
-    uint32_t id;      // kWeapon: the weapon, 0: bare fists; kLoadout: 0 to 2
+    uint32_t id;      // kWeapon: the weapon, 0: bare fists; kLoadout: 0 to 2; kProgram: the program
 };
 
 constexpr uint32_t kSetInUse = 0x107b8;  // in the object of the one played: the set in hand, 0 or 1; 2: something else is
@@ -33,6 +37,8 @@ bool has_os_chip(const live::Gear& gear, uint32_t loadout);
 // Whether the game's code for all this is that of update 1.0.3. `word` gives the instruction at an offset of the main module.
 bool gear_code_known(const std::function<uint32_t(uint64_t)>& word);
 
+bool has_pod(uint32_t pod);               // as of the last second of play. From any thread; cheap
+void watch_pods(nx::CPU& c);              // for that, on the game's thread now and then
 bool gear_ready();                        // whether changes can be made
 void request_change(const Change& c);     // from any thread; answer() of item_use.h has what became of it, with kGearRequest
 constexpr uint32_t kGearRequest = ~0u;    // in place of an item's number
