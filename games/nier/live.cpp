@@ -728,6 +728,11 @@ void take_quads(const nvn::UiFrame& frame) {
             (unsigned long long)frames, (unsigned long long)live, g_own.turns() ? "turns" : "does not turn", maps,
             shown.size() - maps, c.draws, c.quads, c.other_shape, c.other_space, c.no_texture, c.full,
             c.no_picture, c.pictures, g_own_pictures.size(), g_own.icons().found(), g_own.icons().held(), g_own.icons().areas(), g_own.icons().near(), g_own.icons().kept(), g_own.icons().gone(), g_own.icons().dropped(), g_own.icons().clears(), g_own.icons().pictures().size(), c.failed ? ", FAILED" : "");
+        if (const auto past = g_own.icons().held_past(); !past.empty()) {
+            std::string s;
+            for (double p : past) s += (s.empty() ? "" : ", ") + std::to_string(p);
+            log("live: own map: icons are also held this far past the window's edge: %s", s.c_str());
+        }
         size_t bytes = 0;
         for (const auto& [id, p] : g_own_pictures) bytes += p.texels.size() * 4;
         log("live: own map: cost in each of the game's frames: %.3f ms to note its quads, %.3f ms to place them; %zu MB of pictures",

@@ -103,6 +103,12 @@ public:
     int areas() const { return areas_; }  // known
     int kept() const { return kept_; }    // other icons that the game does not draw now
     int near() const { return near_; }    // those of them that the game draws now
+    // Where the square holds icons whose quads do not touch its edge (held_at_), for the log.
+    std::vector<double> held_past() const {
+        std::vector<double> out;
+        for (const auto& [part, past] : held_at_) out.insert(out.end(), past.begin(), past.end());
+        return out;
+    }
     int gone() const { return gone_; }      // icons forgotten because the game no longer drew them at their place, so far
     int dropped() const { return dropped_; }  // for lack of room
     int clears() const { return clears_; }  // how often all were forgotten: another map
@@ -147,6 +153,14 @@ private:
     std::map<uint64_t, Seen> seen_;
     std::set<uint64_t> drawn_;  // in the last frame
     void join();
+    // Icons near the square's edge in the last frame: how far past it, where along it, which side, for how many frames so.
+    struct Edge {
+        uint64_t part;
+        double past, along;
+        int side, same;
+    };
+    std::vector<Edge> edges_;
+    std::map<uint64_t, std::vector<double>> held_at_;  // by part: past the edge, when held
     Place player_;
     int frames_ = 0;  // in this area
     int held_ = 0, found_ = 0, areas_ = 0, near_ = 0, kept_ = 0;
