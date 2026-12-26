@@ -9,6 +9,7 @@
 // screen of 1600x900 units.
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -38,6 +39,18 @@ struct UiPicture {
     int width = 0, height = 0;
     std::vector<uint32_t> texels;  // 0xAABBGGRR, alpha not multiplied in
 };
+// An element that is drawn somewhere else on the screen than the game puts it: all of its draws, text too, have the same
+// depth in their matrix, which nothing else has.
+struct UiMove {
+    std::string vs[2];           // its vertex shaders
+    float depth = 0;             // the matrix's third row, last column
+    float top = 0, bottom = 0;   // moved only while the matrix's y is between these
+    float down = 0;              // by how much
+    // `matrix`: the first three rows of uniform block 1.
+    float by(const float matrix[12]) const {
+        return std::fabs(matrix[11] - depth) < 0.001f && matrix[7] > top && matrix[7] < bottom ? down : 0.0f;
+    }
+};
 struct UiQuadWatch {
     std::string vs, fs, icons_fs;  // the quads' shaders (ShaderInfo::hash)
     float icons_area[4] = {0, 0, 1600, 900};  // left, top, right, bottom: icons with their middle elsewhere are left out
@@ -48,6 +61,7 @@ struct UiQuadWatch {
     std::string border_fs[2];
     float border[4] = {};  // left, top, right, bottom
     std::function<bool()> hidden;
+    UiMove move;  // while `hidden` says so
     // Any fragment shader's quads, while wanted, whose box on the screen (left, top, right, bottom) `spot` says yes to: for
     // finding one picture of which only the place is known. Their pictures are taken whatever their fade is. A quad that is
     // cut out by a mask the GPU has drawn gives that mask instead (its alpha), as it is on the screen: such an element is
