@@ -24,6 +24,7 @@ enum class Live : int {
     NoBloom,      // NX_DISABLE_BLOOM
     HideMinimap,  // NX_HIDE_MINIMAP
     ShowFps,      // NX_SHOW_FPS
+    Upscale,      // NX_UPSCALE
     kCount
 };
 

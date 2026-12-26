@@ -28,6 +28,7 @@ int main() {
     check(live_take().empty(), "only once");
     live_ask("NX_SHADOWS", "0"), live_ask("NX_SHADOWS", "1");
     check(live_take().empty(), "there and back is no change");
+    check(live(Live::Upscale) == 0 && live_ask("NX_UPSCALE", "2") == LiveAnswer::Taken && live_take().size() == 1 && live(Live::Upscale) == 2, "the upscaling");
     check(live_ask("NX_REPLAY_THREAD", "1") == LiveAnswer::Restart, "not one of them");
     check(live_ask("NX_FPS_CAP", "40") == LiveAnswer::Taken && live_ask("NX_FPS_CAP", "30") == LiveAnswer::Restart, "30 fps is a mode of the game");
     check(live_asked(Live::FpsCap) == 40, "a refused one changes nothing");
