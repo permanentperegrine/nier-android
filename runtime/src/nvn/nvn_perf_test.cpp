@@ -39,9 +39,9 @@ struct Variant {
     int map_rate = 0;   // NX_MAP_RATE; 0: the player's
 };
 constexpr Variant kVariants[] = {
-    {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, unchanged geometry kept", false, 1, true, -1, false, true, true, true, 0, true},
-    {"1: as 0, the copy helpers asleep sooner", false, 1, true, -1, false, true, true, true, 0, true, true},
-    {"2: as 1, the second screen's map 20 times a second", false, 1, true, -1, false, true, true, true, 0, true, true, 20},
+    {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, unchanged geometry kept", true, 1, true, -1, false, true, true, true, 0, true},
+    {"1: as 0, the copy helpers asleep sooner", true, 1, true, -1, false, true, true, true, 0, true, true},
+    {"2: as 1, the second screen's map 20 times a second", true, 1, true, -1, false, true, true, true, 0, true, true, 20},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count.

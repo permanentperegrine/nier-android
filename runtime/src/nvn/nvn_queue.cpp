@@ -23,6 +23,7 @@
 #endif
 
 #include "diagnostics.h"
+#include "nvn_input_watch.h"
 #include "nvn.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
@@ -312,8 +313,9 @@ void QueueSubmitCommands(CPU& c) {  // (NVNqueue*, int count, const NVNcommandHa
         g_sub_called++;
     }
     tl("submit-call");
-    worker_run([lists = std::move(lists), deferred] {
+    worker_run([lists = std::move(lists), deferred, watched = watch_submit()] {
         tl("replay>");
+        watch_replay(watched);
         gpu_submit(lists, deferred);
         tl("replay<");
         submit_done();

@@ -181,6 +181,10 @@ void game::after_init() {
         setenv("NX_SHADER_LOOPS", v.c_str(), 0);
 #endif
     }
+#if !defined(_WIN32)
+    // That list again, for the log: the light under a tent was missing in single frames on a Thor (nvn_input_watch.cpp).
+    setenv("NX_WATCH_LIST", "e81544bcc66d4abc:1:12288", 0);
+#endif
     // The settings that matter for speed, for the logs players send.
     std::string set;
     for (const char* k : {"NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_GPU_TRAIL_SPLIT", "NX_KEEP_UPLOADS", "NX_HOLD_FPS",
