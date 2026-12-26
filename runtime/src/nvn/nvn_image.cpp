@@ -132,6 +132,16 @@ GpuImage* image_of(uint64_t guest) {
                 // or two frames (its stutter, 21% of the frames on the Adreno 610). NX_SHARE_KEEP=1: as before.
                 static const bool keep = std::getenv("NX_SHARE_KEEP") != nullptr;
                 if (!keep && t->stride && !shared->rendered) t->mark_dirty(0, UINT64_MAX);
+                // The same for block-linear ones: NieR's streamed textures take the memory of the ones before them
+                // while those are still there, or not freed yet, and showed their picture.
+                if (!keep && image_stale(*t, *shared)) {
+                    t->mark_dirty(0, UINT64_MAX);
+                    static uint64_t n = 0;
+                    if (++n <= 20 || n % 100 == 0)
+                        log("nvn: texture %ux%u f%x L%u at %llx shares an image with older contents, uploaded again (%llu "
+                            "times in all)", t->width, t->height, t->format, t->levels, (unsigned long long)t->memory,
+                            (unsigned long long)n);
+                }
                 return shared.get();
             }
     if ((t->image = reuse_image(*t))) return t->image.get();

@@ -173,6 +173,7 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
     // Before the texels are read, so a write in between shows as a change (check_linear_content; trace_draws).
     if (atlas_like(t) || (plat::kDiagnostics && !t.stride && t.storage_size <= kUploadHashMax))
         img.upload_hash = hash_memory(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size);
+    img.upload_sample = t.stride ? 0 : sample_memory(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size);
     if (std::getenv("NX_TRACE_UPLOADS") && t.storage_size >= (1u << 20)) {
         const uint8_t* m = reinterpret_cast<const uint8_t*>(t.memory);
         size_t nz = 0;
