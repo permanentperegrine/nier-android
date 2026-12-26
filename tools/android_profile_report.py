@@ -5,6 +5,8 @@ thread, and for the busiest thread (or --tid) the libraries its samples are in a
 library (private/wonder/ba/libwonder.so).
 
 usage: android_profile_report.py <profile.txt> [--tid N] [--top 40]
+       android_profile_report.py <exported log> --log [--lib <unstripped library of that build>]
+--log: the "perf profile" lines of NX_PERF_TEST=1 (plat::profile_log) instead, by function.
 """
 import argparse
 import collections
@@ -34,12 +36,48 @@ def symbolize(pcs):
     return names
 
 
+def report_log(path, lib, top):
+    global LIB
+    LIB = lib or LIB
+    kinds = collections.defaultdict(collections.Counter)
+    total = 0
+    for line in open(path, errors='replace'):
+        head, _, rest = line.partition('perf profile')
+        if not rest:
+            continue
+        kind, _, places = rest.partition(':')
+        kind = kind.strip()
+        if not kind:  # the first line of a profile: the last one in the log counts
+            kinds.clear()
+            total = int(places.split()[0]) if places.split()[0].isdigit() else 0
+        for p in places.split() if kind else []:
+            k, _, n = p.rpartition('=')
+            kinds[kind][k] = int(n)
+    print(f'{total} samples')
+    for kind in ('modules', 'others'):
+        print(f'\n{kind}:', ', '.join(f'{k}={n} ({100 * n / max(total, 1):.1f}%)' for k, n in kinds[kind].most_common(20)))
+    for kind, title in (('own', 'in our code'), ('callers', 'at or below (inclusive, per call site)')):
+        names = symbolize(list(kinds[kind]))
+        print(f'\n{title}:')
+        rows = kinds[kind]
+        if kind == 'own':  # by function
+            rows = collections.Counter()
+            for k, n in kinds[kind].items():
+                rows[names.get(k, k).split('  ')[0]] += n
+        for k, n in rows.most_common(top):
+            print(f'{n:5d} {100 * n / max(total, 1):5.1f}%  {names.get(k, k)}')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('profile')
     ap.add_argument('--tid')
     ap.add_argument('--top', type=int, default=40)
+    ap.add_argument('--log', action='store_true')
+    ap.add_argument('--lib')
     a = ap.parse_args()
+    if a.log:
+        return report_log(a.profile, a.lib, a.top)
     rows = [l.split() for l in open(a.profile) if l[:1].isdigit()]
     per_tid = collections.Counter(r[0] for r in rows)
     print('samples per thread:', ', '.join(f'{t}={n}' for t, n in per_tid.most_common(8)))

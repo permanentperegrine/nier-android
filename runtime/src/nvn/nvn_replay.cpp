@@ -57,6 +57,8 @@ void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth
                 st.views = {};
                 if (c.blob < list.blobs.size() && list.blobs[c.blob].size() == sizeof(TargetViews))
                     std::memcpy(&st.views, list.blobs[c.blob].data(), sizeof st.views);
+                // The open pass ends here anyway, at the next draw: a place to queue what is recorded.
+                if (frame_early_due(replay::g_stats.done) && !pass_open_on(st)) cb = frame_early(cb, replay::g_stats.done);
                 break;
             }
             case Cmd::ClearColor:

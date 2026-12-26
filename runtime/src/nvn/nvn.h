@@ -400,6 +400,7 @@ uint64_t worker_run(std::function<void()> job);
 void worker_wait(uint64_t serial);
 uint64_t worker_last();
 bool worker_on();                // the replay has a thread of its own (NX_REPLAY_THREAD=1)
+void perf_game_thread();         // from the game's thread that submits (nvn_perf_test.cpp)
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
 void worker_finish();
 // guest NVNtexture* of a window texture; crop: the part shown (x, y, w, h; w 0: all), scaled to the window.

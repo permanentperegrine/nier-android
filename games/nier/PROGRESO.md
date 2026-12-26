@@ -177,7 +177,8 @@ Tablet Lenovo **TB331FC** (Snapdragon 680, **Adreno 610**, 8 GB, Android 14), AP
 19. **"Va lento" = cámara lenta**: NieR ata la velocidad del juego a los fps (la versión de Switch, a 30). Por
     debajo de 30 fps no salta frames: el juego entero va más despacio. A 15 fps en la tablet va a media velocidad.
     Solo se arregla subiendo los fps (o saltando frames sin dibujarlos). La pista de PC de la iluminación global
-    (mod FAR: 128 volúmenes de luz) no parece aplicar: en Switch no hay ningún compute con 128 grupos.
+    (mod FAR: 128 volúmenes de luz) sí aplica: la lista (12.288 bytes) la recorre el fragment shader
+    `e81544bcc66d4abc` a media resolución, no un compute (`NX_NIER_GI_VOLUMES`, docs/nvn/android-perf/THOR-2612.md).
 20. **Cubemaps de entorno vacíos: ARREGLADO** (`0a73f6c`). Las 6 texturas que salían con `could not untile` en PC y
     en la tablet eran todas cubemaps (reflejo 256x256 ASTC 6x6 con 9 mips, 128x128 y 64x64 ASTC, 64x64 y 32x32 RGBA8):
     `nvnTextureBuilderGetStorageSize` (HLE, `nvn_texture_layout.cpp`) contaba una sola cara porque el `depth` del

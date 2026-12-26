@@ -734,7 +734,11 @@ bool draw_inputs_shared(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, 
     in.index_type = vk_index_type(c.mask);
     uint64_t bytes = uint64_t(uint32_t(c.i[0])) * index_size(c.mask);
     g_upload_kind = kUploadIndex;
-    if (!written_read(cb, p, bytes, bytes, index_size(c.mask), in.index)) in.index = dedup_upload(p, bytes, bytes, 16);
+    if (!written_read(cb, p, bytes, bytes, index_size(c.mask), in.index)) {
+        in.index = dedup_upload(p, bytes, bytes, 16);
+        if (g_index_span_at == p && g_index_span.index_bytes == index_size(c.mask)) dedup_note_index_span(p, bytes, g_index_span);
+    }
+    g_index_span_at = nullptr;
     g_upload_kind = kUploadOther;
     return true;
 }

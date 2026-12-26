@@ -31,6 +31,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -246,6 +247,124 @@ bool profile(const int64_t* tids, const uint64_t* const* guest_lr, size_t count,
     }
     std::fclose(f);
     return true;
+}
+
+// ---- the same for one thread, summed up in the log (NX_PERF_TEST) ------------------------------------------------
+
+namespace {
+constexpr uint32_t kLogSamples = 1u << 14;
+constexpr int kLogFrames = 24;
+struct LogSample {
+    uint64_t pc[kLogFrames];  // as Sample::pc
+};
+LogSample* g_log_samples = nullptr;
+std::atomic<uint32_t> g_log_count{0};
+uint64_t g_log_lo = 0, g_log_hi = 0;
+
+void on_log_sample(int, siginfo_t*, void* uc) {
+    const uint32_t i = g_log_count.fetch_add(1, std::memory_order_relaxed);
+    if (i >= kLogSamples) return;
+    LogSample& s = g_log_samples[i];
+    const mcontext_t& m = static_cast<ucontext_t*>(uc)->uc_mcontext;
+    int k = 0;
+#if defined(__aarch64__)
+    s.pc[k++] = m.pc, s.pc[k++] = m.regs[30];
+    uint64_t fp = m.regs[29];
+    constexpr uint64_t kAddress = (1ull << 39) - 1;  // without a return address's signature (PAC)
+#else
+    s.pc[k++] = uint64_t(m.gregs[REG_RIP]);
+    uint64_t fp = uint64_t(m.gregs[REG_RBP]);
+    constexpr uint64_t kAddress = ~0ull;
+#endif
+    // Only the thread's own stack is read, whatever the register holds (the driver may use it for something else).
+    while (k < kLogFrames && fp >= g_log_lo && fp + 16 <= g_log_hi && (fp & 7) == 0) {
+        const uint64_t* rec = reinterpret_cast<const uint64_t*>(fp);
+        s.pc[k++] = rec[1] & kAddress;
+        if (rec[0] <= fp) break;
+        fp = rec[0];
+    }
+    if (k < kLogFrames) s.pc[k] = 0;
+}
+}  // namespace
+
+void thread_stack(uint64_t& lo, uint64_t& hi) {
+    pthread_attr_t a;
+    void* base = nullptr;
+    size_t size = 0;
+    lo = hi = 0;
+    if (pthread_getattr_np(pthread_self(), &a) != 0) return;
+    if (pthread_attr_getstack(&a, &base, &size) == 0) lo = uint64_t(base), hi = lo + size;
+    pthread_attr_destroy(&a);
+}
+
+void profile_log(int64_t tid, uint64_t stack_lo, uint64_t stack_hi, int seconds) {
+    if (!g_log_samples) g_log_samples = new LogSample[kLogSamples];
+    g_log_count = 0, g_log_lo = stack_lo, g_log_hi = stack_hi;
+    struct sigaction sa{};
+    sa.sa_sigaction = on_log_sample;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
+    sigaction(SIGPROF, &sa, nullptr);  // stays: a signal still on its way must not end the process
+    sigevent sev{};
+    sev.sigev_notify = SIGEV_THREAD_ID;
+    sev.sigev_signo = SIGPROF;
+    sev.sigev_notify_thread_id = int(tid);
+    timer_t timer;
+    if (timer_create(clockid_t((~uint32_t(tid) << 3) | 6), &sev, &timer) != 0) return log("perf profile: no timer (%d)", errno);
+    itimerspec its{{0, 1'000'000}, {0, 1'000'000}};
+    timer_settime(timer, 0, &its, nullptr);
+    sleep_ns(int64_t(seconds) * 1'000'000'000);
+    timer_delete(timer);
+    sleep_ns(20'000'000);
+    const uint32_t n = std::min(g_log_count.load(), kLogSamples);
+    if (!n) return log("perf profile: no samples");
+    Dl_info self{};
+    dladdr(reinterpret_cast<void*>(&on_log_sample), &self);
+    struct Place {
+        std::string module;  // empty: ours
+        uint64_t offset = 0;
+    };
+    auto place = [&](uint64_t pc) {
+        Dl_info d{};
+        if (!dladdr(reinterpret_cast<void*>(pc), &d) || !d.dli_fbase) return Place{"?", 0};
+        const char* slash = d.dli_fname ? std::strrchr(d.dli_fname, '/') : nullptr;
+        return Place{d.dli_fbase == self.dli_fbase ? "" : slash ? slash + 1 : "?", pc - uint64_t(d.dli_fbase)};
+    };
+    using Counts = std::map<std::string, uint32_t>;
+    Counts modules, own, others, callers;
+    auto text = [](const std::string& module, uint64_t offset) {
+        char b[32];
+        std::snprintf(b, sizeof b, "%llx", (unsigned long long)offset);
+        return module.empty() ? std::string(b) : module + ":" + b;
+    };
+    for (uint32_t i = 0; i < n; i++) {
+        const LogSample& s = g_log_samples[i];
+        const Place top = place(s.pc[0]);
+        modules[top.module.empty() ? "ours" : top.module]++;
+        if (top.module.empty()) own[text("", top.offset & ~15ull)]++;
+        else others[text(top.module, top.offset & ~255ull)]++;
+        std::vector<std::string> seen;  // each caller once per sample
+        for (int k = 1; k < kLogFrames && s.pc[k]; k++) {
+            const Place p = place(s.pc[k]);
+            if (!p.module.empty()) continue;
+            std::string t = text("", p.offset);
+            if (std::find(seen.begin(), seen.end(), t) == seen.end()) callers[t]++, seen.push_back(std::move(t));
+        }
+    }
+    auto print = [&](const char* what, const Counts& counts, size_t most) {
+        std::vector<std::pair<uint32_t, std::string>> v;
+        for (const auto& [k, c] : counts) v.push_back({c, k});
+        std::sort(v.rbegin(), v.rend());
+        std::string line;
+        for (size_t k = 0; k < v.size() && k < most; k++) {
+            line += " " + v[k].second + "=" + std::to_string(v[k].first);
+            if (k % 16 == 15 || k + 1 == v.size() || k + 1 == most) log("perf profile %s:%s", what, line.c_str()), line.clear();
+        }
+    };
+    log("perf profile: %u samples of 1 ms in %d s of thread %lld", n, seconds, (long long)tid);
+    print("modules", modules, 16);
+    print("own", own, 240);
+    print("others", others, 64);
+    print("callers", callers, 320);
 }
 
 uint64_t monotonic_ns() {

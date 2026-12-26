@@ -89,6 +89,8 @@ std::string system_language() {
     return s;
 }
 int64_t current_thread_id() { return int64_t(GetCurrentThreadId()); }
+void profile_log(int64_t, uint64_t, uint64_t, int) {}
+void thread_stack(uint64_t& lo, uint64_t& hi) { lo = hi = 0; }
 bool profile(const int64_t*, const uint64_t* const*, size_t, int, const std::string&) { return false; }
 
 uint64_t monotonic_ns() {

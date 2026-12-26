@@ -102,6 +102,13 @@ namespace nx::nvn::replay {
 
 // nvn_dedup.cpp: one copy per submit of the same guest bytes (padded to `padded` with zeros).
 Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align);
+struct IndexSpan {
+    uint32_t index_bytes = 0;  // 0: not known
+    uint32_t lo = 0, hi = 0;
+    bool any = false;  // false: no index but restarts
+};
+const IndexSpan* dedup_index_span(const uint8_t* p, uint64_t size, uint32_t index_bytes);  // null: work it out
+void dedup_note_index_span(const uint8_t* p, uint64_t size, const IndexSpan& span);         // once the buffer is uploaded
 // NX_UPLOAD_STATS=1: what the copies are (set by the callers around them) and how much of each is the same as the
 // last copy of that address and size (hashed: costs time).
 enum UploadKind : uint8_t { kUploadOther, kUploadVertex, kUploadIndex, kUploadBlock, kUploadKinds };
@@ -141,6 +148,8 @@ struct DrawInputs {
     uint32_t used = 0;  // bit s: stream s
     VkIndexType index_type = VK_INDEX_TYPE_UINT16;
 };
+extern IndexSpan g_index_span;  // the last indexed draw's, when draw_inputs had to work it out
+extern const uint8_t* g_index_span_at;  // its indices, or null
 bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const Cmd& c, DrawInputs& in);
 // NX_CHECK_VERTS=1: logs draws that fetch vertices or instances past their bound vertex buffer range (debugging).
 void check_vertex_ranges(const ShaderInfo* vs, const ShaderInfo* fs, bool indexed, const Cmd& c, const DrawInputs& in);

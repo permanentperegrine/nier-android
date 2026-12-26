@@ -109,6 +109,7 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
         first = std::min(first, t[0]), last = std::max(last, t[1]);
     }
     if (last > first) g_span_ns += double(last - first) * g_period_ns;
+    if (replay && slot_ns > 0) perf_gpu_time(uint64_t(slot_ns));
     if (feed_on() && replay && replay_ns && slot_ns > 0) {
         constexpr double kKeep = 0.9;  // ~10 frames: the engine's own averaging does the rest
         g_feed_gpu_ns = g_feed_gpu_ns ? kKeep * g_feed_gpu_ns + (1 - kKeep) * slot_ns : slot_ns;

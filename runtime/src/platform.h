@@ -32,6 +32,11 @@ void sleep_ns(int64_t ns);
 void yield();
 void set_thread_name(const char* name);
 int64_t current_thread_id();  // the host OS thread id
+// Samples one thread for `seconds` and logs a summary (NX_PERF_TEST; Android, elsewhere nothing): its samples by
+// module, the hottest places and the callers they were reached through, as offsets in our library
+// (tools/android_profile_report.py --log). stack_lo, stack_hi: the thread's own stack (thread_stack, on that thread).
+void profile_log(int64_t tid, uint64_t stack_lo, uint64_t stack_hi, int seconds);
+void thread_stack(uint64_t& lo, uint64_t& hi);
 // Samples the given threads (thread CPU time, 1 kHz) for `seconds`: host pc, a few host frames and the guest lr
 // (read through guest_lr[k], the thread's x30). Writes one line per sample to `path`:
 //   <tid> <guest lr> <module>:<offset> [<module>:<offset> ...]   (host pc first, then callers)
@@ -96,6 +101,8 @@ void gpu_turbo();  // NX_GPU_TURBO=1: the Adreno GPU at its highest clock (perf_
 // role 0: the thread that replays and presents (frame_presented ticks it); 1: the game's main thread.
 void frame_thread_tick(int role);
 void frame_presented();  // after each present to the display
+enum class Cores { Fast, Middle, Fastest };  // all but the little ones; those without the fastest; that one alone
+void place_thread(int64_t tid, Cores cores);  // tid 0: this thread
 void place_middle_cores();  // big cores without the fastest one, which the main threads want (frame_stats.cpp; Android)
 void place_fast_cores();  // Pin current thread to performance/big cores (frame_stats.cpp; Android)
 // Linux: asks power-profiles-daemon for its performance profile for as long as this process lives (frame_stats.cpp).

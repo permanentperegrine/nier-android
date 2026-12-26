@@ -32,6 +32,12 @@
 // kMaxParts command buffers per submit; each begins with the barrier that orders it after everything queued before.
 // Default 150 on Android, 0 (off) elsewhere: MoltenVK encodes Metal inside each vkQueueSubmit.
 //
+// Early parts (NX_EARLY_SUBMIT=<n>, 0 by default; with NieR on the Thor, docs/nvn/android-perf/THOR-2612.md): the same
+// idea with one or two parts per submit, and only where the replay leaves a render pass, so no pass is cut. The split
+// after the last dispatch comes at ~96% of NieR's replay: the GPU began a frame when its replay was over, and the
+// game, which waits for the compute results of the frame before, stood still 11-16 ms per frame. A part is queued
+// after 1/(n+1), 2/(n+1)... of the draws the last submit had.
+//
 // NX_ASYNC_GPU=<frames in flight> (the older experiment): a submit that has write-backs is retired before the next
 // replay begins (it may read them) and before a wait on it returns; the game's waits retire slots under the GPU lock.
 //
@@ -133,6 +139,9 @@ struct DeferredRange {
 std::vector<DeferredRange> g_deferred;
 const uint8_t* g_deferred_lo = nullptr;  // their span: most reads are outside it
 const uint8_t* g_deferred_hi = nullptr;
+// g_deferred as the last submit left it, only for the thread that replays: ranges are added there alone (defer), so what
+// is outside these is outside g_deferred as well, and its reads (~10 per draw) need no lock beside a waiting game.
+std::vector<DeferredRange> g_deferred_seen;
 std::atomic<uint32_t> g_deferred_slots{0};
 // A command pool per slot, reset whole when the slot is taken again (PHASE3.md C2): resetting each part's command
 // buffer was 6-9% of the replay thread on Adreno (it frees the driver's per-pass objects). NX_CB_RESET=1: as before.
@@ -243,6 +252,7 @@ void defer(Slot& s, uint32_t upto) {
         if (!g_deferred_lo || lo < g_deferred_lo) g_deferred_lo = lo;
         if (!g_deferred_hi || hi > g_deferred_hi) g_deferred_hi = hi;
     }
+    g_deferred_seen = g_deferred;
     g_deferred_slots.fetch_add(1, std::memory_order_relaxed);
     g_stats.deferred++;
 }
@@ -288,6 +298,7 @@ bool retire_oldest() {
     VkFence fences[kMaxParts];
     wait_fences(fences, queued_fences(*s, kMaxParts, fences));
     gpu_busy_retired(uint32_t(s - g_slots), s->queued, s->replay, s->replay_ns);  // NX_GPU_PROFILE=3, NX_GPU_TIME_FEED
+    if (s->replay) gpu_trail_retired(uint32_t(s - g_slots));
     {
         WriteBackGuard guard;
         if (s->deferred) g_stats.applied[2]++;
@@ -573,6 +584,27 @@ VkCommandBuffer frame_chunk(VkCommandBuffer cb, uint64_t draws, bool pass_open) 
     return next_part(*s);
 }
 
+static uint64_t g_early_base = 0, g_early_last = 0;  // the draws before this submit, and the last one's
+static int g_early_done = 0;
+
+bool frame_early_due(uint64_t draws) {
+    const int parts = perf_early_parts();
+    // Under 300 draws a replay is over in a few milliseconds. Two parts are kept for the split and the last one.
+    if (g_early_done >= parts || g_early_last < 300 || !g_current || !pipelined() || g_current->part + 2 >= kMaxParts)
+        return false;
+    return (draws - g_early_base) * uint64_t(parts + 1) >= g_early_last * uint64_t(g_early_done + 1);
+}
+
+VkCommandBuffer frame_early(VkCommandBuffer cb, uint64_t draws) {
+    if (!frame_early_due(draws) || cb != g_current->cbs[g_current->part]) return cb;
+    g_early_done++, g_stats.chunks++;
+    return next_part(*g_current);
+}
+
+void frame_early_begin(uint64_t draws) {  // the draws done when a submit's replay begins
+    g_early_last = draws - g_early_base, g_early_base = draws, g_early_done = 0;
+}
+
 VkCommandBuffer frame_after_dispatch(VkCommandBuffer cb) {
     if (!g_plan_dispatches || ++g_seen_dispatches != g_plan_dispatches) return frame_cb(cb);
     return frame_split(cb);
@@ -844,8 +876,14 @@ uint64_t gpu_write_back_serial() {
 
 bool frame_write_backs_deferred() { return defer_write_backs(); }
 
+static bool maybe_deferred(const uint8_t* p, uint64_t size) {
+    for (const DeferredRange& r : g_deferred_seen)
+        if (r.lo < p + size && r.hi > p) return true;
+    return false;
+}
+
 bool frame_write_back_pending(const uint8_t* p, uint64_t size) {
-    if (!g_deferred_slots.load(std::memory_order_acquire) || !p || !size) return false;
+    if (!g_deferred_slots.load(std::memory_order_acquire) || !p || !size || !maybe_deferred(p, size)) return false;
     WriteBackGuard guard;
     if (p >= g_deferred_hi || p + size <= g_deferred_lo) return false;
     for (const DeferredRange& r : g_deferred)
@@ -854,7 +892,7 @@ bool frame_write_back_pending(const uint8_t* p, uint64_t size) {
 }
 
 void frame_guest_read(const uint8_t* p, uint64_t size, int site) {
-    if (!g_deferred_slots.load(std::memory_order_acquire) || !p || !size) return;
+    if (!g_deferred_slots.load(std::memory_order_acquire) || !p || !size || !maybe_deferred(p, size)) return;
     WriteBackGuard guard;
     if (p >= g_deferred_hi || p + size <= g_deferred_lo) return;
     uint64_t need = 0;

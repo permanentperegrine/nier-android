@@ -79,6 +79,9 @@ if(NX_TESTS AND NOT ANDROID)
             set_tests_properties(replay_thread_${on} PROPERTIES
                                  ENVIRONMENT "NX_REPLAY_THREAD=${on};NX_COPY_THREADS=2;NX_RESULTS_CACHED=1")
         endforeach()
+        add_test(NAME replay_thread_early COMMAND replay_thread_test 300 600 300 600 2)
+        set_tests_properties(replay_thread_early PROPERTIES
+                             ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_PIPELINED=2;NX_EARLY_SUBMIT=2")
     endif()
     if(WIN32)
         add_executable(memguard_test tests/memguard_test.cpp)
@@ -169,6 +172,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_renderpass.cpp
     runtime/src/nvn/nvn_gpu_busy.cpp
     runtime/src/nvn/nvn_gpu_trail.cpp
+    runtime/src/nvn/nvn_perf_test.cpp
     runtime/src/nvn/nvn_window_grab.cpp
     runtime/src/nvn/nvn_ui_quads.cpp
     runtime/src/nvn/nvn_gpu_probe.cpp

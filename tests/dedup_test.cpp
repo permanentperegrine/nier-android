@@ -12,6 +12,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
+#include "nvn_index_range.h"
 
 namespace nx {
 void log(const char* fmt, ...) {
@@ -62,7 +63,7 @@ int main() {
         const uint8_t* at;
         std::vector<uint8_t> bytes;
     };
-    uint64_t sparse = 0, draws = 0;
+    uint64_t sparse = 0, draws = 0, spans = 0;
     for (int submit = 0; submit < 150; submit++) {
         // Every other submit starts far into the memory, where a draw's copy can be bound at (offset - from).
         g_used = submit % 2 ? 0 : 8 << 20;
@@ -86,6 +87,21 @@ int main() {
             } else {
                 sparse++;
             }
+            // An index buffer and its span, as draw_inputs_shared keeps them.
+            {
+                const uint8_t* at = pool + (rng() % 40) * 32768;
+                const uint64_t bytes = (rng() % 4 ? 200 : 100000) + (rng() % 2) * 2;
+                IndexSpan now{2};
+                now.any = index_range(at, uint32_t(bytes / 2), 2, now.lo, now.hi);
+                g_upload_kind = kUploadIndex;
+                const IndexSpan* known = dedup_index_span(at, bytes, 2);
+                if (known && (known->lo != now.lo || known->hi != now.hi || known->any != now.any))
+                    return std::printf("submit %d: an old index span\n", submit), 1;
+                spans += known != nullptr;
+                const Upload x = dedup_upload(at, bytes, bytes, 16);
+                if (!known) dedup_note_index_span(at, bytes, now);
+                wants.push_back({x.ptr, {at, at + bytes}});
+            }
             g_upload_kind = kUploadOther;
             if (u.offset % 16 || u.ptr != g_memory.data() + u.offset) return std::printf("a wrong place\n"), 1;
             wants.push_back({u.ptr + from, {pool + from, pool + end}});
@@ -96,6 +112,7 @@ int main() {
                 return std::printf("submit %d: a draw does not have its bytes\n", submit), 1;
     }
     dedup_log();
-    std::printf("ok: %llu draws, %llu from a shared pool copy\n", (unsigned long long)draws, (unsigned long long)sparse);
+    std::printf("ok: %llu draws, %llu from a shared pool copy, %llu known index spans\n", (unsigned long long)draws,
+                (unsigned long long)sparse, (unsigned long long)spans);
     return 0;
 }

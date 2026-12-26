@@ -27,9 +27,15 @@ namespace {
 struct Entry {
     uint64_t size = 0, padded = 0;
     Upload upload;
+    IndexSpan span;  // of an index buffer, once a draw worked it out (dedup_index_span)
 };
 // By host address; several sizes of one address are rare, so the latest one is kept.
 std::map<const uint8_t*, Entry> g_copies;
+// Those of more than kBig bytes again (address -> size): how far before a written range an entry may begin that still
+// reaches into it is then known for all the others.
+constexpr uint64_t kBig = 64 << 10;
+std::map<const uint8_t*, uint64_t> g_big;
+uint64_t g_big_most = 0;
 uint64_t g_saved = 0, g_copied = 0, g_covered = 0;  // g_covered: of g_saved, parts of a bigger copy
 
 // In front of the map (a tree walk per bound buffer of every draw, and most are hits): a slot per address hash with a
@@ -43,6 +49,13 @@ struct Front {
 Front g_front[1024];
 uint64_t g_generation = 1;
 Front& front_of(const uint8_t* p) { return g_front[(uintptr_t(p) >> 4 ^ uintptr_t(p) >> 14) & 1023]; }
+
+void remember(const uint8_t* p, const Entry& e) {
+    g_copies[p] = e;
+    front_of(p) = {p, g_generation, e};
+    if (e.size > kBig) g_big[p] = e.size, g_big_most = std::max(g_big_most, e.size);
+    else if (!g_big.empty()) g_big.erase(p);
+}
 
 // NX_UPLOAD_STATS: bytes copied per kind, and of those the bytes equal to the last copy of the same address and size.
 struct KindStats {
@@ -111,16 +124,14 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
     }
     Upload u;
     if (g_upload_kind != kUploadOther && cache_upload(p, size, padded, align, u)) {  // nvn_buffer_cache.cpp
-        g_copies[p] = {size, padded, u};
-        f = {p, g_generation, {size, padded, u}};
+        remember(p, {size, padded, u});
         return u;
     }
     u = upload_alloc(padded, align);
     copy_async(u.ptr, p, size);  // helper threads (nvn_copy_threads.cpp): u.ptr must not be read before copy_join
     if (padded > size) std::memset(u.ptr + size, 0, padded - size);
     if (upload_stats_on()) count_copy(p, size);
-    g_copies[p] = {size, padded, u};
-    f = {p, g_generation, {size, padded, u}};
+    remember(p, {size, padded, u});
     g_copied += padded;
     return u;
 }
@@ -154,21 +165,52 @@ bool sparse_upload(const uint8_t* pool, uint64_t size, uint64_t from, uint64_t e
     return true;
 }
 
-void dedup_reset() { g_copies.clear(), g_sparse.clear(), g_generation++; }
+// The lowest and highest index of an index buffer, kept with its copy: a mesh is drawn by several passes (depth, shadow,
+// colour), and each read all of its indices again. The copy is dropped when the guest's bytes change, and this with it.
+static Entry* copy_at(const uint8_t* p, uint64_t size) {
+    auto it = g_copies.find(p);
+    return it != g_copies.end() && it->second.size == size ? &it->second : nullptr;
+}
+
+const IndexSpan* dedup_index_span(const uint8_t* p, uint64_t size, uint32_t index_bytes) {
+    const Front& f = front_of(p);
+    const Entry* e = f.generation == g_generation && f.p == p ? &f.entry : copy_at(p, size);
+    return e && e->size == size && e->span.index_bytes == index_bytes ? &e->span : nullptr;
+}
+
+void dedup_note_index_span(const uint8_t* p, uint64_t size, const IndexSpan& span) {
+    Entry* e = copy_at(p, size);
+    if (!e) return;
+    e->span = span;
+    front_of(p) = {p, g_generation, *e};
+}
+
+void dedup_reset() { g_copies.clear(), g_big.clear(), g_big_most = 0, g_sparse.clear(), g_generation++; }
 
 void dedup_invalidate(const uint8_t* p, uint64_t size) {
     if (!g_sparse.empty())  // earlier draws keep the old bytes: later ones get an allocation of their own
         std::erase_if(g_sparse, [&](const auto& s) { return s.first < p + size && s.first + s.second.extent > p; });
-    // Entries starting before p may still reach into it: look back over the few that can.
+    const auto drop = [](const uint8_t* at) {
+        if (Front& f = front_of(at); f.p == at) f.generation = 0;
+    };
+    // Entries starting before p may still reach into it: look back as far as one of them can. (It used to be 64 MB, that
+    // is over nearly every copy of the submit, for each counter report and inline update.)
     auto it = g_copies.lower_bound(p + size);
     while (it != g_copies.begin()) {
         --it;
-        if (it->first + it->second.size <= p) {
-            if (p - it->first > (64ll << 20)) break;  // nothing larger than 64 MB is copied
-            continue;
-        }
-        if (Front& f = front_of(it->first); f.p == it->first) f.generation = 0;
+        if (it->first + kBig <= p) break;  // the big ones are below
+        if (it->first + it->second.size <= p) continue;
+        drop(it->first);
+        if (it->second.size > kBig) g_big.erase(it->first);
         it = g_copies.erase(it);
+    }
+    auto big = g_big.lower_bound(p + size);
+    while (big != g_big.begin()) {
+        --big;
+        if (big->first + g_big_most <= p) break;
+        if (big->first + big->second <= p) continue;
+        drop(big->first), g_copies.erase(big->first);
+        big = g_big.erase(big);
     }
 }
 

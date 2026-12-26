@@ -54,7 +54,9 @@ import java.util.Map;
  *   fullscreen  the picture stretched to the whole screen (NX_STRETCH=1) or kept 16:9 (0, default)
  *   graphics    low (default), medium or high: textures one mip smaller (NX_LOD_BIAS=1), half a mip, or the game's own
  *   frame rate  30 (NX_FPS_CAP=30, default: runtime nvn_queue.cpp holds the present interval at 2) or 60
- *   shadows     on (NX_SHADOWS=1, default) or off (0: runtime nvn_draw.cpp skips the draws into shadow maps)
+ *   shadows     on (NX_SHADOWS=1, default), nearby only (2: the distant cascade is skipped) or off (0: runtime
+ *               nvn_draw.cpp skips the draws into shadow maps)
+ *   global illumination  experimental: how many of the game's 128 light volumes are used (NX_NIER_GI_VOLUMES, default all)
  *   minimum dynamic resolution  NX_NIER_MIN_SCALE: how low the game's dynamic resolution may take its 3D when the GPU
  *               is behind, 0.5, 0.6 (default), 0.7 or 0.8333 (the game's own floor; games/nier/game.cpp)
  *   bloom       experimental: on (NX_DISABLE_BLOOM=0, default) or off (1: runtime nvn_draw.cpp skips every draw into a
@@ -67,7 +69,10 @@ import java.util.Map;
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
  *               the drawn left stick and the camera drag go for the same thumb travel (platform_android_input.cpp)
  *   copies on several cores  NX_COPY_THREADS: helpers for the upload copies (auto, default: 2 with 6 cores or more; 0 off)
- *   drawing on its own thread  experimental: NX_REPLAY_THREAD=1 replays the game's commands beside the game, not in it
+ *   drawing on its own thread  experimental: NX_REPLAY_THREAD=1 replays the game's commands beside the game, not in it; 2 keeps that thread on
+ *                       the fastest core
+ *   early start for the GPU  experimental: NX_EARLY_SUBMIT=1 or 2 queues one or two parts of a frame while the rest
+ *                       is still being recorded, only between render passes
  *   GPU hang diagnosis  detailed (NX_GPU_TRAIL_SPLIT=1, default: the G-buffer pass is cut so that a hang can be placed)
  *               or reduced (0: whole passes, less work for the GPU)
  *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
@@ -403,8 +408,13 @@ public class Launcher extends Activity {
                 new String[] {"Bajos", "Medios", "Altos"}, new String[] {"Low", "Medium", "High"}, 0));
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "60"},
                 new String[] {"30 fps", "60 fps (experimental)"}, new String[] {"30 fps", "60 fps (experimental)"}, 0));
-        options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "1"},
-                new String[] {"Desactivadas", "Activadas"}, new String[] {"Off", "On"}, 1));
+        options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
+                new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
+                new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
+        options.add(new Option("NX_NIER_GI_VOLUMES", "Iluminación global (experimental)", "Global illumination (experimental)",
+                new String[] {"128", "64", "32", "16"},
+                new String[] {"Completa (la del juego)", "1/2 de los volúmenes de luz", "1/4", "1/8 (más rápida)"},
+                new String[] {"Full (the game's)", "1/2 of the light volumes", "1/4", "1/8 (fastest)"}, 0));
         options.add(new Option("NX_NIER_MIN_SCALE", "Resolución dinámica mínima", "Minimum dynamic resolution",
                 new String[] {"0.5", "0.6", "0.7", "0.8333"},
                 new String[] {"50 % (más fluido)", "60 %", "70 %", "83 % (la del juego)"},
@@ -458,8 +468,12 @@ public class Launcher extends Activity {
                 new String[] {"Automático", "Desactivado", "1 núcleo más", "2 núcleos más", "3 núcleos más"},
                 new String[] {"Automatic", "Off", "1 more core", "2 more cores", "3 more cores"}, 0));
         options.add(new Option("NX_REPLAY_THREAD", "Dibujo en un hilo aparte (experimental)",
-                "Drawing on its own thread (experimental)", new String[] {"0", "1"},
-                new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
+                "Drawing on its own thread (experimental)", new String[] {"0", "1", "2"},
+                new String[] {"Desactivado", "Activado", "Activado, en el núcleo más rápido"},
+                new String[] {"Off", "On", "On, on the fastest core"}, 0));
+        options.add(new Option("NX_EARLY_SUBMIT", "La GPU empieza antes (experimental)", "Early start for the GPU (experimental)",
+                new String[] {"0", "1", "2"},
+                new String[] {"Desactivado", "Activado", "Aún antes"}, new String[] {"Off", "On", "Even earlier"}, 0));
         options.add(new Option("NX_GPU_TRAIL_SPLIT", "Diagnóstico de bloqueos de la GPU", "GPU hang diagnosis",
                 new String[] {"1", "0"},
                 new String[] {"Detallado (normal)", "Reducido (más rápido, experimental)"},
@@ -467,6 +481,9 @@ public class Launcher extends Activity {
         options.add(new Option("NX_GPU_TURBO", "GPU a máxima frecuencia", "GPU at full clock", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (más calor y batería)"},
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
+        options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1"},
+                new String[] {"Desactivada", "Activada (alterna ajustes cada 4 s y los mide en el registro)"},
+                new String[] {"Off", "On (switches settings every 4 s and measures them in the log)"}, 0));
         build();
     }
 
