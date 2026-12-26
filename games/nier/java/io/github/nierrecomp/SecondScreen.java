@@ -521,6 +521,7 @@ final class SecondScreen extends Presentation {
         void pick(int k) {
             tab = k;
             chosen = null;
+            slot = -1;
             scroll = 0;
             invalidate();
         }
@@ -661,21 +662,32 @@ final class SecondScreen extends Presentation {
                 QuestRow end = quests.isEmpty() ? null : quests.get(quests.size() - 1);
                 return end == null ? 0 : Math.max(0, end.top + end.height - (listBottom() - itemsTop()));
             }
-            if (tab == 3) return Math.max(0, live.weapons.size() * ROW * u() - (listBottom() - weaponsTop()));
+            if (tab == 3) return Math.max(0, weaponRows().size() * ROW * u() - (listBottom() - weaponsTop()));
             if (tab == 4) return Math.max(0, skillRows().size() * ROW * u() - (listBottom() - itemsTop()));
             return Math.max(0, rows.size() * ROW * u() - (listBottom() - itemsTop()));
         }
 
-        private float weaponsTop() { return 62 * u(); }
+        private float weaponsTop() { return 62.6f * u(); }
+
+        private int slot = -1;  // the place in a set that is getting another weapon: 2 * set + 1 if heavy; -1: none
+
+        /** The weapons, and the bare fists first while one is chosen for a place in a set. */
+        private java.util.List<String[]> weaponRows() {
+            if (slot < 0) return live.weapons;
+            java.util.ArrayList<String[]> out = new java.util.ArrayList<>(live.weapons);
+            out.add(0, new String[] {weaponName("0"), "-", "0"});
+            return out;
+        }
 
         private int skillList;  // of SKILLS
 
         private float skillLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / SKILLS.length; }
 
-        /** The programs, or the chips of the loadout that is shown. */
+        /** The programs, or the chips of the loadout that is shown, below a button to take it (one field). */
         private java.util.List<String[]> skillRows() {
             if (skillList == 0) return live.programs;
             java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
+            if (skillList - 1 != live.loadout && live.loadouts.charAt(skillList - 1) == '1') out.add(new String[] {"Use this chip set"});
             for (String[] chip : live.chips) if (chip[2].charAt(skillList - 1) == '1') out.add(chip);
             return out;
         }
@@ -790,6 +802,11 @@ final class SecondScreen extends Presentation {
                     chosen = id;
                 }
                 invalidate();
+            } else if (tab == 3) {
+                tapWeapons(x, y);
+            } else if (tab == 4 && live.loadout >= 0 && y >= itemsTop() && y < listBottom()) {
+                java.util.List<String[]> rows = skillRows();
+                if (y - itemsTop() + scroll < ROW * u() && !rows.isEmpty() && rows.get(0).length == 1) Live.useChips(skillList - 1);
             } else if (tab == 4 && live.loadout >= 0 && y >= 35 * u() && y < 43.5f * u()) {
                 for (int k = 0; k < SKILLS.length; k++)
                     if (x >= skillLeft(k) && x < skillLeft(k + 1)) {
@@ -875,7 +892,7 @@ final class SecondScreen extends Presentation {
             text.setColor(INK);
             text.setTextSize(3.2f * u);
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
-            if (s.isEmpty() && tab > 2 && live.loadout >= 0) s = LOOK_ONLY;
+            if (s.isEmpty() && tab == 3 && canChange()) s = slot < 0 ? "Tap a slot to change it" : "Now tap a weapon";
             if (tab == 0) label(c, s);
             else c.drawText(s, w - 4 * u - text.measureText(s), 33 * u, text);
         }
@@ -1130,11 +1147,9 @@ final class SecondScreen extends Presentation {
             text.setColor(INK);
         }
 
-        private static final String LOOK_ONLY = "View only for now";
-
         private String weaponName(String id) {
             for (String[] w : live.weapons) if (w[2].equals(id)) return w[0];
-            return id.equals("0") ? "Nothing" : "Weapon " + id;
+            return id.equals("0") ? live.fists.isEmpty() ? "Bare Fists" : live.fists : "Weapon " + id;
         }
 
         private void weapons(Canvas c) {
@@ -1144,26 +1159,54 @@ final class SecondScreen extends Presentation {
                 return;
             }
             for (int k = 0; k < live.sets.size(); k++) {
+                String[] set = live.sets.get(k);
+                boolean on = set[2].equals("1");
                 float left = k == 0 ? 4 * u : w / 2 + u, right = k == 0 ? w / 2 - u : w - 4 * u;
-                text.setTextSize(3.8f * u);
-                c.drawText("Weapon Set " + (k + 1), left, 41 * u, text);
+                bar(c, left, right, 35.6f * u, on, "Weapon Set " + (k + 1), on ? "IN USE" : canChange() ? "TAP TO USE" : "");
                 line.setColor(INK);
                 line.setStrokeWidth(0.3f * u);
-                c.drawLine(left, 42.4f * u, right, 42.4f * u, line);
-                for (int j = 0; j < 2; j++) bar(c, left, right, (44 + ROW * j) * u, false, weaponName(live.sets.get(k)[j]), "");
+                c.drawLine(left, 43.4f * u, right, 43.4f * u, line);
+                for (int j = 0; j < 2; j++)
+                    if (!set[j].equals("-")) bar(c, left, right, (44.6f + ROW * j) * u, slot == 2 * k + j, weaponName(set[j]), j == 0 ? "Light" : "Heavy");
             }
             if (live.weapons.isEmpty()) c.drawText("No weapons yet.", 4 * u, weaponsTop() + 5 * u, text);
             c.save();
             c.clipRect(0, weaponsTop(), w, listBottom());
             float y = weaponsTop() - scroll;
-            for (String[] weapon : live.weapons) {
+            for (String[] weapon : weaponRows()) {
                 boolean worn = false;
-                for (String[] set : live.sets) worn |= set[0].equals(weapon[2]) || set[1].equals(weapon[2]);
+                for (String[] set : live.sets) worn |= !weapon[2].equals("0") && (set[0].equals(weapon[2]) || set[1].equals(weapon[2]));
                 if (y > weaponsTop() - ROW * u && y < listBottom())
                     bar(c, 4 * u, w - 4 * u, y, false, weapon[0], (worn ? "EQUIPPED   " : "") + "Lv. " + weapon[1]);
                 y += ROW * u;
             }
             c.restore();
+        }
+
+        private boolean canChange() { return !live.sets.isEmpty() && live.sets.get(0)[3].equals("1"); }
+
+        // A set's name: that set in hand. One of its places, then a weapon: the weapon goes there.
+        private void tapWeapons(float x, float y) {
+            if (!canChange()) return;
+            float u = u();
+            int k = x < getWidth() / 2f ? 0 : 1;
+            if (y >= 35 * u && y < 43.4f * u) {
+                if (!live.sets.get(k)[2].equals("1")) Live.useSet(k);
+                slot = -1;
+            } else if (y >= 44 * u && y < (44 + 2 * ROW) * u) {
+                int j = y < (44.4f + ROW) * u ? 0 : 1;
+                if (live.sets.get(k)[j].equals("-")) return;
+                slot = slot == 2 * k + j ? -1 : 2 * k + j;
+                scroll = 0;
+            } else if (slot >= 0 && y >= weaponsTop() && y < listBottom()) {
+                java.util.List<String[]> rows = weaponRows();
+                int row = (int) ((y - weaponsTop() + scroll) / (ROW * u));
+                if (row >= rows.size()) return;
+                Live.equip(slot / 2, slot % 2, Integer.parseInt(rows.get(row)[2]));
+                slot = -1;
+                scroll = 0;
+            }
+            invalidate();
         }
 
         private void skills(Canvas c) {
@@ -1191,7 +1234,9 @@ final class SecondScreen extends Presentation {
             c.clipRect(0, itemsTop(), w, listBottom());
             float y = itemsTop() - scroll;
             for (String[] row : rows) {
-                if (y > itemsTop() - ROW * u && y < listBottom()) bar(c, 4 * u, w - 4 * u, y, false, row[0], (skillList == 0 ? "Lv. " : "Cost ") + row[1]);
+                if (y > itemsTop() - ROW * u && y < listBottom())
+                    if (row.length == 1) bar(c, 4 * u, w - 4 * u, y, true, row[0], "TAP");
+                    else bar(c, 4 * u, w - 4 * u, y, false, row[0], (skillList == 0 ? "Lv. " : "Cost ") + row[1]);
                 y += ROW * u;
             }
             c.restore();

@@ -631,6 +631,14 @@ int main() {
     pass(250, true);
     check(icons_of(pass(250, true), 600) == 10, "and gone with the game's list");
 
+    {
+        MapQuad q;
+        q.picture = 5, q.left = q.top = 0, q.right = q.bottom = 1024, q.m[0] = q.m[4] = 1;
+        MapQuad moved = q, turned = q, faded = q, near = q;
+        moved.m[2] = 0.1f, turned.m[1] = 0.0001f, faded.alpha = 0.9f, near.m[2] = 0.005f;
+        check(same_map_picture({q}, {q}) && same_map_picture({q}, {near}) && same_map_picture({}, {}), "looks the same");
+        check(!same_map_picture({q}, {moved}) && !same_map_picture({q}, {turned}) && !same_map_picture({q}, {faded}) && !same_map_picture({q}, {q, q}), "does not");
+    }
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }

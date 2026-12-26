@@ -1,0 +1,51 @@
+#include <algorithm>
+
+#include "gear_use.h"
+
+namespace nier::use {
+
+int sets_of(uint32_t kind) {
+    if (kind == 0x10000 || kind == 0x10100) return live::Gear::kOthers;
+    if (kind == 0x10200 || kind == 0x10203) return live::Gear::kNines;
+    return -1;
+}
+
+bool can_equip(const live::Gear& gear, int who, const Change& c) {
+    if (who < 0 || c.set > 1 || c.slot > 1 || (who == live::Gear::kNines && c.slot == 1)) return false;
+    return !c.id || std::any_of(gear.weapons.begin(), gear.weapons.end(), [&](const auto& w) { return w.id == c.id; });
+}
+
+void equip(uint32_t (&set)[2], uint32_t slot, uint32_t id) {
+    if (id && set[1 - slot] == id) set[1 - slot] = set[slot];
+    set[slot] = id;
+}
+
+bool has_os_chip(const live::Gear& gear, uint32_t loadout) {
+    constexpr uint32_t kOsChip = 3338;
+    return loadout < 3 && std::any_of(gear.chips.begin(), gear.chips.end(), [&](const auto& c) { return c.id == kOsChip && c.in[loadout]; });
+}
+
+bool gear_code_known(const std::function<uint32_t(uint64_t)>& word) {
+    // Every place that this relies on, with FNV-1a over its instructions.
+    static constexpr struct { uint64_t from, to, hash; } kPlaces[] = {
+        {0x6fd70c, 0x6fd734, 0x01b63ed7cbe87812ull},  // whose sets
+        {0x6ffcc0, 0x6ffd14, 0x53a46bd58cbae203ull},  // the menu closes
+        {0x700198, 0x7001d0, 0xf2a951836712831eull},  // where the sets are
+        {0x700248, 0x700274, 0x5e492fb148c84cbeull},  // what it calls when they have changed
+        {0x225dac, 0x225e40, 0xbdcefc73cf9f5d55ull},  // the weapons in the player's hands, made anew
+        {0x2263a8, 0x226490, 0x02d586f0203d829eull},  // from the sets
+        {0x226860, 0x226894, 0x5a0d3b03fe7031d9ull},  // and the set in use
+        {0x258b38, 0x258b98, 0x5d73f1f977cb88c8ull},
+        {0x72cc4c, 0x72cd1c, 0xe1389d0df111e208ull},  // the menu puts a weapon in a set
+        {0x747f98, 0x748040, 0x6c6df98ccb5e4b26ull},  // the menu takes another loadout
+        {0x6610cc, 0x6612d0, 0xe7d2b46767f30684ull},  // its chips take effect
+        {0x6639e0, 0x663a40, 0x84c0c8d313529d32ull},  // whether it has the OS chip
+    };
+    return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const auto& p) {
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (uint64_t at = p.from; at < p.to; at += 4) h = (h ^ word(at)) * 0x100000001b3ull;
+        return h == p.hash;
+    });
+}
+
+}  // namespace nier::use

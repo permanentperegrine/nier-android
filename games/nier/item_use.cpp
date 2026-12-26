@@ -22,6 +22,7 @@ uint64_t g_tick = 0, g_use = 0, g_can_use = 0, g_player = 0, g_manager = 0, g_fl
 
 std::mutex g_lock;  // the request
 uint32_t g_id = 0;
+Work g_work;  // empty: use the item
 Answer g_answer = kNone;
 uint64_t g_since = 0;
 std::atomic<bool> g_waiting{false};
@@ -71,13 +72,22 @@ void tick_hook(CPU& c) {
     }
     if (!g_waiting.load(std::memory_order_relaxed)) return;
     uint32_t id;
+    Work work;
     {
         std::lock_guard lk(g_lock);
         if (!g_waiting) return;
-        id = g_id;
+        id = g_id, work = std::move(g_work), g_work = nullptr;
         g_waiting = false;  // taken: it can no longer time out
     }
     const uint64_t result = c.x[0];
+    if (work) {
+        uint32_t flags[2];
+        const uint64_t player = player_present() && !in_event(flags) ? run(c, g_player) : 0;
+        const bool done = player && work(c, player);
+        c.x[0] = result;
+        std::lock_guard lk(g_lock);
+        return answered(done ? kUsed : kRefused);
+    }
     const uint32_t before = manager == ld<uint64_t>(g_manager) ? count_of(manager, id) : 0;
     uint32_t after = before, said = 0;
     if (before && run(c, g_player) && uint32_t(run(c, g_can_use, 0, id))) {
@@ -100,7 +110,8 @@ void install() {
     const uint64_t from = m->info->text, to = from + m->info->text_size;
     Code code;
     const char* why = "";
-    const bool found = find_code([&](uint64_t at) { return at >= from && at + 4 <= to ? ld<uint32_t>(m->base + at) : 0; }, code, why);
+    const auto word = [m, from, to](uint64_t at) { return at >= from && at + 4 <= to ? ld<uint32_t>(m->base + at) : 0; };
+    const bool found = find_code(word, code, why);
     if (!found) log("live: items cannot be used from the panel: %s is not as expected", why);
     if (!code.tick) return;
     g_manager = m->base + code.manager, g_flags = m->base + code.flags;
@@ -109,6 +120,7 @@ void install() {
     if (!found || !g_tick) return;
     g_use = m->base + code.use, g_can_use = m->base + code.can_use, g_player = m->base + code.player;
     log("live: items can be used from the panel (use main+%llx, tick main+%llx)", (unsigned long long)code.use, (unsigned long long)code.tick);
+    install_gear(m->base, word);
 }
 
 bool ready() { return g_use != 0; }
@@ -157,12 +169,14 @@ bool loading() {
     return flags && g_frame.load(std::memory_order_relaxed) >= played + kPausedFrames && (ld<uint32_t>(flags + 4) & kLoading) == kLoading;
 }
 
-void request(uint32_t id) {
+void request(uint32_t id) { request_work(id, nullptr); }
+
+void request_work(uint32_t id, Work work) {
     if (!ready()) return;
     std::lock_guard lk(g_lock);
     if (g_answer == kWaiting) return;  // one at a time
     if (paused()) return g_id = id, answered(kPaused);
-    g_id = id, g_answer = kWaiting, g_since = plat::monotonic_ns();
+    g_id = id, g_work = std::move(work), g_answer = kWaiting, g_since = plat::monotonic_ns();
     g_waiting = true;
 }
 

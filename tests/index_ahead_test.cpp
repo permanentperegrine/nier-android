@@ -94,6 +94,34 @@ int main() {
         for (int k = 0; k < 2000; k++) memory[rng() % memory.size()] = uint8_t(rng());  // the game goes on
     }
     index_ahead_log(400);
+    // `trust`: the same draws for long are not read in every submit, and a change is seen within four.
+    auto still = std::make_shared<CmdList>();
+    for (int k = 0; k < 200; k++) {
+        Cmd c{};
+        c.op = Cmd::DrawElements, c.mask = 1, c.i[0] = 3000, c.a[0] = g_pool.gpu + uint64_t(k) * 16384;
+        still->cmds.push_back(c);
+    }
+    int old = 0;
+    for (int submit = 0; submit < 600; submit++) {
+        // Every index another. In one of these the first draw may be due, and then all are read at once.
+        const int since = submit < 150 ? 1000 : (submit - 150) % 201;
+        if (since == 0)
+            for (size_t at = 0; at + 2 <= 200 * 16384; at += 2) memory[at] = uint8_t(submit), memory[at + 1] = 0;
+        index_ahead_begin({still}, true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        for (const Cmd& c : still->cmds) {
+            const uint8_t* p = memory.data() + (c.a[0] - g_pool.gpu);
+            IndexAhead a, now;
+            if (!index_ahead_find(p, 3000, 2, a)) continue;
+            now.any = index_range(p, 3000, 2, now.lo, now.hi);
+            const bool right = a.any == now.any && a.lo == now.lo && a.hi == now.hi;
+            old += !right;
+            if (!right && since > 3) return std::printf("submit %d: an old range, trusted\n", submit), 1;
+        }
+        index_ahead_end();
+    }
+    if (!old) return std::printf("nothing was trusted\n"), 1;
+    index_ahead_log(600);
     std::printf("%llu of %llu found\n", (unsigned long long)found, (unsigned long long)asked);
     return found ? 0 : 1;
 }
