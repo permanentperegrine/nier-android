@@ -20,6 +20,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -33,6 +34,7 @@
 #include "live_scan.h"
 #include "logo.h"
 #include "logo_file.h"
+#include "map_looks.h"
 #include "map_store.h"
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
@@ -830,6 +832,42 @@ bool read_markers(std::vector<StoredMarker>& out, uint64_t& address) {
     return read_map_store(address, data.data(), world >> 6 & 1, hidden, out);
 }
 
+// How the kinds of icons look is kept for the next start: at first from then, and written when there is one more.
+void keep_looks() {
+    static const std::string path = plat::data_root() + "/map_icon_looks";
+    static bool loaded = false;
+    static size_t kept = 0;
+    static std::set<uint32_t> known;
+    MapLooks looks;
+    if (!loaded) {
+        loaded = true;
+        const bool ok = load_looks(path, looks);
+        log("live: the looks of the map's icons from before: %s, %zu kinds, %zu pictures", ok ? "read" : "none", looks.kinds.size(), looks.pictures.size());
+        const uint64_t now = plat::monotonic_ns();
+        std::lock_guard lk(g_own_lock);
+        g_own.teach(looks.kinds);
+        for (auto& [id, p] : looks.pictures) g_own_pictures.try_emplace(id, MapPicture{p.width, p.height, std::move(p.texels), now});
+        return;
+    }
+    {
+        std::lock_guard lk(g_own_lock);
+        looks.kinds = g_own.icons().learned();
+        for (auto k = looks.kinds.begin(); k != looks.kinds.end();) {
+            const bool whole = std::all_of(k->second.begin(), k->second.end(), [](const MapQuad& q) { return g_own_pictures.count(q.picture) != 0; });
+            k = whole ? std::next(k) : looks.kinds.erase(k);
+        }
+        const size_t before = known.size();
+        for (const auto& [k, look] : looks.kinds) known.insert(k);
+        if (known.size() == before || known.size() <= kept) return;
+        for (const auto& [k, look] : looks.kinds)
+            for (const MapQuad& q : look)
+                if (const MapPicture& p = g_own_pictures[q.picture]; !looks.pictures.count(q.picture)) looks.pictures[q.picture] = {p.width, p.height, p.texels};
+    }
+    kept = known.size();
+    const bool ok = save_looks(path, looks);
+    log("live: the looks of the map's icons: %zu kinds, %zu pictures %s", looks.kinds.size(), looks.pictures.size(), ok ? "kept" : "NOT kept");
+}
+
 void poll_markers() {
     static int logged = 0;
     static std::vector<int> last;
@@ -972,6 +1010,7 @@ void run() {
         if (turn++ % 3) continue;
         poll_items();
         poll_quests();
+        keep_looks();
         poll_markers();
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.

@@ -472,6 +472,17 @@ int main() {
         const auto far = std::find_if(shown.begin(), shown.end(), [](const MapQuad& q) { return q.icon && q.m[5] > 100; });
         check(few.icons().markers().agree == 2 && icons_of(shown, 701) == 2 && icons_of(shown, 700) == 1, "with a sure one, the far icon of a kind seen here is shown");
         check(far != shown.end() && std::hypot(far->m[2] - (860.23 - 570) * 0.39, far->m[5] - (-76.49 + 650) * 0.39) < 1, "where the game drew it later");
+
+        // The next start of the game: the looks are there before any icon was drawn.
+        const auto learned = few.icons().learned();
+        check(learned.size() == 2, "two looks to keep");
+        few = OwnMap();
+        few.teach(learned);
+        for (int k = 0; k < 40; k++) stand(-400, 500, 0, true);
+        const auto later = stand(-400, 500, 0, true);
+        check(few.icons().markers().shown == 3 && icons_of(later, 700) == 1 && icons_of(later, 701) == 2, "all of these kinds are shown at once at the next start");
+        for (int k = 0; k < 40; k++) stand(570, -650, 6, true);
+        check(few.icons().markers().agree == 2 && std::fabs(few.icons().markers().off_x + 6) < 1, "and still lined up by those that are drawn");
     }
     markers.resize(30);
     pass(250, true);
