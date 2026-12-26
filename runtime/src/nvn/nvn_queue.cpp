@@ -312,7 +312,6 @@ void QueueSubmitCommands(CPU& c) {  // (NVNqueue*, int count, const NVNcommandHa
         g_sub_called++;
     }
     tl("submit-call");
-    if (worker_on()) perf_game_thread();
     worker_run([lists = std::move(lists), deferred] {
         tl("replay>");
         gpu_submit(lists, deferred);

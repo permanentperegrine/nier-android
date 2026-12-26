@@ -1217,7 +1217,7 @@ void draw_begin_submit() {
     sets_begin_submit();
     clears_begin_submit();
     g_submit_ns = plat::monotonic_ns();
-    dedup_reset();
+    dedup_reset(), dedup_sample_submit();
     cache_begin_submit();
     written_reset();
     pipeline_begin_submit();

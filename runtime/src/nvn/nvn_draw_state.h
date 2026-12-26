@@ -121,6 +121,7 @@ void cache_log();
 // draws. False when there is none yet and `make` is false.
 bool sparse_upload(const uint8_t* pool, uint64_t size, uint64_t from, uint64_t end, bool make, Upload& out);
 void dedup_reset();                                     // at each submit
+void dedup_sample_submit();  // at each submit's start: the speed test's comparison with the frame before
 void dedup_invalidate(const uint8_t* p, uint64_t size);  // guest bytes written during the replay
 void dedup_log();
 // nvn_written.cpp: compute results within a submit (docs/nvn/GLITCH-PLAN.md G5), one copy per written guest range.

@@ -111,6 +111,10 @@ enum class Cores { Fast, Middle, Fastest };  // all but the little ones; those w
 void place_thread(int64_t tid, Cores cores);  // tid 0: this thread
 // The calling thread goes before the others that want its core (frame_stats.cpp; Android, a negative nice value). The replay
 // was interrupted ~45 times a frame on the Thor and stood still for 2-3 ms of each. NX_THREAD_NICE=0: off.
+// Every other thread of the process off the fastest core, or back on it (frame_stats.cpp; Android, three kinds of cores):
+// a thread that wakes up interrupts even one with a higher priority, which kept happening 30-50 times a frame on the Thor.
+// Again now and then, for new threads.
+void leave_fastest_core_to(int64_t tid, bool on);
 constexpr int kReplayNice = -8;  // as Android's own drawing threads
 void put_thread_first(int nice);
 void place_middle_cores();  // big cores without the fastest one, which the main threads want (frame_stats.cpp; Android)
