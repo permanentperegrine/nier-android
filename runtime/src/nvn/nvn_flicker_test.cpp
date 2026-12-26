@@ -91,6 +91,8 @@ struct Frame {
     std::map<std::string, Lines> lines;               // the pictures without those before a draw
     std::map<std::string, std::vector<uint8_t>> raw;  // "tiles", "bound": as they are
     std::vector<Bound> bound;
+    std::vector<std::string> texels;                  // the CPU's writes into images with layers
+    size_t texel_writes = 0;                          // all of them
     std::map<std::string, std::string> made_by;       // a picture that is read -> the draw it is from
     Cells screen{};
     bool shown = false;  // screen is there
@@ -566,8 +568,9 @@ void light(const Frames& f, const Split& s, int n) {
                         if (i.name == "fs uniform 11" && i.blob >= 0 && f[j]->blobs[size_t(i.blob)].size() >= 0x1000)
                             std::memcpy(&lights, f[j]->blobs[size_t(i.blob)].data(), 4), std::memcpy(&spots, f[j]->blobs[size_t(i.blob)].data() + 4, 4);
             if (raw == f[j]->raw.end() || lights > 64 || spots > 64) continue;
-            // 60x34 tiles of 32x32 pixels, each with a number per light and an end; after all of them the same for the spot lights.
-            const size_t tile = size_t(y / 32) * 60 + x / 32;
+            // Tiles of 32x32 pixels, as many as the scene's size takes, each with a number per light and an end; after all of them
+            // the same for the spot lights.
+            const size_t row = (scene->w + 31) / 32, tiles = row * ((scene->h + 31) / 32), tile = size_t(y / 32) * row + x / 32;
             std::string text;
             const auto words = [&](size_t at, size_t count) {
                 for (size_t k = at; k < at + count && (k + 1) * 4 <= raw->second.size(); k++) {
@@ -578,7 +581,7 @@ void light(const Frames& f, const Split& s, int n) {
                     text += one;
                 }
             };
-            words(tile * (lights + 2), lights + 2), text += " |", words(size_t(60 * 34) * (lights + 2) + tile * (spots + 1), spots + 4);
+            words(tile * (lights + 2), lights + 2), text += " |", words(tiles * (lights + 2) + tile * (spots + 1), spots + 4);
             log("flicker values %d:   %c%zu: %u lights, %u spots, the tile's:%s", n, s.light[j] ? '+' : '-', j, lights, spots, text.c_str());
         }
     }
@@ -679,6 +682,11 @@ void compare(Frames f, Split s, std::vector<std::string> snaps) {
     const int n = ++g_recordings;
     log("flicker test: recording %d: %d cells between %.0f and %.0f:%s", n, s.cells, s.dark_mean, s.light_mean, pattern.c_str());
     log("flicker test: recording %d: pictures that go with it: %s", n, pictures.c_str());
+    for (size_t j = 0; j < f.size(); j++) {
+        std::string all;
+        for (const std::string& t : f[j]->texels) all += " " + t;
+        log("flicker texels %d: %c%zu: %zu writes;%s", n, s.light[j] ? '+' : '-', j, f[j]->texel_writes, all.c_str());
+    }
     if (!other.empty()) log("flicker test: recording %d: the GPU had other numbers than the game's memory: %s", n, other.c_str());
     log("flicker test: recording %d: channels that go with it: %s", n, channels_with(f, s).c_str());
     for (const auto& [what, example] : found) {
@@ -1016,6 +1024,23 @@ void flicker_bound(int stage, int slot, const Upload& u, uint64_t size) {
         it = g_bound.rbegin();
     }
     g_bound_names.push_back({g_bound_key, std::string(stage ? "fs" : "vs") + " uniform " + std::to_string(slot), it->at, n});
+}
+
+void flicker_texels(const GpuImage& img, const Texture::TexelWrite& w) {
+    if (!flicker_test_on()) return;
+    std::lock_guard lk(g_lock);
+    if (g_frames.empty() || g_frames.back()->serial != g_serial) return;
+    Frame& f = *g_frames.back();
+    f.texel_writes++;
+    // Light probes: a face's last level is one texel, its light from that side.
+    if (img.layers < 6 || w.level + 1 != img.levels || f.texels.size() >= 60) return;
+    int count = 0;
+    const uint32_t bytes = texel_bytes(img.format);
+    if (!bytes || w.data.size() < bytes) return;
+    const auto v = channels(w.data.data(), img.format, &count);
+    char text[80];
+    std::snprintf(text, sizeof text, "%ux%u z%u view%u %.3g/%.3g/%.3g", img.width, img.height, w.z, w.view_layer, v[0], v[1], v[2]);
+    f.texels.push_back(text);
 }
 
 void flicker_dispatch(const ShaderInfo* cs) {
