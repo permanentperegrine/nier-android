@@ -23,7 +23,7 @@ README.
 | `NX_INT_ATTRIBS=0` | turns off the integer vertex input patch (on by default since #26) | nvn_pipeline.cpp |
 | `NX_ZERO_DRAWS=1` | every draw inside an occlusion query; every 300 frames lists the `vs fs` shader pairs whose draws never passed a single sample (what the scene draws but we lose) | nvn_debug.cpp |
 | `NX_GPU_PROFILE=1` | GPU time per render pass (timestamps at pass starts), top 10 labels every 60 frames: `ms/frame WxH L<level> fs <hash>` | nvn_debug.cpp |
-| `NX_UPSCALE=1`, `2` | the finished 3D scene enlarged into the window texture with FSR 1, or with FSR 1 without its sharpening, instead of the game's linear copy (0, default); can change during play. `NX_UPSCALE_SHARP=<stops>`: 0 the sharpest, 0.6 by default | nvn_upscale.cpp |
+| `NX_UPSCALE=1`, `2`, `3` | the finished 3D scene enlarged into the window texture with FSR 1, with FSR 1 without its sharpening, or in one pass after Snapdragon GSR 1, instead of the game's linear copy (0, default); can change during play. `NX_UPSCALE_SHARP=<stops>`: 0 the sharpest, 0.6 by default | nvn_upscale.cpp |
 | `NX_SKIP_FS=<hash>,<hash>` | drops draws with those fragment shaders (measure what they cost, or hide a broken one) | nvn_draw.cpp |
 | `NX_INPUT_SCRIPT="<s>:<button>:<hold s>;..."` | presses buttons at times after the first pad read (A B X Y L R ZL ZR PLUS MINUS LEFT RIGHT UP DOWN; directions also push the stick) | input_script.cpp |
 | `NX_INPUT="<frame>:<button>,..."` | older, per presented frame, 8-frame presses | hle_hid.cpp |

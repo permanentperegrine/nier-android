@@ -39,7 +39,7 @@ constexpr Switch kSwitches[] = {
     {"NX_DISABLE_BLOOM", 0, [](const char* s) { return int(s[0] == '1' || std::strcmp(s, "true") == 0); }},
     {"NX_HIDE_MINIMAP", 0, one},
     {"NX_SHOW_FPS", 0, one},
-    {"NX_UPSCALE", 0, [](const char* s) { return s[0] == '1' || s[0] == '2' ? s[0] - '0' : 0; }},
+    {"NX_UPSCALE", 0, [](const char* s) { return s[0] >= '1' && s[0] <= '3' ? s[0] - '0' : 0; }},
 };
 static_assert(std::size(kSwitches) == size_t(kCount));
 
