@@ -5,6 +5,11 @@
 // - where does it start: 18 lines of every large picture the submit drew are copied back, and with them the buffers
 //   their last draw and the dispatches read. A frame where a part is unlike both its neighbours, which are like each other,
 //   is logged with all the pictures (in the order they were drawn) and buffers that this is true of.
+// Its first run (build 51): the light is missing in exactly every third frame, whatever the frame rate and all the settings
+// tried then, first in the scene's own picture; the light volume pass, the shadows and the occlusion before it are steady. So
+// what differs is what some of the scene's draws read. "thirds": every draw and dispatch of the last frames is kept
+// with its buffers and textures, and when the screen went dark at frame n, what is alike in n and n-3 but unlike in n-1, n-2 and
+// n+1 (which are alike) is counted. The same for n-1 as the odd frame, which is not dark, tells chance from cause.
 #include "nvn_flicker_test.h"
 
 #include <algorithm>
@@ -33,14 +38,12 @@ namespace {
 struct Variant {
     const char* name;
     bool no_early, game_waits, no_carry, no_keep;
+    int cap = 0;  // frames a second
 };
 constexpr Variant kVariants[] = {
     {"as set", false, false, false, false},
-    {"nothing queued early", true, false, false, false},
-    {"the game waits for the replay", false, true, false, false},
-    {"compute results waited for", false, false, true, false},
-    {"geometry copied every frame", false, false, false, true},
-    {"all four", true, true, true, true},
+    {"at most 40 frames a second", false, false, false, false, 40},
+    {"nothing early, late or kept", true, true, true, true},
 };
 constexpr int kVariantCount = int(std::size(kVariants));
 constexpr uint64_t kStep = 5'000'000'000ull;
@@ -89,6 +92,32 @@ struct Sum {
     std::map<std::string, uint64_t> first;  // the first picture that was different, in the order they are drawn
 };
 Sum g_sums[kVariantCount];
+// ---- "thirds" ----
+struct Input {
+    std::string name;  // stage and slot
+    uint64_t address = 0, size = 0;
+    int blob = -1;     // in Frame::blobs; -1: a texture (address: its handle, size: its image)
+};
+struct Drawn {
+    std::string key;
+    std::vector<Input> inputs;
+};
+struct Frame {
+    uint64_t serial = 0;
+    std::vector<Drawn> draws;
+    std::map<std::string, int> keys;  // key -> index in draws
+    std::map<std::string, int> seen;  // how many of a kind so far
+    std::map<std::pair<uint64_t, uint64_t>, int> at;  // guest range -> blob, until it is written again
+    std::vector<std::vector<uint8_t>> blobs;
+    uint64_t bytes = 0;
+};
+std::vector<std::unique_ptr<Frame>> g_frames;  // oldest first
+struct Odd {
+    uint64_t dark = 0, chance = 0;
+    std::string example;
+};
+std::map<std::string, Odd> g_odd;
+int g_compared = 0;
 int g_logged = 0, g_logged_step = 0;  // all, and since the setting changed: the walk there must not use them up
 
 uint64_t g_serial = 0;  // of the submit being replayed, or the last one
@@ -198,6 +227,84 @@ void buffer_seen(const std::string& name, uint64_t serial, const uint8_t* p, uin
     t.serial[0] = t.serial[1], t.serial[1] = serial;
 }
 
+// Word k of a frame's blob as single_word reads it.
+bool alike(float a, float b, float size) { return std::fabs(a - b) <= 0.02f * size; }
+int third_word(const std::vector<uint8_t>* const (&b)[5], float (&v)[5]) {  // n-3, n-2, n-1, n, n+1
+    size_t least = SIZE_MAX;
+    for (const auto* x : b) least = std::min(least, x->size());
+    for (size_t k = 0; k + 4 <= least; k += 4) {
+        uint32_t w[5];
+        for (int j = 0; j < 5; j++) std::memcpy(&w[j], b[j]->data() + k, 4);
+        if (w[3] == w[2] || w[3] == w[4]) continue;
+        float size = 1e-4f;
+        for (int j = 0; j < 5; j++) {
+            std::memcpy(&v[j], &w[j], 4);
+            const uint32_t e = w[j] >> 23 & 255;
+            if ((e < 40 || e == 255) && w[j]) v[j] = float(int32_t(w[j]));
+            size = std::max(size, std::fabs(v[j]));
+        }
+        if (alike(v[0], v[3], size) && alike(v[1], v[2], size) && alike(v[2], v[4], size) && !alike(v[3], v[2], 3 * size)) return int(k / 4);
+    }
+    return -1;
+}
+
+void odd_one(const std::string& what, bool dark, const std::string& example) {
+    if (g_odd.size() > 4000 && !g_odd.count(what)) return;
+    Odd& o = g_odd[what];
+    (dark ? o.dark : o.chance)++;
+    if (dark && o.example.empty()) o.example = example;
+}
+
+void compare_thirds(uint64_t serial, bool dark) {
+    size_t n = 0;
+    while (n < g_frames.size() && g_frames[n]->serial != serial) n++;
+    if (n < 3 || n + 1 >= g_frames.size() || g_compared >= 400) return;
+    if (dark) g_compared++;
+    const Frame* f[5];
+    for (int j = 0; j < 5; j++) f[j] = g_frames[n - 3 + size_t(j)].get();
+    std::map<std::array<int, 5>, bool> done;  // a buffer many draws share counts once
+    const auto has = [&](int j, const std::string& key) { return f[j]->keys.count(key) != 0; };
+    for (const Drawn& d : f[2]->draws)
+        if (!has(3, d.key) && !has(0, d.key) && has(1, d.key) && has(4, d.key)) odd_one("missing: " + d.key, dark, "");
+    for (const Drawn& d : f[3]->draws) {
+        if (has(0, d.key) && !has(1, d.key) && !has(2, d.key) && !has(4, d.key)) odd_one("only then: " + d.key, dark, "");
+        const Drawn* o[5];
+        bool all = true;
+        for (int j = 0; j < 5 && all; j++) {
+            const auto it = f[j]->keys.find(d.key);
+            all = it != f[j]->keys.end() && f[j]->draws[size_t(it->second)].inputs.size() == d.inputs.size();
+            if (all) o[j] = &f[j]->draws[size_t(it->second)];
+        }
+        if (!all) continue;
+        for (size_t k = 0; k < d.inputs.size(); k++) {
+            const Input* in[5];
+            for (int j = 0; j < 5; j++) in[j] = &o[j]->inputs[k], all = all && in[j]->name == d.inputs[k].name && (in[j]->blob < 0) == (d.inputs[k].blob < 0);
+            if (!all) break;
+            char text[240];
+            if (in[3]->blob < 0) {
+                const auto same = [&](int x, int y) { return in[x]->address == in[y]->address && in[x]->size == in[y]->size; };
+                if (same(0, 3) && same(1, 2) && same(2, 4) && !same(2, 3)) {
+                    std::snprintf(text, sizeof text, "%llx/%llx, not %llx/%llx", (unsigned long long)in[3]->address, (unsigned long long)in[3]->size,
+                                  (unsigned long long)in[2]->address, (unsigned long long)in[2]->size);
+                    odd_one(d.key + " " + in[3]->name, dark, text);
+                }
+                continue;
+            }
+            char range[64];
+            std::snprintf(range, sizeof range, "@%llx+%llx", (unsigned long long)in[3]->address, (unsigned long long)in[3]->size);
+            if (!done.emplace(std::array{in[0]->blob, in[1]->blob, in[2]->blob, in[3]->blob, in[4]->blob}, true).second) continue;
+            const std::vector<uint8_t>* b[5];
+            for (int j = 0; j < 5; j++) b[j] = &f[j]->blobs[size_t(in[j]->blob)];
+            float v[5];
+            if (const int at = third_word(b, v); at >= 0) {
+                std::snprintf(text, sizeof text, "%s: %g, %g, %g, [%g], %g; the frames before at @%llx, @%llx", range, v[0], v[1], v[2], v[3], v[4],
+                              (unsigned long long)in[2]->address, (unsigned long long)in[1]->address);
+                odd_one(d.key + " " + in[3]->name + " word " + std::to_string(at), dark, text);
+            }
+        }
+    }
+}
+
 void picture_seen(const Copy& c) {
     Picture now;
     now.serial = c.of, now.w = c.w, now.h = c.h;
@@ -221,6 +328,11 @@ void picture_seen(const Copy& c) {
                 e->second.pictures.push_back({c.order, text});
                 if (c.order == INT32_MAX) e->second.shown = true;
             }
+    if (c.order == INT32_MAX && a.serial && a.w == b.w && b.w == now.w)
+        if (const int cells = single_cells(a.cells, b.cells, now.cells, change); cells * 50 >= kCells && change < 0) {
+            compare_thirds(b.serial, true);
+            compare_thirds(a.serial, false);
+        }
     t.last[0] = t.last[1], t.last[1] = now;
 }
 
@@ -236,6 +348,16 @@ void report() {
         log("flicker test:   %d %s: %llu of %llu frames on the screen, %llu in any picture%s", k, kVariants[k].name,
             (unsigned long long)s.shown, (unsigned long long)s.frames, (unsigned long long)s.drawn, first.c_str());
     }
+    std::vector<std::pair<int64_t, const std::string*>> most;
+    for (const auto& [what, o] : g_odd)
+        if (o.dark >= 2 && o.dark > 2 * o.chance) most.push_back({int64_t(o.dark) - 2 * int64_t(o.chance), &what});
+    std::sort(most.begin(), most.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+    log("flicker test: thirds: %d dark frames compared with those around them; %zu things unlike in them, the most often first:", g_compared, most.size());
+    for (size_t k = 0; k < most.size() && k < 40; k++) {
+        const Odd& o = g_odd[*most[k].second];
+        log("flicker test:   thirds: %llu dark, %llu by chance: %s %s", (unsigned long long)o.dark, (unsigned long long)o.chance, most[k].second->c_str(), o.example.c_str());
+    }
+    g_odd.clear(), g_compared = 0;  // each round by itself: only those standing still tell anything
 }
 
 // Submits old enough that everything about them has arrived.
@@ -316,6 +438,42 @@ void stage_buffers(const std::string& who, int stage) {
                 buffer_seen(who + " storage " + std::to_string(k), g_serial, p, std::min(r.size, kBytes) & ~3ull);
 }
 
+int kept_blob(Frame& f, const uint8_t* p, uint64_t address, uint64_t size) {
+    const auto [it, made] = f.at.emplace(std::pair{address, size}, int(f.blobs.size()));
+    // The same range again: as it is now, when a command wrote it since.
+    if (!made && std::memcmp(f.blobs[size_t(it->second)].data(), p, size) == 0) return it->second;
+    it->second = int(f.blobs.size());
+    f.blobs.emplace_back(p, p + size), f.bytes += size;
+    return it->second;
+}
+
+// A draw or dispatch with what it reads. `kind` names it from frame to frame, with its number among those of that name.
+void keep_drawn(const std::string& kind, std::initializer_list<std::pair<int, const char*>> stages, bool textures) {
+    if (g_frames.empty()) return;
+    Frame& f = *g_frames.back();
+    if (f.serial != g_serial || f.bytes > 12u << 20 || f.draws.size() >= 4000) return;
+    Drawn d;
+    d.key = kind + "#" + std::to_string(f.seen[kind]++);
+    for (const auto& [stage, name] : stages)
+        for (int storage = 0; storage < 2; storage++)
+            for (int k = 0; k < (storage ? 16 : 18); k++) {
+                const replay::Range& r = storage ? g_state.storage[stage][k] : g_state.uniforms[stage][k];
+                const uint8_t* p = r.address && r.size ? replay::guest_bytes(r.address) : nullptr;
+                if (!p) continue;
+                Input in{std::string(name) + (storage ? " storage " : " uniform ") + std::to_string(k), r.address, r.size};
+                if (storage && replay::written_overlaps(p, r.size)) continue;  // the GPU's
+                in.blob = kept_blob(f, p, r.address, std::min(r.size, storage ? 4 * kBytes : kBytes) & ~3ull);
+                d.inputs.push_back(std::move(in));
+            }
+    if (textures)
+        for (size_t k = 0; k < replay::g_textures.resolved.size(); k++) {
+            const uint64_t t = replay::g_textures.resolved[k].texture;
+            d.inputs.push_back({"texture " + std::to_string(k), t, t ? uint64_t(uintptr_t(image_of(t))) : 0});
+        }
+    f.keys.emplace(d.key, int(f.draws.size()));
+    f.draws.push_back(std::move(d));
+}
+
 const Variant& now() { return kVariants[flicker_test_on() ? g_variant.load(std::memory_order_relaxed) : 0]; }
 
 }  // namespace
@@ -328,6 +486,7 @@ bool flicker_no_early() { return now().no_early; }
 bool flicker_game_waits() { return now().game_waits; }
 bool flicker_no_carry() { return now().no_carry; }
 bool flicker_no_keep() { return now().no_keep; }
+int flicker_cap() { return now().cap; }
 
 void flicker_begin_submit(uint64_t serial) {
     if (!flicker_test_on()) return;
@@ -342,12 +501,21 @@ void flicker_begin_submit(uint64_t serial) {
     }
     if (g_settle) g_settle--;
     g_serial = serial, g_targets.clear(), g_order = 0, g_dispatches = 0;
+    if (g_frames.size() >= 14) g_frames.erase(g_frames.begin());
+    g_frames.push_back(std::make_unique<Frame>());
+    g_frames.back()->serial = serial;
     Event& e = g_events[serial];
     e.variant = g_variant, e.counted = !g_settle;
 }
 
-void flicker_draw(const Targets& t, const ShaderInfo* fs) {
+void flicker_draw(const Targets& t, const ShaderInfo* vs, const ShaderInfo* fs, uint64_t indices, uint32_t count) {
     if (!flicker_test_on() || !fs || !t.color_count) return;
+    {
+        std::lock_guard lk(g_lock);
+        char kind[96];
+        std::snprintf(kind, sizeof kind, "vs %.8s fs %.8s %llx+%u", vs ? vs->hash.c_str() : "-", fs->hash.c_str(), (unsigned long long)indices, count);
+        keep_drawn(kind, {{0, "vs"}, {1, "fs"}}, true);
+    }
     if (!g_state.has_viewport || g_state.viewport[0] || g_state.viewport[1]) return;
     const uint32_t w = uint32_t(g_state.viewport[2]), h = uint32_t(g_state.viewport[3]);
     if (w < 600 || h < 330 || w <= h) return;
@@ -371,6 +539,7 @@ void flicker_draw(const Targets& t, const ShaderInfo* fs) {
 void flicker_dispatch(const ShaderInfo* cs) {
     if (!flicker_test_on()) return;
     std::lock_guard lk(g_lock);
+    keep_drawn("cs " + cs->hash.substr(0, 8), {{5, "cs"}}, false);  // its textures are not known yet
     stage_buffers("cs " + cs->hash.substr(0, 8) + "#" + std::to_string(g_dispatches++), 5);
 }
 

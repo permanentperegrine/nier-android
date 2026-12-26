@@ -193,6 +193,7 @@ bool perf_pass_trim() {
 }
 
 int perf_frame_cap() {
+    if (const int cap = flicker_cap()) return cap;
     if (test_on() && variant(g_variant).cap) return variant(g_variant).cap;
     static const int set = [] {  // 30 and 60: the present interval (nvn_queue.cpp, the games' hooks)
         const char* e = std::getenv("NX_FPS_CAP");
