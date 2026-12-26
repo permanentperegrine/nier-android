@@ -1015,6 +1015,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     if (t.color_count >= 4 && g_state.depth.depth_test && g_state.has_viewport && g_pass_extent.width >= 1280 &&
         g_pass_extent.width > g_pass_extent.height)  // the scene's own passes, not the shadow map's
         gpu_busy_scene(uint32_t(vp.width), uint32_t(vp.height));
+    vp.y += ui_quad_moved(mode, vs) * vp.height;  // nvn_ui_quads.cpp
     vp.y += vp.height, vp.height = -vp.height;
     set_dynamic(cb, vp, sc);
 

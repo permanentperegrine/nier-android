@@ -412,6 +412,14 @@ bool replay::ui_quad_hidden(uint32_t mode, bool indexed, const Cmd& c, const Sha
            near(y, w.border[1], w.border[3]);
 }
 
+float replay::ui_quad_moved(uint32_t mode, const ShaderInfo* vs) {
+    if (!g_watched || mode != 4 || g_state.depth.depth_test) return 0;
+    const UiQuadWatch& w = g_watch;
+    if (w.move.down == 0 || (vs->hash != w.move.vs[0] && vs->hash != w.move.vs[1]) || !w.hidden || !w.hidden()) return 0;
+    float matrix[12];
+    return block_floats(1, matrix, 12) ? w.move.by(matrix) / kHigh : 0;
+}
+
 void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c,
                            const std::vector<const ShaderInfo*>& shaders, const ShaderInfo* vs, const ShaderInfo* fs,
                            const ProgramLayout& layout) {
