@@ -33,6 +33,7 @@
 #include "live_scan.h"
 #include "logo.h"
 #include "logo_file.h"
+#include "map_store.h"
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
@@ -763,6 +764,7 @@ void take_picture(nvn::UiPicture&& picture) {
     std::vector<uint64_t> shown;
     for (const MapQuad& q : g_own.now()) shown.push_back(q.picture);
     for (uint64_t id : g_own.icons().pictures()) shown.push_back(id);
+    for (uint64_t id : g_own.icons().kind_pictures()) shown.push_back(id);
     std::erase_if(g_own_pictures, [&](const auto& p) {
         if (now - p.second.used < kPictureAge || std::find(shown.begin(), shown.end(), p.first) != shown.end()) return false;
         nvn::forget_ui_picture(p.first);
@@ -799,158 +801,139 @@ bool markers_known() {
     return g_own.icons().known().size() > 1 && WorldFit(g_fit).solve();
 }
 
-// Where the game keeps all markers of its map: the places of the icons that are known, looked for in the whole memory,
-// what is around them there, and the code and the tables that name the icons' pictures. Asked for with the map of the
-// pause menu open, whose drawing is recorded as well: it shows them all.
+// ---- the game's own list of the map's icons (map_store.h) ----
+
+const MapStore* map_store() {
+    static const MapStore* found = [] {
+        static MapStore s;
+        const char* why = "";
+        const Range text = module_ranges().text;
+        const uint64_t base = main_module()->base;
+        const bool ok = find_map_store([&](uint64_t at) {
+            uint32_t w = 0;
+            if (text.has(base + at)) read_memory(base + at, &w, sizeof w);
+            return w;
+        }, s, why);
+        log("live: the game's list of the map's icons: %s%s", ok ? "known" : "not known, unexpected code at ", ok ? "" : why);
+        return ok ? &s : nullptr;
+    }();
+    return found;
+}
+
+// Its entries now. `address`: where it is.
+bool read_markers(std::vector<StoredMarker>& out, uint64_t& address) {
+    const MapStore* s = map_store();
+    uint64_t flags = 0;
+    uint8_t world = 0;
+    if (!s || !read_memory(main_module()->base + s->lists, &address, 8) || !read_memory(main_module()->base + s->flags, &flags, 8)) return false;
+    std::vector<uint8_t> data(kStoreSize);
+    if (!address || !flags || !read_memory(address, data.data(), data.size()) || !read_memory(flags + 2, &world, 1)) return false;
+    return read_map_store(address, data.data(), world >> 6 & 1, out);
+}
+
+void poll_markers() {
+    static int logged = 0;
+    static std::vector<int> last;
+    static bool was = false;
+    std::vector<StoredMarker> stored;
+    uint64_t address = 0;
+    const bool ok = read_markers(stored, address);
+    std::vector<int> counts(kStoreLists);
+    for (const StoredMarker& m : stored) counts[size_t(m.list)]++;
+    if ((ok != was || counts != last) && logged++ < 80) {
+        std::string s;
+        for (int n : counts) s += " " + std::to_string(n);
+        log("live: the game's list of the map's icons at frame %llu: %s,%s%s", (unsigned long long)g_frame.load(), ok ? "read" : "not there", s.c_str(),
+            nier::use::paused() ? ", paused" : "");
+    }
+    was = ok, last = counts;
+    std::vector<MapMarker> markers;
+    for (const StoredMarker& m : stored) markers.push_back({double(m.x), double(m.z), m.kind(), m.id()});
+    MapIcons::MarkerCounts c;
+    {
+        std::lock_guard lk(g_own_lock);
+        WorldFit fit = g_fit;
+        if (g_fit_of != g_own.icons().clears() || !fit.solve()) return;
+        g_own.set_markers(markers, fit.scale, fit.left, fit.top);
+        c = g_own.icons().markers();
+    }
+    static uint64_t reported = 0;
+    if (const uint64_t now = plat::monotonic_ns(); now - reported > 20'000 * kMs) {
+        reported = now;
+        log("live: own map: icons from the game's list: %d listed, %d places agree (off by %.1f %.1f), %d of %d kinds known, %d shown, %d not drawn by the game",
+            c.listed, c.agree, c.off_x, c.off_y, c.known_kinds, c.kinds, c.shown, c.refused);
+    }
+}
+
+// The list as it is, what is known of the icons, and the code that fills the list and that draws it: to tell which of its
+// entries the game shows and which not.
 void record_markers() {
     std::vector<MapIcons::Known> known;
     WorldFit fit;
-    double player_x, player_y;
     {
         std::lock_guard lk(g_own_lock);
         known = g_own.icons().known(), fit = g_fit;
-        player_x = g_own.icons().player_x(), player_y = g_own.icons().player_y();
     }
     Report r;
     if (!r.ok()) return status("Could not write to the Download folder");
-    status("Recording (1 of 4)");
+    status("Recording");
     log("live: recording the map's markers");
-    report_header(r, "markers");
-    report_draws(r, "2 30");
-
-    status("Recording (2 of 4)");
+    report_header(r, "markers 2");
     const Module m = module_ranges();
-    const bool solved = fit.solve();
-    r.line("-- world: %s, %d points, scale %.5f, camera %.2f in front, plane at %.2f %.2f, player on it %.2f %.2f", solved ? "known" : "not known",
-           fit.count, fit.scale, fit.distance, fit.left, fit.top, player_x, player_y);
-    std::vector<Place2> places;
-    for (const MapIcons::Known& k : known) {
-        const Place2 p = solved ? Place2{(k.x - fit.left) / fit.scale, (k.y - fit.top) / fit.scale} : Place2{};
-        r.line("known %zu: %.2f %.2f on the plane, %.2f %.2f in the world, part %llx%s%s%s", places.size(), k.x, k.y, p.x, p.z,
-               (unsigned long long)k.part, k.area ? ", area" : "", k.held ? ", held" : "", k.drawn ? ", drawn" : "");
-        places.push_back(p);
-    }
-    int found = 0;
-    if (solved && !places.empty()) {
-        auto hits = find_places(everything(), places, 4, 20000);
-        const size_t all = hits.size();
-        const Place2 by = agree(hits, places, 0.5f);
-        found = int(hits.size());
-        r.line("-- places: %zu, of them %zu off by %.2f %.2f", all, hits.size(), by.x, by.z);
-        std::vector<int> written(places.size());
-        for (const PlaceHit& h : hits) {
-            if (written[h.place]++ >= 100) continue;
-            r.line("place %zu at %s: %.3f %.3f %.3f", h.place, where(h.address).c_str(), double(h.x), double(h.y), double(h.z));
-            report_words(r, (h.address & ~uint64_t(15)) - 64, 40);
-        }
-        // Several of them near each other: a list. And what points at it.
-        struct Group { uint64_t from, to; size_t places; };
-        std::vector<Group> groups;
-        for (size_t a = 0; a < hits.size();) {  // in the order of the addresses, but for the module's, which come first
-            size_t b = a + 1;
-            while (b < hits.size() && hits[b].address >= hits[b - 1].address && hits[b].address - hits[b - 1].address < 8192) b++;
-            std::vector<size_t> of;
-            for (size_t k = a; k < b; k++) of.push_back(hits[k].place);
-            std::sort(of.begin(), of.end());
-            groups.push_back({hits[a].address, hits[b - 1].address, size_t(std::unique(of.begin(), of.end()) - of.begin())});
-            a = b;
-        }
-        std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return a.places > b.places; });
-        for (size_t k = 0; k < groups.size() && k < 16 && groups[k].places > 1; k++) {
-            const Group& g = groups[k];
-            const uint64_t from = (g.from & ~uint64_t(15)) - 1024;
-            r.line("-- list: %zu places from %s to %s", g.places, where(g.from).c_str(), where(g.to).c_str());
-            report_words(r, from, int(std::min<uint64_t>(g.to + 1024 - from, 12288) / 4));
-            for (const auto& [at, to] : find_pointers({m.data}, {from - 8192, g.to + 1}, 24)) r.line("pointer %s -> %s", where(at).c_str(), where(to).c_str());
-        }
-    }
-
-    status("Recording (3 of 4)");
-    static const std::vector<std::string> names = {"core_map_icon_", "core_map_point", "core_map_pojnt", "CORE_MAP_ICONLIST_", "CORE_SUB_QUEST_MARKER",
-                                                   "CORE_MAP_MAIN_0001", "CORE_MAP_PL_0001", "MinimapId", "SubMinimapId", "radarMap", "dispMap"};
-    std::vector<uint64_t> strings;
-    for (const PhraseHit& h : find_phrases({m.ro, m.data}, names, 64)) {
-        char text[40] = {};
-        read_memory(h.address, text, sizeof text - 1);
-        r.line("name %s %s", where(h.address).c_str(), m.ro.has(h.address) || m.data.has(h.address) ? text : "");
-        strings.push_back(h.address);
-    }
-    std::vector<uint64_t> code = find_code_refs(m.text, strings, {});
-    std::vector<uint64_t> tables;
-    if (!strings.empty()) {
-        const auto [low, high] = std::minmax_element(strings.begin(), strings.end());
-        for (const auto& [at, to] : find_pointers({m.ro, m.data}, {*low, *high + 1}, 200000))
-            if (std::find(strings.begin(), strings.end(), to) != strings.end()) tables.push_back(at);
-    }
-    uint64_t past = 0;
-    for (uint64_t t : tables) {
-        if (t < past) continue;
-        r.line("table at main+%llx", (unsigned long long)(t - main_module()->base));
-        report_words(r, t - 256, 192);
-        past = t + 512;
-    }
-    const size_t direct = code.size();
-    each_block(m.text, 64, [&](uint64_t base, const uint8_t* p, size_t n) {
-        std::vector<uint32_t> w(n / 4);
-        std::memcpy(w.data(), p, w.size() * 4);
-        for (const CodeRef& c : code_refs(base, w.data(), w.size()))
-            for (uint64_t t : tables)
-                if (c.to + 256 >= t && c.to <= t) {
-                    code.push_back(c.at);
-                    break;
-                }
-        return code.size() < 400;
-    });
-    r.line("-- code: %zu places name them, %zu use the tables", direct, code.size() - direct);
-
-    status("Recording (4 of 4)");
-    std::sort(code.begin(), code.end());
-    past = 0;
-    int words = 0;
-    for (uint64_t c : code) {
-        const uint64_t a = std::max({past, m.text.from, c - 0x400}), b = std::min<uint64_t>(m.text.to, c + 0x800);
-        if (a >= b || words > 160000) continue;
-        report_code(r, a, b);
-        past = b, words += int((b - a) / 4);
-    }
-    // What fills the map's lists, found from the first recording of these: the functions that use the icons' names and the
-    // lists, all of the map's code around them, and what the lists hold. For the version that the offsets are of.
     const uint64_t base = main_module()->base;
+    const bool solved = fit.solve();
+    r.line("-- world: %s, %d points, scale %.5f, camera %.2f in front, plane at %.2f %.2f", solved ? "known" : "not known",
+           fit.count, fit.scale, fit.distance, fit.left, fit.top);
+    for (const MapIcons::Known& k : known)
+        r.line("known: %.2f %.2f on the plane, %.2f %.2f in the world, part %llx%s%s%s", k.x, k.y, solved ? (k.x - fit.left) / fit.scale : 0.0,
+               solved ? (k.y - fit.top) / fit.scale : 0.0, (unsigned long long)k.part, k.area ? ", area" : "", k.held ? ", held" : "", k.drawn ? ", drawn" : "");
+
+    std::vector<StoredMarker> stored;
+    uint64_t address = 0;
+    const bool ok = read_markers(stored, address);
+    r.line("-- the list: %s, %zu entries, at %s", ok ? "read" : "not read", stored.size(), where(address).c_str());
     std::vector<uint64_t> slots;
-    for (uint64_t at : {0x12c3b30, 0x12c3a10, 0x12b8990, 0x12b7940, 0x12c39e0}) slots.push_back(base + at);
-    std::vector<uint64_t> uses = find_code_refs(m.text, slots, {});
-    std::sort(uses.begin(), uses.end());
-    r.line("-- code around the lists: %zu places", uses.size());
-    std::vector<std::pair<uint64_t, uint64_t>> spans = {{base + 0x6be000, base + 0x6d0000}, {base + 0x7c9000, base + 0x7d0000}};
-    for (uint64_t u : uses) spans.push_back({u - 0x600, u + 0xc00});
-    std::sort(spans.begin(), spans.end());
-    past = m.text.from, words = 0;
-    for (const auto& [from, to] : spans) {
-        const uint64_t a = std::max(past, from), b = std::min(m.text.to, to);
-        if (a >= b || words > 200000) continue;
-        report_code(r, a, b);
-        past = b, words += int((b - a) / 4);
-    }
+    for (uint64_t at : {0x12bac98, 0x12b7948, 0x12c2f40, 0x12b5ba0}) slots.push_back(base + at);
     for (uint64_t slot : slots) {
         uint64_t to = 0;
         if (!read_memory(slot, &to, sizeof to) || !to) continue;
         r.line("-- slot %s -> %s", where(slot).c_str(), where(to).c_str());
-        report_words(r, to, 0x1000 / 4);
-        // Its lists: a table of functions, the entries, how many there are and could be.
-        uint64_t w[0x1000 / 8] = {};
-        read_memory(to, w, sizeof w);
-        for (int k = 0; k + 3 < 0x1000 / 8; k++) {
-            if (!m.ro.has(w[k]) && !m.data.has(w[k])) continue;
-            if (w[k + 1] < 0x10000 || w[k + 2] == 0 || w[k + 2] > w[k + 3] || w[k + 3] > 4096) continue;
-            r.line("-- list at +%x: %llu of %llu at %s", k * 8, (unsigned long long)w[k + 2], (unsigned long long)w[k + 3], where(w[k + 1]).c_str());
-            report_words(r, w[k + 1], int(std::min<uint64_t>(w[k + 2] * 0xd0, 0x5000) / 4));
+        if (slot != slots[0]) {
+            report_words(r, to, 0x400 / 4);
+            continue;
         }
+        for (uint32_t offset : kStoreOffsets) {
+            uint64_t head[4] = {};
+            read_memory(to + offset, head, sizeof head);
+            r.line("-- list at +%x: %llu of %llu", offset, (unsigned long long)head[2], (unsigned long long)head[3]);
+            report_words(r, to + offset, int(8 + std::min<uint64_t>(head[2], kStoreEntries) * 12));
+        }
+        r.line("-- behind the lists");
+        report_words(r, to + kStoreSize, 0x4200 / 4);
     }
-    r.line("-- the lists of objectives");
-    report_words(r, base + 0x166e000, 0x3000 / 4);
 
-    log("live: the map's markers: world %s, %zu known, %d places in memory, %zu in the code", solved ? "known" : "not known", places.size(), found, code.size());
-    status(solved && places.size() > 1 ? "Recorded" : "Recorded, but walk past some icons first and try again");
+    std::vector<std::pair<uint64_t, uint64_t>> spans;
+    for (const auto& [from, to] : {std::pair<uint64_t, uint64_t>{0x617000, 0x61e000}, {0x80a000, 0x811000}, {0x803000, 0x80a000}, {0x6ba000, 0x6be000},
+                                   {0x7c000, 0x7d000}, {0x570e00, 0x571200}, {0x679000, 0x67a000}, {0x754000, 0x758000}})
+        spans.push_back({base + from, base + to});
+    each_block(m.text, 64, [&](uint64_t at, const uint8_t* p, size_t n) {
+        std::vector<uint32_t> w(n / 4);
+        std::memcpy(w.data(), p, w.size() * 4);
+        for (const CodeRef& c : code_refs(at, w.data(), w.size()))
+            if (c.loaded && (c.to == slots[0] || c.to == slots[1])) spans.push_back({c.at - 0x600, c.at + 0xa00});
+        return true;
+    });
+    r.line("-- code: %zu spans", spans.size());
+    std::sort(spans.begin(), spans.end());
+    uint64_t past = m.text.from, words = 0;
+    for (const auto& [from, to] : spans) {
+        const uint64_t a = std::max(past, from), b = std::min(m.text.to, to);
+        if (a >= b || words > 160000) continue;
+        report_code(r, a, b);
+        past = b, words += (b - a) / 4;
+    }
+    log("live: the map's markers: recorded, %zu known, %zu in the list, %llu words of code", known.size(), stored.size(), (unsigned long long)words);
+    status("Recorded");
 }
 
 void run() {
@@ -994,6 +977,7 @@ void run() {
         if (turn++ % 3) continue;
         poll_items();
         poll_quests();
+        poll_markers();
         // The globals every 3 s. The whole memory seldom, and less and less: also with tables found, until one of them
         // changes, because the first one can be a save's copy and not the player's.
         const auto globals = std::count_if(g_tables.begin(), g_tables.end(), [](const Candidate& c) { return module_ranges().data.has(c.table.address); });

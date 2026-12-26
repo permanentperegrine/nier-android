@@ -384,6 +384,68 @@ int main() {
     world = walk_to(3000, 1500, 200, drawn.back());
     check(world.size() == whole && places_right(world, 3000, 1500, 200), "a new picture of the same ground replaces the old one");
 
+    // The game's list: 60 icons of three kinds over a wide place, in metres, known to a few metres only. The player walks
+    // past some. The game draws those of the first two kinds, but not number 5, and none of the third.
+    struct Listed { double x, y; uint32_t kind; };
+    std::vector<Listed> list;
+    std::vector<MapMarker> markers;
+    for (int k = 0; k < 60; k++) {
+        list.push_back({k * 25.0, k % 2 ? 12.0 : -12.0, uint32_t(k % 3)});
+        markers.push_back({list.back().x, list.back().y, list.back().kind, uint64_t(k + 1)});
+    }
+    OwnMap listed;
+    const double scale = 1.8, angle0 = 0.4;
+    const auto pass = [&](double metres, bool with_list) {
+        const float ca = float(0.39 * std::cos(angle0)), sa = float(0.39 * std::sin(angle0));
+        const double px = metres * scale, py = 0;
+        const auto put = [&](double x, double y) { return std::pair{float(1440 + ca * (x - px) + sa * (y - py)), float(760 - sa * (x - px) + ca * (y - py))}; };
+        const auto [ox, oy] = put(0, 0);
+        std::vector<MapQuad> q = {quad(500, ca, sa, ox, oy, 3000, 3000, 1024)};
+        for (size_t k = 0; k < list.size(); k++) {
+            const auto [x, y] = put(list[k].x * scale + 3, list[k].y * scale - 5);
+            if (list[k].kind == 2 || k == 4 || std::max(std::fabs(x - 1440), std::fabs(y - 760)) > 110) continue;
+            for (int part = 0; part < 2; part++) {
+                MapQuad i;
+                i.icon = true, i.picture = i.part = 600 + 10 * list[k].kind + uint64_t(part);
+                const float at[6] = {1, 0, x, 0, 1, y + float(part)};
+                std::copy(at, at + 6, i.m);
+                i.left = i.top = -8, i.right = i.bottom = 8;
+                q.push_back(i);
+            }
+        }
+        listed.take(q, nullptr, t += 16 * ms);
+        if (with_list) listed.set_markers(markers, scale, 0, 0);
+        return listed.now();
+    };
+    const auto icons_of = [&](const std::vector<MapQuad>& shown, uint64_t from) {
+        return std::count_if(shown.begin(), shown.end(), [&](const MapQuad& q) { return q.icon && q.picture == from; });
+    };
+    check(icons_of(pass(0, true), 600) == 3, "the list says nothing before icons of it were seen");
+    for (int k = 0; k < 250; k++) pass(k, k % 30 == 0);
+    for (int k = 0; k < 100; k++) pass(250, k % 30 == 0);
+    const auto all = pass(250, true);
+    const auto c = listed.icons().markers();
+    std::printf("listed %d, agree %d, off %.2f %.2f, kinds %d of %d, shown %d, refused %d\n", c.listed, c.agree, c.off_x, c.off_y, c.known_kinds, c.kinds, c.shown, c.refused);
+    check(std::fabs(c.off_x - 2.5) < 0.1 && std::fabs(c.off_y + 3.82) < 0.1,  // the middle of the icon's two pictures
+          "how far the list's places are off is found");
+    check(icons_of(all, 600) == 20 && icons_of(all, 601) == 20 && icons_of(all, 610) == 19 && icons_of(all, 620) == 0,
+          "all of the kinds that the game draws are there once, but not the one it does not draw, nor another kind");
+    bool right = true;
+    for (const MapQuad& q : all) {
+        if (!q.icon) continue;
+        double nearest = 1e9;
+        for (const Listed& l : list) {
+            const double x = (l.x - 250) * scale + 3, y = l.y * scale - 5;
+            nearest = std::min(nearest, std::hypot(q.m[2] - 0.39 * (std::cos(angle0) * x + std::sin(angle0) * y),
+                                                   q.m[5] - double(q.picture % 10) - 0.39 * (std::cos(angle0) * y - std::sin(angle0) * x)));
+        }
+        right &= nearest < 0.3;
+    }
+    check(right, "in their places");
+    markers.resize(30);
+    pass(250, true);
+    check(icons_of(pass(250, true), 600) == 10, "and gone with the game's list");
+
     std::printf("%s\n", g_failed ? "FAILED" : "all passed");
     return g_failed != 0;
 }
