@@ -18,7 +18,6 @@ struct Seen {
     bool outside = false;  // every copy is beyond one of the view's sides, with some room
     bool behind = false;   // part of it is behind the eye, so it has no edges on the screen
     float edge[4] = {};    // left, right, bottom, top; the screen is -1 to 1
-    float size = 0;        // of the largest copy without the room, of the screen's height; 0: not known
     float look[3] = {}, eye[3] = {}, zoom = 0;
 };
 
@@ -48,21 +47,12 @@ inline Bounds with_room(Bounds b) {
     return b;
 }
 
-// `worlds`: a matrix of 16 floats for each copy. `wide`: the screen's width for its height.
-inline Seen look_at(const View& view, const Bounds& b, const float* worlds, uint32_t copies, float wide = 16.0f / 9) {
+// `worlds`: a matrix of 16 floats for each copy.
+inline Seen look_at(const View& view, const Bounds& b, const float* worlds, uint32_t copies) {
     Seen s;
     std::copy(view.look, view.look + 3, s.look), std::copy(view.eye, view.eye + 3, s.eye), s.zoom = view.zoom;
     float e[4] = {1e9f, -1e9f, 1e9f, -1e9f};
     s.outside = copies > 0;
-    float room = 1;  // how much of the box is not room (with_room)
-    if (b.hi[0] > b.lo[0]) {
-        float raw = 0, all = 0;
-        for (int k = 0; k < 3; k++) {
-            const float d = b.hi[k] - b.lo[k], r = std::max(0.0f, (d - 0.5f) / 1.2f);
-            raw += r * r, all += d * d;
-        }
-        room = std::sqrt(raw / all);
-    }
     for (uint32_t n = 0; n < copies; n++) {
         const float* w = worlds + n * 16;
         float m[16];
@@ -70,7 +60,6 @@ inline Seen look_at(const View& view, const Bounds& b, const float* worlds, uint
             for (int c = 0; c < 4; c++)
                 m[r * 4 + c] = view.clip[r * 4] * w[c] + view.clip[r * 4 + 1] * w[4 + c] + view.clip[r * 4 + 2] * w[8 + c] + view.clip[r * 4 + 3] * w[12 + c];
         int beyond[5] = {};
-        float at[4] = {1e9f, -1e9f, 1e9f, -1e9f};
         for (int k = 0; k < 8; k++) {
             const float p[3] = {k & 1 ? b.hi[0] : b.lo[0], k & 2 ? b.hi[1] : b.lo[1], k & 4 ? b.hi[2] : b.lo[2]};
             const auto row = [&](int r) { return m[r * 4] * p[0] + m[r * 4 + 1] * p[1] + m[r * 4 + 2] * p[2] + m[r * 4 + 3]; };
@@ -81,13 +70,10 @@ inline Seen look_at(const View& view, const Bounds& b, const float* worlds, uint
                 s.behind = true;
                 continue;
             }
-            at[0] = std::min(at[0], x / d), at[1] = std::max(at[1], x / d), at[2] = std::min(at[2], y / d), at[3] = std::max(at[3], y / d);
+            e[0] = std::min(e[0], x / d), e[1] = std::max(e[1], x / d), e[2] = std::min(e[2], y / d), e[3] = std::max(e[3], y / d);
         }
-        for (int k = 0; k < 4; k += 2) e[k] = std::min(e[k], at[k]), e[k + 1] = std::max(e[k + 1], at[k + 1]);
-        s.size = std::max({s.size, (at[1] - at[0]) * wide / 2 * room, (at[3] - at[2]) / 2 * room});
         if (std::none_of(beyond, beyond + 5, [](int c) { return c == 8; })) s.outside = false;
     }
-    if (s.behind) s.size = 0;
     std::copy(e, e + 4, s.edge);
     s.known = copies > 0;
     return s;

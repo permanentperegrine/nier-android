@@ -4,7 +4,7 @@
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
-// lock. NX_PERF_TEST=2 (its "Power test") compares compromises instead, with the battery's power (power_log.cpp);
+// lock. NX_PERF_TEST=2 (its "Power test") turns single parts of a frame down instead, for the battery's power (power_log.cpp);
 // 3, its "Flicker test", is nvn_flicker_test.cpp; 4, "General", only lets the player mark moments and changes
 // nothing. The test and the player's own settings can change during play (nvn_live_settings.h): perf_begin_submit takes them.
 #include <algorithm>
@@ -57,25 +57,26 @@ constexpr Variant kVariants[] = {
     {"3: as 2, clears joined with the passes after them", true, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 2, true},
     {"4: as 3, without the hang diagnosis", false, 1, true, -1, false, true, true, true, 0, true, false, 0, true, 100, 2, true, true},
 };
-// NX_PERF_TEST=2 ("Power test"): what compromises are worth, each against 0, on battery and standing still. The battery's current
-// follows a change slowly, so each runs longer and its first seconds do not count. All else stays the player's: only the fields
-// named here count (power()). Until build 85 it turned down what a frame is made of instead (THOR-2612.md).
+// NX_PERF_TEST=2 ("Power test"): what the parts of a frame cost in watts, each against 0, on battery and standing still. The
+// battery's current follows a change slowly, so each runs longer and its first seconds do not count. All else stays the player's:
+// only the fields named here count (power()).
 struct PowerStep {
     const char* name;
-    int small = 0;       // NX_SKIP_SMALL
-    int shadows = -1;    // NX_SHADOWS
-    bool spare = false;  // NX_SPARE_CORE
-    int map_rate = 0;    // NX_MAP_RATE
+    int scale = 0;         // the 3D resolution held there, in ten thousandths (NX_NIER_MIN_SCALE)
+    int shadows = -1;      // NX_SHADOWS
+    int map_rate = 0;      // NX_MAP_RATE
+    bool check_all = false;  // kept geometry compared in every frame (NX_KEEP_UPLOADS=1): what comparing costs
+    bool trail_off = false;  // no hang diagnosis at all
     int cap = 0;
 };
 constexpr PowerStep kPower[] = {
     {"0: the player's settings"},
-    {"1: no objects lower than 1% of the screen", 10},
-    {"2: no objects lower than 2% of the screen", 20},
-    {"3: nearby shadows only", 0, 2},
-    {"4: the fastest core left idle", 0, -1, true},
-    {"5: 50 fps limit", 0, -1, false, 0, 50},
-    {"6: 2, 3 and 4 together, the second screen's map 20 times a second", 20, 2, true, 20},
+    {"1: the 3D resolution at 50%", 5000},
+    {"2: no shadow maps", 0, 0},
+    {"3: the second screen's map 5 times a second", 0, -1, 5},
+    {"4: kept geometry checked in every frame", 0, -1, 0, true},
+    {"5: no hang diagnosis", 0, -1, 0, false, true},
+    {"6: 40 fps limit", 0, -1, 0, false, false, 40},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -144,39 +145,33 @@ void report() {
 // NX_REPLAY_THREAD=2, or the variant: the fastest core left to the replay (plat::leave_fastest_core_to), which may still run
 // on the others. Build 39 pinned the replay to that core and moved only the game's submitting thread: slower (THOR-2612.md),
 // as the game's other threads still interrupted it there and it had nowhere to go. Done by a thread of its own: it goes
-// through every thread of the process. NX_SPARE_CORE=1: none of them runs there, the replay included. That core needs the most power
-// for its work, and at a steady 60 fps the others may do.
+// through every thread of the process.
 std::mutex& g_core_lock = *new std::mutex;
 std::condition_variable& g_core_cv = *new std::condition_variable;
-enum class Fastest { Free, Replays, Idle };  // the core: for any thread, for the replay's alone, or for none of ours
-Fastest g_core_wanted = Fastest::Free;     // under the lock
+bool g_core_wanted = false;  // under the lock
 
 void core_loop(int64_t replay) {
     plat::set_thread_name("nvn cores");
-    Fastest had = Fastest::Free;
+    bool had = false;
     std::unique_lock lk(g_core_lock);
     for (;;) {
-        const Fastest want = g_core_wanted;
+        const bool want = g_core_wanted;
         lk.unlock();
-        if (had != Fastest::Free && want != had) plat::leave_fastest_core_to(0, false);
-        if (want != Fastest::Free) plat::leave_fastest_core_to(want == Fastest::Replays ? replay : 0, true);
+        if (want || had) plat::leave_fastest_core_to(replay, want);
         had = want;
         lk.lock();
         const auto changed = [&] { return g_core_wanted != had; };
-        if (want != Fastest::Free) g_core_cv.wait_for(lk, std::chrono::seconds(5), changed);  // threads made since
+        if (want) g_core_cv.wait_for(lk, std::chrono::seconds(5), changed);  // threads made since
         else g_core_cv.wait(lk, changed);
     }
 }
 
 void place_threads() {
     static const bool set = std::getenv("NX_REPLAY_THREAD") && std::getenv("NX_REPLAY_THREAD")[0] == '2';
-    static Fastest now = Fastest::Free;
-    static bool first = true;  // first: as the thread starts (nvn_worker.cpp)
+    static bool now = false, first = true;  // first: as the thread starts (nvn_worker.cpp)
     if (!worker_on()) return;
     if (speed_test() && variant(g_variant).first != first) first = !first, plat::put_thread_first(first ? plat::kReplayNice : 0);
-    const PowerStep* p = power();
-    const bool idle = !speed_test() && ((p && p->spare) || live(Live::SpareCore));
-    const Fastest want = idle ? Fastest::Idle : (speed_test() ? variant(g_variant).prime : set) ? Fastest::Replays : Fastest::Free;
+    const bool want = test_on() && !power_test() ? variant(g_variant).prime : set;
     if (want == now) return;
     now = want;
     {
@@ -211,11 +206,13 @@ bool perf_hold_fps() {
 // How far down the 3D resolution may go, in ten thousandths. The speed test compares NX_HOLD_FPS down to 75%.
 int perf_min_scale() {
     const int set = live(Live::MinScale);
+    if (const PowerStep* p = power(); p && p->scale) return p->scale;
     return speed_test() ? std::max(set, 7500) : set;
 }
 
 // The flicker test compares frames pixel by pixel, so it wants one size too.
 bool perf_hold_floor() {
+    if (const PowerStep* p = power(); p && p->scale) return true;
     if (test_on() && !power_test()) return false;
     const int hold = live(Live::HoldFps);
     return hold == 2 || (hold && live(Live::Test) == 3);
@@ -226,6 +223,7 @@ bool perf_keep_uploads() {
 }
 
 bool perf_keep_trusted() {
+    if (const PowerStep* p = power(); p && p->check_all) return false;
     return test_on() && !power_test() ? variant(g_variant).trusted : live(Live::KeepUploads) == 2;
 }
 
@@ -241,13 +239,9 @@ bool perf_clears_v2() {
     return test_on() && !power_test() ? variant(g_variant).clears : live(Live::Clears) != 0;
 }
 
-bool perf_trail_off() { return speed_test() && variant(g_variant).trail_off; }
-
-// Not for the speed and flicker tests, which compare settings of their own.
-int perf_skip_small() {
-    if (const PowerStep* p = power(); p && p->small) return p->small;
-    const int test = live(Live::Test);
-    return test == 1 || test == 3 ? 0 : live(Live::SkipSmall);
+bool perf_trail_off() {
+    if (const PowerStep* p = power()) return p->trail_off;
+    return speed_test() && variant(g_variant).trail_off;
 }
 
 int perf_map_rate() {

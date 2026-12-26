@@ -32,7 +32,6 @@ int main() {
     check(live(Live::Upscale) == 0 && live_ask("NX_UPSCALE", "2") == LiveAnswer::Taken && live_take().size() == 1 && live(Live::Upscale) == 2, "the upscaling");
     check(live_ask("NX_UPSCALE", "3") == LiveAnswer::Taken && live_take().size() == 1 && live(Live::Upscale) == 3, "the upscaling in one pass");
     check(live(Live::HoldFps) == 0 && live_ask("NX_HOLD_FPS", "2") == LiveAnswer::Taken && live_take().size() == 1 && live(Live::HoldFps) == 2, "the 3D resolution's floor");
-    check(live_ask("NX_SKIP_SMALL", "20") == LiveAnswer::Taken && live_ask("NX_SPARE_CORE", "1") == LiveAnswer::Taken && live_take().size() == 2 && live(Live::SkipSmall) == 20 && live(Live::SpareCore) == 1, "the compromises");
     live_ask("NX_HOLD_FPS", "75"), live_take();
     check(live(Live::HoldFps) == 1, "an older value of it");
     check(live_ask("NX_REPLAY_THREAD", "1") == LiveAnswer::Restart, "not one of them");
