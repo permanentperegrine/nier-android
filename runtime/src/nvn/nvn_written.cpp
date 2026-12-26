@@ -22,7 +22,6 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
-#include "nvn_flicker_test.h"
 #include "nvn_index_ahead.h"
 #include "nvn_index_range.h"
 #include "platform.h"
@@ -277,7 +276,7 @@ uint64_t g_adopted = 0, g_adopt_cpu = 0, g_carried = 0, g_carry_bytes = 0, g_car
 
 bool carry_on() {
     static const bool on = !(std::getenv("NX_WB_CARRY") && std::getenv("NX_WB_CARRY")[0] == '0');
-    return on && frame_write_backs_deferred() && !written_separate() && !flicker_no_carry();
+    return on && frame_write_backs_deferred() && !written_separate();
 }
 
 bool arena_make() {

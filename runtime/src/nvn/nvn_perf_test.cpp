@@ -154,7 +154,6 @@ bool perf_trail_split() {
 
 int perf_early_parts() {
     static const int set = std::getenv("NX_EARLY_SUBMIT") ? std::clamp(std::atoi(std::getenv("NX_EARLY_SUBMIT")), 0, 3) : 0;
-    if (flicker_no_early()) return 0;
     return test_on() ? variant(g_variant).early : set;
 }
 
@@ -172,7 +171,6 @@ bool perf_hold_fps() {
 
 bool perf_keep_uploads() {
     static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::strchr("12", std::getenv("NX_KEEP_UPLOADS")[0]) && *std::getenv("NX_KEEP_UPLOADS");
-    if (flicker_no_keep()) return false;
     return test_on() && !power_test() ? variant(g_variant).keep : set;
 }
 
@@ -193,7 +191,6 @@ bool perf_pass_trim() {
 }
 
 int perf_frame_cap() {
-    if (const int cap = flicker_cap()) return cap;
     if (test_on() && variant(g_variant).cap) return variant(g_variant).cap;
     static const int set = [] {  // 30 and 60: the present interval (nvn_queue.cpp, the games' hooks)
         const char* e = std::getenv("NX_FPS_CAP");
