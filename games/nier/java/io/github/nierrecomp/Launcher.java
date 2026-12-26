@@ -487,6 +487,10 @@ public class Launcher extends Activity {
                 new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
                 new String[] {"Off", "On (less memory traffic for the GPU)"}, 0));
+        options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
+                "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "85", "75", "60"},
+                new String[] {"Desactivado", "Hasta el 85 %", "Hasta el 75 %", "Hasta el 60 %"},
+                new String[] {"Off", "Down to 85%", "Down to 75%", "Down to 60%"}, 0));
         options.add(new Option("NX_GPU_TURBO", "GPU a máxima frecuencia", "GPU at full clock", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (más calor y batería)"},
                 new String[] {"Off", "On (more heat and battery use)"}, 0));

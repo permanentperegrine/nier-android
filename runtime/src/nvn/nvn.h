@@ -473,6 +473,7 @@ void worker_wait(uint64_t serial);
 uint64_t worker_last();
 bool worker_on();                // the replay has a thread of its own (NX_REPLAY_THREAD=1)
 bool perf_late_results();        // NX_LATE_RESULTS (nvn_perf_test.cpp)
+bool perf_hold_fps();            // NX_HOLD_FPS (nvn_perf_test.cpp)
 int perf_frame_cap();            // frames a second at most, 0: what the present interval gives (nvn_perf_test.cpp)
 void perf_game_thread();         // from the game's thread that submits (nvn_perf_test.cpp)
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
