@@ -2,6 +2,7 @@
 // NX_SKIP_HIDDEN=1 (nvn_skip_hidden.cpp): objects that left no pixel are not drawn for a few frames.
 #include <cstdint>
 
+#include "nvn_skip_bounds.h"
 #include "nvn_vk.h"
 
 namespace nx::nvn {
@@ -13,6 +14,8 @@ struct SkipDraw {
     uint32_t count = 0, instances = 1;
     int32_t base = 0;
     uint64_t place = 0;    // where its instances stand (skip_place), for a shadow map with which part of it; 0: not known
+    Seen seen;             // of the depth pass: where it is on the screen, when that is known
+    const void* shader = nullptr;  // its vertex shader
 };
 
 // On the replaying thread, under the GPU lock.
