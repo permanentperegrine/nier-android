@@ -1,14 +1,17 @@
 // The switches of the replay that can change while the game runs, and NX_PERF_TEST=1 (the launcher's "Performance
 // test"), which compares them on a player's device in one run: every 4 s another variant, there and back again
-// (0 1 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
+// (0 1 2 2 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
-// (both variants, nvn_gpu_trail.cpp), and after the first round a profile
+// (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
 // lock. NX_PERF_TEST=2 (its "Power test") compares frame rate limits instead, with the battery's power (power_log.cpp).
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
+#include <condition_variable>
 #include <cstdlib>
+#include <mutex>
 #include <thread>
 
 #include "nvn.h"
@@ -23,7 +26,7 @@ struct Variant {
     const char* name;
     bool trail_split;  // the hang diagnosis cuts the G-buffer pass (nvn_gpu_trail.cpp)
     int early;         // parts queued before the submit's end (frame_early, nvn_frames.cpp)
-    bool prime;        // the replay thread alone on the fastest core, the game's render thread on the others
+    bool prime;        // the fastest core left to the replay thread
     int shadows;       // NX_SHADOWS; -1: the player's
     bool trim;         // NX_PASS_TRIM
     bool late = false;  // NX_LATE_RESULTS
@@ -33,7 +36,8 @@ struct Variant {
 };
 constexpr Variant kVariants[] = {
     {"0: one part early, the GPU's results a frame late", false, 1, false, -1, false, true},
-    {"1: as 0, the 3D resolution lowered to hold the frame rate", false, 1, false, -1, false, true, true, true},
+    {"1: as 0, the fastest core left to the replay's thread", false, 1, true, -1, false, true},
+    {"2: as 1, the 3D resolution lowered to hold the frame rate", false, 1, true, -1, false, true, true, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count.
@@ -65,7 +69,6 @@ uint64_t g_watts_seen = 0;
 bool g_busy = false;  // the last submit had kBusyDraws or more
 uint64_t g_step = 0, g_step_from = 0, g_step_frames = 0, g_last_begin = 0;
 uint64_t g_profile_until = 0;
-std::atomic<int64_t> g_game_thread{0};  // the one that submits
 bool g_profiled = false;
 
 bool test_on() {
@@ -92,26 +95,48 @@ void report() {
     gpu_trail_log_times();
 }
 
-// NX_REPLAY_THREAD=2, or the variant: with the replay beside the game, the scheduler left the longer of the two on the
-// middle cores for three quarters of the time in the Thor's log (the fastest one went to the game), and the replay took
-// 10-15% longer than without the thread. Again now and then: Android moves threads between cpusets.
+// NX_REPLAY_THREAD=2, or the variant: the fastest core left to the replay (plat::leave_fastest_core_to), which may still run
+// on the others. Build 39 pinned the replay to that core and moved only the game's submitting thread: slower (THOR-2612.md),
+// as the game's other threads still interrupted it there and it had nowhere to go. Done by a thread of its own: it goes
+// through every thread of the process.
+std::mutex& g_core_lock = *new std::mutex;
+std::condition_variable& g_core_cv = *new std::condition_variable;
+bool g_core_wanted = false;  // under the lock
+
+void core_loop(int64_t replay) {
+    plat::set_thread_name("nvn cores");
+    bool had = false;
+    std::unique_lock lk(g_core_lock);
+    for (;;) {
+        const bool want = g_core_wanted;
+        lk.unlock();
+        if (want || had) plat::leave_fastest_core_to(replay, want);
+        had = want;
+        lk.lock();
+        const auto changed = [&] { return g_core_wanted != had; };
+        if (want) g_core_cv.wait_for(lk, std::chrono::seconds(5), changed);  // threads made since
+        else g_core_cv.wait(lk, changed);
+    }
+}
+
 void place_threads() {
     static const bool set = std::getenv("NX_REPLAY_THREAD") && std::getenv("NX_REPLAY_THREAD")[0] == '2';
     static bool now = false, first = true;  // first: as the thread starts (nvn_worker.cpp)
-    static uint64_t submits = 0;
     if (!worker_on()) return;
     if (test_on() && variant(g_variant).first != first) first = !first, plat::put_thread_first(first ? plat::kReplayNice : 0);
-    const bool want = test_on() ? variant(g_variant).prime : set;
-    if (want == now && !(want && ++submits % 120 == 0)) return;
+    const bool want = test_on() && !power_test() ? variant(g_variant).prime : set;
+    if (want == now) return;
     now = want;
-    plat::place_thread(0, want ? plat::Cores::Fastest : plat::Cores::Fast);
-    if (const int64_t game = g_game_thread.load(std::memory_order_relaxed))
-        plat::place_thread(game, want ? plat::Cores::Middle : plat::Cores::Fast);
+    {
+        std::lock_guard lk(g_core_lock);
+        g_core_wanted = want;
+    }
+    static bool started = false;
+    if (!started) started = true, std::thread(core_loop, plat::current_thread_id()).detach();
+    else g_core_cv.notify_one();
 }
 
 }  // namespace
-
-void perf_game_thread() { g_game_thread.store(plat::current_thread_id(), std::memory_order_relaxed); }
 
 bool perf_trail_split() {
     static const bool set = !(std::getenv("NX_GPU_TRAIL_SPLIT") && std::getenv("NX_GPU_TRAIL_SPLIT")[0] == '0');
@@ -158,6 +183,14 @@ int perf_shadows() {
     }();
     const int v = test_on() ? variant(g_variant).shadows : -1;
     return v < 0 ? set : v;
+}
+
+// Three submits of every 600: what the uploads of a frame share with the frame before (dedup_begin_submit).
+int perf_compare_uploads() {
+    static uint64_t submits = 0;
+    if (!test_on() || power_test()) return 0;
+    const uint64_t k = ++submits % 600;
+    return k < 3 ? int(k) + 1 : 0;
 }
 
 bool perf_test_on() { return test_on(); }

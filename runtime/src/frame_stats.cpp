@@ -15,6 +15,8 @@
 #if !defined(_WIN32)
 #include <sys/resource.h>
 #endif
+#include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,7 @@
 extern char** environ;
 #endif
 #if defined(__ANDROID__)
+#include <dirent.h>
 #include <dlfcn.h>
 #include <sched.h>
 #include <unistd.h>
@@ -206,6 +209,48 @@ void place_thread(int64_t tid, Cores cores) {
     if (sched_setaffinity(pid_t(tid), sizeof set, &set) != 0 && cores != Cores::Fast) place_thread(tid, Cores::Fast);
 #else
     (void)tid, (void)cores;
+#endif
+}
+
+void leave_fastest_core_to(int64_t tid, bool on) {
+#if defined(__ANDROID__)
+    const Cpus& c = cpus();
+    if (!affinity_mode() || c.clusters < 3) return;
+    static std::mutex lock;
+    static std::set<int64_t> moved;  // taken off that core here: only those go back
+    std::lock_guard lk(lock);
+    if (!on && moved.empty()) return;
+    DIR* d = opendir("/proc/self/task");
+    if (!d) return;
+    int now = 0, refused = 0;
+    while (const dirent* e = readdir(d)) {
+        const int64_t other = std::atoll(e->d_name);
+        if (other <= 0 || other == tid) continue;
+        cpu_set_t set;
+        if (sched_getaffinity(pid_t(other), sizeof set, &set) != 0) continue;
+        bool changed = false;
+        for (size_t k = 0; k < c.cluster.size(); k++) {
+            if (c.cluster[k] != c.clusters - 1) continue;
+            if (on && CPU_ISSET(int(k), &set)) {
+                CPU_CLR(int(k), &set);
+                changed = true;
+            } else if (!on && moved.count(other)) {
+                CPU_SET(int(k), &set);
+                changed = true;
+            }
+        }
+        if (!changed || !CPU_COUNT(&set)) continue;
+        if (sched_setaffinity(pid_t(other), sizeof set, &set) != 0) refused++;
+        else if (now++, on) moved.insert(other);
+    }
+    closedir(d);
+    if (!on) moved.clear();
+    static int logged = 0;
+    if ((now || refused) && logged++ < 12)
+        log("threads: %d threads %s the fastest core (tid %lld has it), %d refused", now, on ? "taken off" : "back on",
+            (long long)tid, refused);
+#else
+    (void)tid, (void)on;
 #endif
 }
 

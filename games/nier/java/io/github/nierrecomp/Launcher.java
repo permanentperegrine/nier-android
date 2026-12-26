@@ -470,8 +470,8 @@ public class Launcher extends Activity {
                 new String[] {"Automatic", "Off", "1 more core", "2 more cores", "3 more cores"}, 0));
         options.add(new Option("NX_REPLAY_THREAD", "Dibujo en un hilo aparte (experimental)",
                 "Drawing on its own thread (experimental)", new String[] {"0", "1", "2"},
-                new String[] {"Desactivado", "Activado", "Activado, en el núcleo más rápido"},
-                new String[] {"Off", "On", "On, on the fastest core"}, 0));
+                new String[] {"Desactivado", "Activado", "Activado, con el núcleo más rápido para él"},
+                new String[] {"Off", "On", "On, with the fastest core to itself"}, 0));
         options.add(new Option("NX_EARLY_SUBMIT", "La GPU empieza antes (experimental)", "Early start for the GPU (experimental)",
                 new String[] {"0", "1", "2"},
                 new String[] {"Desactivado", "Activado", "Aún antes"}, new String[] {"Off", "On", "Even earlier"}, 0));

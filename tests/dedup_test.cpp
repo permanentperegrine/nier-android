@@ -39,6 +39,7 @@ MemoryPool* pool_at_gpu(uint64_t, uint64_t*) { return nullptr; }
 std::shared_ptr<CmdList> command_list(uint64_t) { return nullptr; }
 uint32_t index_size(uint32_t type) { return type == 0 ? 1 : type == 1 ? 2 : 4; }
 uint64_t hash_memory(const uint8_t*, uint64_t) { return 0; }
+int perf_compare_uploads() { static int n = 0; return ++n % 5 < 3 ? n % 5 + 1 : 0; }
 void frame_guest_read(const uint8_t*, uint64_t, int) {}
 Upload upload_alloc(uint64_t size, uint64_t align) {
     g_used = (g_used + align - 1) & ~(align - 1);
@@ -70,7 +71,7 @@ int main() {
     for (int submit = 0; submit < 150; submit++) {
         // Every other submit starts far into the memory, where a draw's copy can be bound at (offset - from).
         g_used = submit % 2 ? 0 : 8 << 20;
-        dedup_reset();
+        dedup_reset(), dedup_sample_submit();
         std::vector<Want> wants;
         for (int d = 0; d < 250; d++, draws++) {
             const uint8_t* pool = guest.data() + rng() % kPools * kPool;
