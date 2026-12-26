@@ -409,6 +409,10 @@ public class Launcher extends Activity {
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"}, 0));
+        // Not a setting of its own: sets the FASTEST ones, and shows whether they are set.
+        options.add(new Option("SPEED_SETTINGS", "Ajustes de velocidad", "Speed settings", new String[] {"own", "fastest"},
+                new String[] {"Normales o propios", "Los más rápidos (AYN Thor y similares)"},
+                new String[] {"Normal or your own", "Fastest (AYN Thor and similar)"}, 0));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
@@ -594,7 +598,9 @@ public class Launcher extends Activity {
                 @Override
                 public void onClick(View v) {
                     o.pick = (o.pick + 1) % o.values.length;
-                    value.setText(label(o));
+                    if ("SPEED_SETTINGS".equals(o.key)) setFastest(o.pick == 1);
+                    showFastest();
+                    updateButtons(getWindow().getDecorView());
                     save();
                 }
             });
@@ -753,6 +759,7 @@ public class Launcher extends Activity {
             for (int k = 0; v != null && k < o.values.length; k++)
                 if (o.values[k].equals(v)) o.pick = k;
         }
+        showFastest();
         updateButtons(getWindow().getDecorView());
         showDriver();
         List<String> missing = hasAccess() ? missingData() : new ArrayList<String>();
@@ -800,6 +807,27 @@ public class Launcher extends Activity {
             status.setText(Lang.f("Datos listos: %s", "Data ready: %s", dataDir().getPath()));
             play.setText(t("Jugar", "Play"));
         }
+    }
+
+    // What the speed tests on an AYN Thor found fastest together (docs/nvn/android-perf/THOR-2612.md). Off, each goes back to
+    // its first value, the normal one. The last lowers the 3D resolution in busy places, down to NX_NIER_MIN_SCALE.
+    static final String[][] FASTEST = {{"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"},
+            {"NX_GPU_TRAIL_SPLIT", "0"}, {"NX_KEEP_UPLOADS", "1"}, {"NX_HOLD_FPS", "1"}};
+
+    void setFastest(boolean on) {
+        for (Option o : options)
+            for (String[] f : FASTEST)
+                if (f[0].equals(o.key)) o.pick = on ? java.util.Arrays.asList(o.values).indexOf(f[1]) : 0;
+    }
+
+    void showFastest() {
+        Option shown = null;
+        boolean all = true;
+        for (Option o : options) {
+            if ("SPEED_SETTINGS".equals(o.key)) shown = o;
+            for (String[] f : FASTEST) if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick])) all = false;
+        }
+        if (shown != null) shown.pick = all ? 1 : 0;
     }
 
     void updateButtons(View v) {
