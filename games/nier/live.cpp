@@ -37,11 +37,13 @@
 #include "logo_file.h"
 #include "map_looks.h"
 #include "map_store.h"
+#include "movie_rate.h"
 #include "nvn/nvn_live_settings.h"
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
 #include "platform.h"
+#include "steady.h"
 #include "store_trap.h"
 
 namespace nx::nvn {
@@ -813,6 +815,30 @@ bool idle() {
     return is;
 }
 
+// Whether the game shows a scene: a film, or one it plays itself. A film while the game draws its map is one on some
+// screen in the world, and no scene. From one thread, often.
+bool scene() {
+    static Steady steady(200 * kMs, 400 * kMs);
+    static bool was = false;
+    static int changes = 0, logged = 0;
+    static uint32_t last = 0;
+    static uint64_t began = 0, told = 0;
+    const uint64_t now = plat::monotonic_ns(), map = g_own_live;
+    uint32_t flags[2];
+    const bool event = nier::use::in_event(flags), film = movie_shown() && now > map + 500 * kMs;
+    const bool is = steady.take(event || film, now);
+    if (is != was && changes++ < 200) {
+        if (is) log("live: a scene at frame %llu: %s%s, flags %08x %08x", (unsigned long long)g_frame.load(), event ? "the game's own" : "", film ? event ? ", a film" : "a film" : "", flags[0], flags[1]);
+        else log("live: the scene is over at frame %llu, after %.1f s, flags %08x %08x", (unsigned long long)g_frame.load(), double(now - began) / 1e9, flags[0], flags[1]);
+    }
+    if (is && !was) began = now;
+    was = is;
+    // What the first flags do otherwise, should a scene be missed or something else be taken for one.
+    if (flags[0] != last && now - told > 1000 * kMs && logged++ < 300)
+        log("live: flags %08x %08x at frame %llu", flags[0], flags[1], (unsigned long long)g_frame.load()), last = flags[0], told = now;
+    return is;
+}
+
 void take_picture(nvn::UiPicture&& picture) {
     const uint64_t now = plat::monotonic_ns();
     std::lock_guard lk(g_own_lock);
@@ -1186,6 +1212,9 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_use(JNIEnv*, jc
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_paused(JNIEnv*, jclass) {
     return nier::use::paused() ? JNI_TRUE : JNI_FALSE;
 }
+
+// Whether the game shows a film or a scene. From one thread, often.
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_scene(JNIEnv*, jclass) { return nx::scene() ? JNI_TRUE : JNI_FALSE; }
 
 // Whether to show the logo: in the main menu and while the game loads. From one thread, often.
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_idle(JNIEnv*, jclass) { return nx::idle() ? JNI_TRUE : JNI_FALSE; }
