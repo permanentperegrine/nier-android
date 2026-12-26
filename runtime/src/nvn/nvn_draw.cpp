@@ -13,6 +13,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "nvn_flicker_test.h"
 #include "nvn_input_watch.h"
 #include "nvn_draw_state.h"
 #include "nvn_pass_trim.h"
@@ -421,6 +422,7 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     }
     trace_compute_once(cs, x, y, z);  // 0, 0, 0 for GPU arguments
     trace_nan_dispatch(cs);
+    flicker_dispatch(cs);
     std::vector<const ShaderInfo*> stages{cs};
     const ProgramLayout& layout = program_layout(stages);
     VkPipeline pipeline = compute_pipeline(cs, layout);
@@ -770,6 +772,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         g_hud_target = hi && hi->hud;
     }
     if (fs) watch_draw(fs->hash, g_state.uniforms[1], 18);  // NX_WATCH_LIST
+    flicker_draw(t, fs);  // NX_PERF_TEST=3
     bool need_break = gathered & kNeedBreak;
     if (gathered & kSampledPending) clears_flush_reason(11), clears_flush(cb);  // cleared (and stored) before it is sampled
     static const bool bytes = std::getenv("NX_TARGETS_MEMCMP") != nullptr;  // bisecting
