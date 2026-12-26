@@ -50,8 +50,10 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         backMenu = !"0".equals(config.get("NX_BACK_MENU"));
         try {
             android.system.Os.setenv("NX_BACK_MENU", backMenu ? "1" : "0", true);  // the runtime then leaves Back to us
+            // Its default goes by the GPU; a line in config.txt counts more. Without one: started past the launcher after an update.
+            if (!config.containsKey("NX_UPSCALE")) android.system.Os.setenv("NX_UPSCALE", Launcher.adreno() ? "3" : "0", true);
         } catch (android.system.ErrnoException e) {
-            Log.w(TAG, "back button", e);
+            Log.w(TAG, "environment", e);
         }
         super.onCreate(state);
         alive = true;
