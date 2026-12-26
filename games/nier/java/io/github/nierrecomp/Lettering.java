@@ -6,8 +6,8 @@ import android.graphics.Path;
 
 /**
  * Words in capitals like those of the game's menu, drawn as strokes along the middle of its letters: no font of Android's
- * has their shapes. All words of one set have the same height and strokes and are made narrower together, by as much as the
- * widest of them needs, so that the strokes keep their thickness.
+ * has their shapes. All words of one set have the same size: the one asked for, or as much smaller as the longest of them
+ * needs, always in the proportions of the game's letters.
  */
 final class Lettering {
     private static final float HEIGHT = 100;  // of a capital, in the units of letter()
@@ -15,17 +15,18 @@ final class Lettering {
 
     /** One outline for each word, ready to be filled: from x = 0, y = 0 being the foot of the letters. */
     final Path[] words;
+    final float height;  // of the letters
 
     /**
-     * @param height the letters' height, @param width what no word may exceed
+     * @param height what the letters may have, @param width what no word may exceed
      * @param stroke how thick the strokes are, @param gap between the middles of two letters' strokes: of a letter 100 high
      */
     Lettering(String[] names, float height, float width, float stroke, float gap) {
         this.stroke = stroke;
         this.gap = gap;
         float size = height / HEIGHT, half = stroke / 2;
-        float narrow = 1;
-        for (String name : names) narrow = Math.min(narrow, (width / size - stroke) / length(name));
+        for (String name : names) size = Math.min(size, width / (length(name) + stroke));
+        height = this.height = size * HEIGHT;
         Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         pen.setStyle(Paint.Style.STROKE);
         pen.setStrokeWidth(stroke * size);
@@ -36,7 +37,7 @@ final class Lettering {
             float x = 0;
             for (char ch : names[k].toCharArray()) x += letter(lines, ch, x) + gap;
             Matrix m = new Matrix();
-            m.setScale(narrow * size, size);
+            m.setScale(size, size);
             m.postTranslate(half * size, -height);
             lines.transform(m);
             words[k] = new Path();
