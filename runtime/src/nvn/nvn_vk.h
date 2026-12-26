@@ -164,6 +164,19 @@ struct WriteBack {
     std::shared_ptr<std::vector<uint8_t>> before;
     std::shared_ptr<WriteBackLink> next = nullptr;  // filled in when the next submit adopts the range
 };
+// With a replay thread the game's waits apply deferred write-backs on their own thread while the next submit is being
+// replayed. This guards what both touch: which are pending, their guest ranges, and the snapshots a submit's regions
+// share with them. Taken after the GPU lock, never the other way round. Without that thread the GPU lock is enough.
+class WriteBackGuard {
+public:
+    WriteBackGuard();
+    ~WriteBackGuard();
+    WriteBackGuard(const WriteBackGuard&) = delete;
+    WriteBackGuard& operator=(const WriteBackGuard&) = delete;
+
+private:
+    const bool locked;
+};
 void apply_write_back(const WriteBack& w);  // nvn_written.cpp
 bool frame_write_back_pending(const uint8_t* p, uint64_t size);  // nvn_frames.cpp: a deferred one overlaps
 bool frame_write_backs_deferred();  // nvn_frames.cpp: write-backs wait for a later read (pipelined)

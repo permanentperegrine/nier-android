@@ -646,7 +646,9 @@ void QueuePresentTexture(CPU& c) {
         if (++n % 600 == 0) svc_profile_report(600, 2);
     }
     plat::perf_hint_thread();
-    if (work_from) plat::perf_hint_frame(int64_t(t_in - work_from));
+    // With a replay thread the frame's work is the longer of the two threads'.
+    const uint64_t replay_busy = worker_on() ? worker_take_busy_ns() : 0;
+    if (work_from) plat::perf_hint_frame(int64_t(std::max(t_in - work_from, replay_busy)));
     if (auto* w = get<Window>(c.x[1])) {
         // At most two presents queued: the game runs at most two frames ahead of the replay.
         static uint64_t queued[2] = {};

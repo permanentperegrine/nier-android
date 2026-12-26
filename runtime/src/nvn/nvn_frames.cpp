@@ -60,6 +60,14 @@ using namespace nx::vk;
 VkQueue vk_queue();                // nvn_vk.cpp
 std::recursive_mutex& gpu_lock();  // nvn_vk.cpp
 
+static std::recursive_mutex g_write_back_lock;
+WriteBackGuard::WriteBackGuard() : locked(worker_on()) {
+    if (locked) g_write_back_lock.lock();
+}
+WriteBackGuard::~WriteBackGuard() {
+    if (locked) g_write_back_lock.unlock();
+}
+
 namespace {
 
 constexpr uint32_t kMaxSlots = 8;
@@ -80,6 +88,7 @@ struct Slot {
     VkDescriptorPool descriptors = VK_NULL_HANDLE;  // made on first use (presents need none)
     bool descriptors_used = false;
     uint32_t sets_used = 0, descs_used[16] = {};  // allocated from the pool since its reset (peak logged by frame_log)
+    std::atomic<uint32_t> waiters{0};    // game threads waiting for its fences without the GPU lock (gpu_wait)
     std::atomic<bool> reset_done{true};  // the janitor reset its pools (nvn_janitor.cpp); frame_begin waits for it
     uint64_t serial = 0;    // in flight until retired; 0: free
     uint64_t ring_end = 0;  // the ring position after this submit's data
@@ -221,10 +230,11 @@ void undefer(Slot& s) {
         if (!g_deferred_lo || r.lo < g_deferred_lo) g_deferred_lo = r.lo;
         if (!g_deferred_hi || r.hi > g_deferred_hi) g_deferred_hi = r.hi;
     }
-    g_deferred_slots.fetch_sub(1, std::memory_order_relaxed);
+    g_deferred_slots.fetch_sub(1, std::memory_order_release);  // its results are in guest memory
 }
 
 void defer(Slot& s, uint32_t upto) {
+    WriteBackGuard guard;
     s.deferred = true, s.wb_upto = upto;
     for (const WriteBack& w : s.write_backs) {
         const uint8_t* lo = w.to;
@@ -241,6 +251,7 @@ uint32_t queued_fences(const Slot& s, uint32_t upto, VkFence* out);
 
 // The deferred write-backs of the submits up to `serial`, oldest first: their fences waited for, then copied.
 void apply_deferred_through(uint64_t serial, int why) {
+    WriteBackGuard guard;
     const uint64_t t0 = plat::monotonic_ns();
     for (;;) {
         Slot* s = nullptr;
@@ -277,10 +288,16 @@ bool retire_oldest() {
     VkFence fences[kMaxParts];
     wait_fences(fences, queued_fences(*s, kMaxParts, fences));
     gpu_busy_retired(uint32_t(s - g_slots), s->queued, s->replay, s->replay_ns);  // NX_GPU_PROFILE=3, NX_GPU_TIME_FEED
-    if (s->deferred) g_stats.applied[2]++;
-    apply_write_backs(*s);
-    undefer(*s);
-    for (const WriteBack& w : s->late_write_backs) apply_write_back(w);
+    {
+        WriteBackGuard guard;
+        if (s->deferred) g_stats.applied[2]++;
+        apply_write_backs(*s);
+        undefer(*s);
+    }
+    for (const WriteBack& w : s->late_write_backs) {  // never announced, so a queued upload may still read these bytes
+        copy_before_write(w.to, w.size);
+        apply_write_back(w);
+    }
     s->late_write_backs.clear();
     // Its command and descriptor pools: reset on the janitor thread (PHASE4.md C2b), or here (NX_JANITOR=0).
     if (janitor_on()) {
@@ -492,6 +509,7 @@ VkCommandBuffer frame_begin(bool replay) {
     Slot& s = g_slots[g_next];
     if (s.serial) retire_through(s.serial);
     janitor_wait(s.reset_done);
+    while (s.waiters.load(std::memory_order_acquire)) plat::yield();  // its fences have signaled: they are leaving
     if (g_slot_pools && s.pool_used) p_vkResetCommandPool(vk_device(), s.pool, 0);  // none of its parts is in flight
     s.pool_used = true;
     g_next = (g_next + 1) % g_slot_count;
@@ -827,7 +845,8 @@ uint64_t gpu_write_back_serial() {
 bool frame_write_backs_deferred() { return defer_write_backs(); }
 
 bool frame_write_back_pending(const uint8_t* p, uint64_t size) {
-    if (!g_deferred_slots.load(std::memory_order_relaxed) || !p || !size) return false;
+    if (!g_deferred_slots.load(std::memory_order_acquire) || !p || !size) return false;
+    WriteBackGuard guard;
     if (p >= g_deferred_hi || p + size <= g_deferred_lo) return false;
     for (const DeferredRange& r : g_deferred)
         if (r.lo < p + size && r.hi > p) return true;
@@ -835,7 +854,8 @@ bool frame_write_back_pending(const uint8_t* p, uint64_t size) {
 }
 
 void frame_guest_read(const uint8_t* p, uint64_t size, int site) {
-    if (!g_deferred_slots.load(std::memory_order_relaxed) || !p || !size) return;
+    if (!g_deferred_slots.load(std::memory_order_acquire) || !p || !size) return;
+    WriteBackGuard guard;
     if (p >= g_deferred_hi || p + size <= g_deferred_lo) return;
     uint64_t need = 0;
     const DeferredRange* hit = nullptr;
@@ -856,10 +876,50 @@ void frame_guest_read(const uint8_t* p, uint64_t size, int site) {
     if (site >= 0 && site < kReadSites) g_stats.read_site[site]++, g_stats.read_site_ns[site] += plat::monotonic_ns() - t0;
 }
 
+// gpu_wait with a replay thread, which holds the GPU lock for as long as it replays: behind that lock the game would
+// stand still for the rest of the next frame's replay, and the two threads would take turns again.
+static bool wait_beside_replay(uint64_t serial) {
+    const uint64_t t0 = plat::monotonic_ns();
+    bool waited = false;
+    for (;;) {
+        Slot* s = nullptr;
+        VkFence fences[kMaxParts];
+        uint32_t n = 0;
+        uint64_t oldest = 0;
+        {
+            WriteBackGuard guard;
+            for (const DeferredRange& r : g_deferred)
+                if (r.serial <= serial && (!oldest || r.serial < oldest)) oldest = r.serial;
+            for (uint32_t k = 0; oldest && k < g_slot_count; k++)
+                if (g_slots[k].deferred && g_slots[k].serial == oldest) s = &g_slots[k];
+            if (!s) break;
+            s->waiters.fetch_add(1, std::memory_order_relaxed);  // the slot is not taken again meanwhile (frame_begin)
+            n = queued_fences(*s, s->wb_upto, fences);
+        }
+        // Without the guard: the replay goes on.
+        const VkResult r = n ? p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout) : VK_SUCCESS;
+        if (r == VK_TIMEOUT) gpu_hung("a submit did not finish in 2 s");
+        if (r == VK_ERROR_DEVICE_LOST) gpu_hung("vkWaitForFences");
+        {
+            WriteBackGuard guard;
+            if (s->deferred && s->serial == oldest) {  // else the replay applied them meanwhile
+                apply_write_backs(*s);
+                undefer(*s);
+                g_stats.applied[1]++;
+            }
+        }
+        s->waiters.fetch_sub(1, std::memory_order_release);
+        waited = true;
+    }
+    if (waited) g_game_waits++, g_game_wait_ns += plat::monotonic_ns() - t0;
+    return waited;
+}
+
 bool gpu_wait(uint64_t serial) {
     if (!serial || g_completed >= serial) return false;
     if (pipelined()) {  // deferred write-backs are all there is to wait for
-        if (!g_deferred_slots.load(std::memory_order_relaxed)) return false;
+        if (!g_deferred_slots.load(std::memory_order_acquire)) return false;
+        if (worker_on()) return wait_beside_replay(serial);
         const uint64_t t0 = plat::monotonic_ns();
         std::lock_guard lk(gpu_lock());
         apply_deferred_through(serial, 1);

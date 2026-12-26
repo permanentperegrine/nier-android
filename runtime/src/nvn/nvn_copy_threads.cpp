@@ -92,7 +92,7 @@ bool work() { return g_tail.load(std::memory_order_seq_cst) < g_head.load(std::m
 void helper() {
     plat::set_thread_name("nvn copy");
     for (uint64_t naps = 0;; naps++) {
-        if (naps % 256 == 0) plat::place_fast_cores();  // again now and then: Android moves threads between cpusets
+        if (naps % 256 == 0) plat::place_middle_cores();  // the replay keeps the fastest core; again now and then: Android moves threads between cpusets
         uint64_t idle_from = 0;
         for (;;) {
             const uint64_t t0 = plat::monotonic_ns();

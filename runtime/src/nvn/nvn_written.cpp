@@ -330,6 +330,7 @@ bool arena_alloc(uint64_t bytes, uint64_t& at) {
 // cannot be used (the old path then applies the write-back and waits).
 bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded) {
     if (g_carries.empty() || !p || !size || !g_arena) return false;
+    WriteBackGuard guard;  // from finding the result pending to linking this region to it
     auto next = g_carries.upper_bound(p);
     if (next == g_carries.begin()) return false;
     const auto& [lo, k] = *std::prev(next);
@@ -402,9 +403,12 @@ Upload written_bind(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_
     r.before = alloc_before(lo, n);
     std::memcpy(r.up.ptr, r.before->data(), n);
     std::memset(r.up.ptr + n, 0, r.cap - n);
-    for (It it : old)  // their parts: as they were before their own GPU writes
-        if (it->second.before)
-            std::memcpy(r.before->data() + (it->first - lo), it->second.before->data(), it->second.before->size());
+    if (!old.empty()) {  // their parts: as they were before their own GPU writes
+        WriteBackGuard guard;  // an adopted region's bytes come from a write-back
+        for (It it : old)
+            if (it->second.before)
+                std::memcpy(r.before->data() + (it->first - lo), it->second.before->data(), it->second.before->size());
+    }
     if (!old.empty()) {
         copy_regions(cb, old, lo, n, r.up);  // dispatch(): no render pass is open
         for (It it : old) g_regions.erase(it);
@@ -592,6 +596,13 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
                 uint64_t first = st.divisor ? inst_lo / st.divisor : lo, last = st.divisor ? inst_hi / st.divisor : hi;
                 from = std::min(from, first * st.stride + va.offset);
                 end = std::max(end, last * st.stride + va.offset + vk_block_bytes(vk_vertex_format(va.format)));
+                // Whole vertices. A depth pass reads the position alone, so its range ended a few bytes before the
+                // colour pass's: neither found the other's copy, and the mesh was copied for each (the Thor's logs:
+                // the biggest buffers twice in every frame).
+                if (va.offset < st.stride) {
+                    from = std::min(from, first * st.stride);
+                    end = std::max(end, std::min(size, (last + 1) * st.stride));
+                }
             }
             from &= ~uint64_t(255);  // the attributes keep their alignment
         }
@@ -715,6 +726,7 @@ void written_carry(VkCommandBuffer cb) {
         if (u.producer < serial && u.free_after == UINT64_MAX) u.free_after = serial;
     g_carries.clear();
     if (g_regions.empty() || !carry_on() || !arena_make()) return;
+    WriteBackGuard guard;  // reads `before`, which an earlier write-back may fill in
     bool any = false;
     for (auto& [p, r] : g_regions) {
         uint64_t at = 0;
@@ -778,7 +790,6 @@ void write_back_log(uint64_t frames) {
 
 void apply_write_back(const WriteBack& w) {
     static const bool whole = std::getenv("NX_WRITE_BACK_WHOLE") != nullptr;
-    copy_before_write(w.to, w.size);
     const uint64_t t0 = plat::monotonic_ns();
     g_wb_count++, g_wb_bytes += w.size;
     // The next submit's region adopted from this result (written_adopt): its initial content is the GPU's bytes, and
