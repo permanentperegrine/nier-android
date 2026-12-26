@@ -542,25 +542,25 @@ final class SecondScreen extends Presentation {
         // Sizes follow the shorter side, so one layout fits a nearly place lower screen and a wide external one.
         private float u() { return Math.min(getWidth(), getHeight()) / 100f; }
 
-        private float tabLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / TABS.length; }
+        private float tabLeft(int k) { return 4 * u() + k * (getWidth() - 7.4f * u()) / TABS.length; }
 
-        private float tabRight(int k) { return tabLeft(k + 1) - u(); }
+        private float tabRight(int k) { return tabLeft(k + 1) - 0.6f * u(); }
 
-        private float tabTop() { return 4 * u(); }
+        private float tabTop() { return 4.4f * u(); }
 
-        private float tabBottom() { return 15 * u(); }
+        private float tabBottom() { return 10.2f * u(); }
 
-        private float tabLine() { return 18 * u(); }  // the patterned line, which the open tab reaches down to
+        private float tabLine() { return 13 * u(); }  // the patterned line, which the open tab reaches down to
 
         private Lettering names, titles;  // on the tabs, and large below them
 
         private void letterTabs() {
-            float u = u(), room = tabRight(0) - tabLeft(0) - 5.9f * u;
-            names = u > 0 && room > 0 ? new Lettering(TABS, 3.4f * u, room, 9, 38) : null;
+            float u = u(), room = tabRight(0) - tabLeft(0) - 4.6f * u;
+            names = u > 0 && room > 0 ? new Lettering(TABS, 2.6f * u, room, 11, 36) : null;
             titles = u > 0 ? new Lettering(TABS, 6.6f * u, getWidth() - 8 * u, 11, 50) : null;
         }
 
-        private float listTop() { return 40 * u(); }
+        private float listTop() { return 35 * u(); }
 
         private float listBottom() { return getHeight() - (tab == 2 ? 16 : 8) * u(); }  // the money is below the items
 
@@ -656,7 +656,7 @@ final class SecondScreen extends Presentation {
 
         private float kindLeft(int k) { return 4 * u() + k * (getWidth() - 7 * u()) / (kinds() + 1); }
 
-        private float itemsTop() { return 44 * u(); }
+        private float itemsTop() { return 39 * u(); }
 
         private float maxScroll() {
             if (tab == 1) {
@@ -668,7 +668,7 @@ final class SecondScreen extends Presentation {
             return Math.max(0, rows.size() * ROW * u() - (listBottom() - itemsTop()));
         }
 
-        private float weaponsTop() { return 62.6f * u(); }
+        private float weaponsTop() { return 57.6f * u(); }
 
         private int slot = -1;  // the place in a set that is getting another weapon: 2 * set + 1 if heavy; -1: none
 
@@ -763,9 +763,9 @@ final class SecondScreen extends Presentation {
         }
 
         private void tap(float x, float y) {
-            if (y < tabBottom() + 3 * u()) {
+            if (y < tabLine()) {
                 for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
-            } else if (tab == 2 && live.money != null && y >= 35 * u() && y < 43.5f * u()) {
+            } else if (tab == 2 && live.money != null && y >= 30 * u() && y < 38.5f * u()) {
                 for (int k = 0; k <= kinds(); k++)
                     if (x >= kindLeft(k) && x < kindLeft(k + 1)) {
                         kind = k - 1;
@@ -774,7 +774,7 @@ final class SecondScreen extends Presentation {
                         fillRows();
                         invalidate();
                     }
-            } else if (tab == 1 && !live.quests.isEmpty() && y >= 35 * u() && y < 43.5f * u()) {
+            } else if (tab == 1 && !live.quests.isEmpty() && y >= 30 * u() && y < 38.5f * u()) {
                 for (int k = 0; k < QUESTS.length; k++)
                     if (x >= listLeft(k) && x < listLeft(k + 1) && hasQuests(k)) {
                         questList = k;
@@ -808,7 +808,7 @@ final class SecondScreen extends Presentation {
             } else if (tab == 4 && live.loadout >= 0 && y >= itemsTop() && y < listBottom()) {
                 java.util.List<String[]> rows = skillRows();
                 if (y - itemsTop() + scroll < ROW * u() && !rows.isEmpty() && rows.get(0).length == 1) Live.useChips(skillList - 1);
-            } else if (tab == 4 && live.loadout >= 0 && y >= 35 * u() && y < 43.5f * u()) {
+            } else if (tab == 4 && live.loadout >= 0 && y >= 30 * u() && y < 38.5f * u()) {
                 for (int k = 0; k < SKILLS.length; k++)
                     if (x >= skillLeft(k) && x < skillLeft(k + 1)) {
                         skillList = k;
@@ -863,10 +863,10 @@ final class SecondScreen extends Presentation {
                 fill.setColor(on ? INK : BAR);
                 c.drawRect(tabLeft(k), tabTop(), tabRight(k), on ? tabLine() : tabBottom(), fill);
                 fill.setColor(on ? PAPER : INK);
-                c.drawRect(tabLeft(k) + 1.2f * u, mid - 1.3f * u, tabLeft(k) + 3.8f * u, mid + 1.3f * u, fill);
+                c.drawRect(tabLeft(k) + 0.8f * u, mid - 1.15f * u, tabLeft(k) + 3.1f * u, mid + 1.15f * u, fill);
                 if (names == null) continue;
                 c.save();
-                c.translate(tabLeft(k) + 4.9f * u, mid + 1.7f * u);
+                c.translate(tabLeft(k) + 3.9f * u, mid + names.height / 2);
                 c.drawPath(names.words[k], fill);
                 c.restore();
             }
@@ -875,7 +875,7 @@ final class SecondScreen extends Presentation {
 
             if (tab != 0 && titles != null) {  // the map takes the title's place
                 c.save();
-                c.translate(5.2f * u, 33.9f * u);
+                c.translate(5.2f * u, 28.9f * u);
                 fill.setColor(BAR);
                 c.drawPath(titles.words[tab], fill);
                 c.translate(-1.2f * u, -1.2f * u);
@@ -897,7 +897,7 @@ final class SecondScreen extends Presentation {
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
             if (s.isEmpty() && tab == 3 && canChange()) s = slot < 0 ? "Tap a slot to change it" : "Now tap a weapon";
             if (tab == 0) label(c, s);
-            else c.drawText(s, w - 4 * u - text.measureText(s), 33 * u, text);
+            else c.drawText(s, w - 4 * u - text.measureText(s), 28 * u, text);
         }
 
         /** The status in a corner of the map. */
@@ -919,7 +919,7 @@ final class SecondScreen extends Presentation {
 
         // The map in a frame like the game's, over the whole width.
         private void map(Canvas c) {
-            float u = u(), left = 6 * u, top = 24 * u, right = getWidth() - left, bottom = getHeight() - 10 * u;
+            float u = u(), left = 6 * u, top = 19 * u, right = getWidth() - left, bottom = getHeight() - 10 * u;
             place.set(left, top, right, bottom);
             Live.OwnMap.Quad[] quads = own.frame;
             android.graphics.Bitmap picture = own.seen ? null : minimap.picture;
@@ -1049,17 +1049,17 @@ final class SecondScreen extends Presentation {
                 boolean any = hasQuests(k), on = any && k == list;
                 float left = listLeft(k), right = listLeft(k + 1) - u;
                 if (any) {
-                    back(c, left, 36 * u, right, 42 * u, on);
+                    back(c, left, 31 * u, right, 37 * u, on);
                 } else {
                     fill.setColor(faint(BAR));
-                    c.drawRect(left, 36 * u, right, 42 * u, fill);
+                    c.drawRect(left, 31 * u, right, 37 * u, fill);
                 }
                 int colour = on ? PAPER : any ? INK : faint(INK);
-                mark(c, k, left + 1.2f * u, 39 * u, colour);
+                mark(c, k, left + 1.2f * u, 34 * u, colour);
                 text.setColor(colour);
                 text.setTextSize(3.4f * u);
                 text.setTextSize(3.4f * u * Math.min(1, (right - left - 6.2f * u) / text.measureText(QUESTS[k])));
-                c.drawText(QUESTS[k], left + 5.2f * u, 40.2f * u, text);
+                c.drawText(QUESTS[k], left + 5.2f * u, 35.2f * u, text);
             }
             text.setColor(INK);
             text.setTextSize(4 * u);
@@ -1094,12 +1094,12 @@ final class SecondScreen extends Presentation {
             for (int k = 0; k <= kinds(); k++) {
                 boolean on = k - 1 == kind;
                 float left = kindLeft(k), right = kindLeft(k + 1) - u;
-                back(c, left, 36 * u, right, 42 * u, on);
+                back(c, left, 31 * u, right, 37 * u, on);
                 text.setColor(on ? PAPER : INK);
                 String name = k == 0 ? "ALL" : KINDS[k - 1];
                 text.setTextSize(2.9f * u);
                 text.setTextSize(2.9f * u * Math.min(1, (right - left - 1.2f * u) / text.measureText(name)));
-                c.drawText(name, (left + right - text.measureText(name)) / 2, 40 * u, text);
+                c.drawText(name, (left + right - text.measureText(name)) / 2, 35 * u, text);
             }
             text.setColor(INK);
             text.setTextSize(4 * u);
@@ -1165,9 +1165,9 @@ final class SecondScreen extends Presentation {
                 String[] set = live.sets.get(k);
                 boolean on = set[2].equals("1");
                 float left = k == 0 ? 4 * u : w / 2 + u, right = k == 0 ? w / 2 - u : w - 4 * u;
-                bar(c, left, right, 35.6f * u, on, "Weapon Set " + (k + 1), on ? "IN USE" : canChange() ? "TAP TO USE" : "");
+                bar(c, left, right, 30.6f * u, on, "Weapon Set " + (k + 1), on ? "IN USE" : canChange() ? "TAP TO USE" : "");
                 for (int j = 0; j < 2; j++)
-                    if (!set[j].equals("-")) bar(c, left, right, (44.6f + ROW * j) * u, slot == 2 * k + j, weaponName(set[j]), j == 0 ? "Light" : "Heavy");
+                    if (!set[j].equals("-")) bar(c, left, right, (39.6f + ROW * j) * u, slot == 2 * k + j, weaponName(set[j]), j == 0 ? "Light" : "Heavy");
             }
             if (live.weapons.isEmpty()) c.drawText("No weapons yet.", 4 * u, weaponsTop() + 5 * u, text);
             c.save();
@@ -1190,11 +1190,11 @@ final class SecondScreen extends Presentation {
             if (!canChange()) return;
             float u = u();
             int k = x < getWidth() / 2f ? 0 : 1;
-            if (y >= 35 * u && y < 43.4f * u) {
+            if (y >= 30 * u && y < 38.4f * u) {
                 if (!live.sets.get(k)[2].equals("1")) Live.useSet(k);
                 slot = -1;
-            } else if (y >= 44 * u && y < (44 + 2 * ROW) * u) {
-                int j = y < (44.4f + ROW) * u ? 0 : 1;
+            } else if (y >= 39 * u && y < (39 + 2 * ROW) * u) {
+                int j = y < (39.4f + ROW) * u ? 0 : 1;
                 if (live.sets.get(k)[j].equals("-")) return;
                 slot = slot == 2 * k + j ? -1 : 2 * k + j;
                 scroll = 0;
@@ -1218,12 +1218,12 @@ final class SecondScreen extends Presentation {
             for (int k = 0; k < SKILLS.length; k++) {
                 boolean on = k == skillList;
                 float left = skillLeft(k), right = skillLeft(k + 1) - u;
-                back(c, left, 36 * u, right, 42 * u, on);
+                back(c, left, 31 * u, right, 37 * u, on);
                 text.setColor(on ? PAPER : INK);
                 String name = SKILLS[k] + (k == live.loadout + 1 ? " (in use)" : "");
                 text.setTextSize(3.4f * u);
                 text.setTextSize(3.4f * u * Math.min(1, (right - left - 2 * u) / text.measureText(name)));
-                c.drawText(name, (left + right - text.measureText(name)) / 2, 40.2f * u, text);
+                c.drawText(name, (left + right - text.measureText(name)) / 2, 35.2f * u, text);
             }
             text.setColor(INK);
             text.setTextSize(4 * u);
