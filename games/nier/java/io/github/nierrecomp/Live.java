@@ -51,6 +51,11 @@ final class Live {
 
     private static native int test();
 
+    private static native long presented();
+
+    /** How many frames the game has shown. */
+    static long frames() { return loaded ? presented() : 0; }
+
     static final int LATER = 0, NOW = 1, RESTART = 2;
 
     /** Gives one of the settings (NX_...) another value: NOW, or only from the next start on; LATER: not yet possible. */
