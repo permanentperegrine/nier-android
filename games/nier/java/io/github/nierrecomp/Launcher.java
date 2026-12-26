@@ -60,7 +60,7 @@ import java.util.Map;
  *   minimum dynamic resolution  NX_NIER_MIN_SCALE: how low the game's dynamic resolution may take its 3D when the GPU
  *               is behind, 0.5, 0.6 (default), 0.7 or 0.8333 (the game's own floor; games/nier/game.cpp)
  *   3D upscaling  experimental: how a 3D scene below the window's resolution is enlarged: the game's own way (NX_UPSCALE=0,
- *               default), FSR 1 (1) or FSR 1 without its sharpening (2; runtime nvn_upscale.cpp)
+ *               default), FSR 1 (1), FSR 1 without its sharpening (2) or Snapdragon GSR 1 (3; runtime nvn_upscale.cpp)
  *   bloom       experimental: on (NX_DISABLE_BLOOM=0, default) or off (1: runtime nvn_draw.cpp skips every draw into a
  *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
@@ -438,11 +438,11 @@ public class Launcher extends Activity {
                 new String[] {"50 % (más fluido)", "60 %", "70 %", "83 % (la del juego)"},
                 new String[] {"50% (smoother)", "60%", "70%", "83% (the game's)"}, 1));
         options.add(new Option("NX_UPSCALE", "Escalado de la imagen 3D (experimental)", "3D upscaling (experimental)",
-                new String[] {"0", "1", "2"},
+                new String[] {"0", "1", "2", "3"},
                 new String[] {"El del juego (más suave)", "FSR 1 (más nítido; algo más de trabajo para la GPU)",
-                        "FSR 1 sin realce de nitidez (menos trabajo)"},
+                        "FSR 1 sin realce de nitidez (menos trabajo)", "Snapdragon GSR 1 (casi tan nítido, en una pasada)"},
                 new String[] {"The game's (softer)", "FSR 1 (sharper; a little more work for the GPU)",
-                        "FSR 1 without its sharpening (less work)"}, 0));
+                        "FSR 1 without its sharpening (less work)", "Snapdragon GSR 1 (nearly as sharp, in one pass)"}, 0));
         // Experimental: the runtime's heuristic (draws into mip levels above 0) was made on P5R, so it may take other
         // effects with the bloom. Bloom stays on unless the player turns it off.
         options.add(new Option("NX_DISABLE_BLOOM", "Bloom (experimental)", "Bloom (experimental)",
