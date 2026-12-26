@@ -111,6 +111,16 @@ void sample_clocks() {
         if (k < 3) g_clocks[k++].store(uint32_t(now / 1000), std::memory_order_relaxed);
     }
 }
+std::string clocks_now() {
+    std::string s;
+    for (const Clock& c : clocks()) {
+        char b[96];
+        std::snprintf(b, sizeof b, "%scpu%d %ld, allowed %ld to %ld", s.empty() ? "" : "; ", c.cpu, read_khz(c.cpu, "scaling_cur_freq") / 1000,
+                      read_khz(c.cpu, "scaling_min_freq") / 1000, read_khz(c.cpu, "scaling_max_freq") / 1000);
+        s += b;
+    }
+    return s;
+}
 std::string clocks_text() {
     std::string s;
     for (Clock& c : clocks()) {
@@ -124,6 +134,7 @@ std::string clocks_text() {
 #else
 std::string busiest_threads(double) { return {}; }
 void sample_clocks() {}
+std::string clocks_now() { return {}; }
 std::string clocks_text() { return {}; }
 #endif
 
@@ -158,6 +169,10 @@ void battery_sample(int64_t current, int millivolts, int percent, int tenths_cel
 double battery_watts(uint64_t& samples) {
     samples = g_samples.load(std::memory_order_acquire);
     return double(g_milliwatts.load(std::memory_order_relaxed)) / 1000.0;
+}
+
+void log_clocks(const char* prefix) {
+    if (const std::string s = clocks_now(); !s.empty()) log("%s: MHz now: %s", prefix, s.c_str());
 }
 
 int cpu_clock(int kind) { return kind >= 0 && kind < 3 ? int(g_clocks[kind].load(std::memory_order_relaxed)) : 0; }

@@ -5,8 +5,8 @@
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
 // lock. NX_PERF_TEST=2 (its "Power test") compares frame rate limits instead, with the battery's power (power_log.cpp);
-// 3, its "Flicker test", is nvn_flicker_test.cpp. The test and the player's own settings can change during play
-// (nvn_live_settings.h): perf_begin_submit takes them.
+// 3, its "Flicker test", is nvn_flicker_test.cpp; 4, "General", only lets the player mark moments and changes
+// nothing. The test and the player's own settings can change during play (nvn_live_settings.h): perf_begin_submit takes them.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -76,7 +76,7 @@ const Variant& variant(int k) {
 int variants() { return power_test() ? int(std::size(kPower)) : int(std::size(kVariants)); }
 uint64_t step_ns() { return power_test() ? 12'000'000'000ull : 8'000'000'000ull; }
 uint64_t watts_after_ns() { return power_test() ? 4'000'000'000ull : 3'000'000'000ull; }
-constexpr const char* kTests[] = {"no", "speed", "power", "flicker", "hidden objects"};  // by NX_PERF_TEST
+constexpr const char* kTests[] = {"no", "speed", "power", "flicker", "general"};  // by NX_PERF_TEST
 constexpr uint64_t kSettle = 45;     // frames left out after a change (submits in flight, the dynamic resolution)
 constexpr uint64_t kBusyDraws = 600;  // lighter frames run at the frame limit whatever the variant
 
@@ -188,10 +188,10 @@ bool perf_keep_trusted() {
 }
 
 int perf_skip_hidden() {
-    // NX_PERF_TEST=4 and NX_ZERO_DRAWS put their own queries around the same draws.
+    // NX_PERF_TEST=3 compares whole frames, and NX_ZERO_DRAWS puts its own queries around the same draws.
     static const bool own_queries = std::getenv("NX_ZERO_DRAWS") != nullptr;
     const int test = live(Live::Test);
-    if (own_queries || test == 3 || test == 4 || !skip_hidden_possible()) return 0;
+    if (own_queries || test == 3 || !skip_hidden_possible()) return 0;
     return test == 1 ? variant(g_variant).skip : live(Live::SkipHidden);
 }
 
@@ -228,7 +228,9 @@ int perf_test_mode() { return live(Live::Test); }
 
 // For a mark of the player's (games/nier/live.cpp), from any thread: what was on before `at` and until now, a line each.
 void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
-    if (const int test = live(Live::Test); test == 3 || test == 4) log("%s: the %s test is on", prefix, kTests[test]);
+    uint32_t w = 0, h = 0;
+    gpu_busy_scene_size(w, h);
+    log("%s: %s test; the 3D scene at %ux%u; the player's settings: %s", prefix, kTests[live(Live::Test)], w, h, live_text().c_str());
     if (!test_on()) return;
     const uint64_t now = plat::monotonic_ns();
     const auto seconds = [&](uint64_t t) { return (double(t) - double(at)) / 1e9; };

@@ -81,6 +81,12 @@ LiveAnswer live_ask(const std::string& name, const std::string& value) {
     return LiveAnswer::Taken;
 }
 
+std::string live_text() {
+    std::string s;
+    for (int k = 1; k < kCount; k++) s += (k > 1 ? " " : "") + std::string(kSwitches[k].name + 3) + "=" + std::to_string(live(Live(k)));
+    return s;
+}
+
 std::vector<LiveChange> live_take() {
     Values& v = values();
     std::vector<LiveChange> out;

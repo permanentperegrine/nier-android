@@ -104,6 +104,10 @@ void gpu_busy_scene(uint32_t width, uint32_t height) {
     g_scene_w.store(width, std::memory_order_relaxed), g_scene_h.store(height, std::memory_order_relaxed);
 }
 
+void gpu_busy_scene_size(uint32_t& width, uint32_t& height) {
+    width = g_scene_w.load(std::memory_order_relaxed), height = g_scene_h.load(std::memory_order_relaxed);
+}
+
 void gpu_busy_part_begin(uint32_t slot, uint32_t part, VkCommandBuffer cb) {
     if (!gpu_busy_on() || slot >= kSlots || part >= kParts) return;
     if (!g_pools[slot]) {
