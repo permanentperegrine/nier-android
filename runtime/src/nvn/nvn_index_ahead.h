@@ -9,8 +9,8 @@
 namespace nx::nvn {
 
 // Between these two (one submit's replay, under the GPU lock) the thread reads the indices of the lists' draws. `end`
-// returns once it reads no more guest memory.
-void index_ahead_begin(const std::vector<std::shared_ptr<CmdList>>& lists);
+// returns once it reads no more guest memory. `trust`: ranges that have stayed the same for long are not worked out in every submit.
+void index_ahead_begin(const std::vector<std::shared_ptr<CmdList>>& lists, bool trust = false);
 void index_ahead_end();
 // The range of `count` indices at `p`, when the thread got there first. `any` false: nothing but restarts.
 struct IndexAhead {

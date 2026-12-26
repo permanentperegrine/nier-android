@@ -7,6 +7,10 @@
 // The answers are those the replay would find: nothing but the replay itself may write a submit's guest memory while it
 // is replayed, and the pages it writes (index_ahead_wrote) are not answered for.
 //
+// With NX_KEEP_UPLOADS=2, which trusts geometry that has not changed for long, a range found the same kTrusted submits in a row
+// is worked out in one submit of four from then on (up to three submits late when it changes, as the copies). In every submit
+// again for a while after one of those did change.
+//
 // NX_INDEX_AHEAD=0: off, 1: on. Default: on on Android devices with at least 6 cores, else off.
 #include "nvn_index_ahead.h"
 
@@ -31,10 +35,14 @@ struct Slot {
     std::atomic<uint64_t> submit{0};
     const uint8_t* p = nullptr;
     uint32_t count = 0, index_bytes = 0;
+    uint32_t same = 0;  // submits in a row, each right after the other, with this range
     IndexAhead range;
 };
 Slot g_slots[kSlots];
-uint32_t g_used = 0;  // the thread's
+constexpr uint32_t kTrusted = 60;
+constexpr uint64_t kWary = 120;  // submits
+uint32_t g_used = 0;             // the thread's, and the next one
+uint64_t g_wary_until = 0;
 
 // Never destroyed: the thread may be asleep on them when the process ends.
 std::mutex& g_lock = *new std::mutex;
@@ -43,14 +51,15 @@ bool g_work = false;                    // under g_lock
 std::atomic<bool> g_busy{false};        // from begin until the thread is through with the submit
 std::atomic<bool> g_stop{false};        // end: leave the rest
 std::vector<std::shared_ptr<CmdList>> g_lists;  // the thread's while g_busy
-uint64_t g_submit = 1;                  // written while the thread is not busy
+uint64_t g_submit = 1;                  // these two are written while the thread is not busy
+bool g_trust = false;
 
 // The replay's own.
 bool g_open = false;
 constexpr uint32_t kPageBits = 12, kPages = 4096;
 std::bitset<kPages> g_written;  // by a hash of the page: a page counted as written by mistake costs a scan
 uint64_t g_found = 0, g_missed = 0, g_end_ns = 0;
-std::atomic<uint64_t> g_scanned{0}, g_scan_bytes{0}, g_scan_ns{0};
+std::atomic<uint64_t> g_scanned{0}, g_scan_bytes{0}, g_scan_ns{0}, g_trusted{0};
 
 uint32_t page_slot(uint64_t page) { return uint32_t(page * 0x9E3779B97F4A7C15ull >> 52); }
 uint32_t slot_of(const uint8_t* p, uint32_t count) {
@@ -64,9 +73,21 @@ void scan(const uint8_t* p, uint32_t count, uint32_t bytes) {
             if (s.p == p && s.count == count && s.index_bytes == bytes) return;  // another pass's draw of the mesh
             continue;
         }
+        const bool known = s.submit.load(std::memory_order_relaxed) + 1 == g_submit && s.p == p && s.count == count && s.index_bytes == bytes;
+        if (!known) s.same = 0;
+        if (g_trust && s.same >= kTrusted && g_submit >= g_wary_until && (g_submit + slot_of(p, count)) % 4) {
+            s.submit.store(g_submit, std::memory_order_release);
+            g_used++;
+            g_trusted.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        const IndexAhead before = s.range;
         s.p = p, s.count = count, s.index_bytes = bytes;
         s.range = {};
         s.range.any = index_range(p, count, bytes, s.range.lo, s.range.hi);
+        const bool same = known && s.range.any == before.any && s.range.lo == before.lo && s.range.hi == before.hi;
+        if (known && !same && s.same >= kTrusted) g_wary_until = g_submit + kWary;
+        s.same = same ? s.same + 1 : 0;
         s.submit.store(g_submit, std::memory_order_release);
         g_used++;
         g_scanned.fetch_add(1, std::memory_order_relaxed);
@@ -129,10 +150,10 @@ bool ahead_on() {
 
 }  // namespace
 
-void index_ahead_begin(const std::vector<std::shared_ptr<CmdList>>& lists) {
+void index_ahead_begin(const std::vector<std::shared_ptr<CmdList>>& lists, bool trust) {
     if (!ahead_on()) return;
     index_ahead_end();
-    g_submit++, g_written.reset();
+    g_submit++, g_trust = trust, g_written.reset();
     g_lists = lists;
     g_stop.store(false, std::memory_order_relaxed);
     g_busy.store(true, std::memory_order_relaxed);
@@ -157,13 +178,13 @@ void index_ahead_end() {
 bool index_ahead_find(const uint8_t* p, uint32_t count, uint32_t index_bytes, IndexAhead& out) {
     if (!g_open) return false;
     for (uint32_t k = slot_of(p, count);; k++) {
-        const Slot& s = g_slots[k & (kSlots - 1)];
+        Slot& s = g_slots[k & (kSlots - 1)];
         if (s.submit.load(std::memory_order_acquire) != g_submit) break;
         if (s.p != p || s.count != count || s.index_bytes != index_bytes) continue;
         const uint64_t last = (uint64_t(uintptr_t(p)) + uint64_t(count) * index_bytes - 1) >> kPageBits;
         if (g_written.any())
             for (uint64_t page = uint64_t(uintptr_t(p)) >> kPageBits; page <= last; page++)
-                if (g_written[page_slot(page)]) return g_missed++, false;
+                if (g_written[page_slot(page)]) return s.same = 0, g_missed++, false;  // the thread reads `same` in the next submit
         out = s.range;
         g_found++;
         return true;
@@ -180,12 +201,12 @@ void index_ahead_wrote(const uint8_t* p, uint64_t size) {
 }
 
 void index_ahead_log(uint64_t frames) {
-    const uint64_t n = g_scanned.exchange(0), bytes = g_scan_bytes.exchange(0), ns = g_scan_ns.exchange(0);
-    if (n && frames) {
+    const uint64_t n = g_scanned.exchange(0), bytes = g_scan_bytes.exchange(0), ns = g_scan_ns.exchange(0), trusted = g_trusted.exchange(0);
+    if ((n || trusted) && frames) {
         const double f = double(frames);
-        log("nvn: index ranges per frame: %.0f read ahead (%.2f MB in %.2f ms of that thread's time), %.0f of them used, "
+        log("nvn: index ranges per frame: %.0f read ahead (%.2f MB in %.2f ms of that thread's time), %.0f known from before, %.0f used, "
             "%.0f read by the replay itself, %.3f ms waited at the end", double(n) / f, double(bytes) / 1e6 / f,
-            double(ns) / 1e6 / f, double(g_found) / f, double(g_missed) / f, double(g_end_ns) / 1e6 / f);
+            double(ns) / 1e6 / f, double(trusted) / f, double(g_found) / f, double(g_missed) / f, double(g_end_ns) / 1e6 / f);
     }
     g_found = g_missed = g_end_ns = 0;
 }

@@ -735,7 +735,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     long faults[2], switches0[2], switches1[2];
     plat::thread_counters(cpu0, faults, switches0);
     frame_early_begin(draws0);
-    index_ahead_begin(lists);
+    index_ahead_begin(lists, perf_keep_trusted());
     Targets st;
     for (size_t k = 0; k < lists.size(); k++) {
         replay_list(g_cb, st, *lists[k], 0);

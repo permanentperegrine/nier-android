@@ -1606,7 +1606,8 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
 // The panel's own map (own_map.h). `quads`: 12 floats each, the six of the matrix, left, top, width, height, alpha,
 // and MapQuad::Show, in the order to draw them, around 0, 0 in the minimap's units; `ids`: two each, the picture and the part
 // of the texture, which stays the same in other colours. How many there are, 0 while there is no map, or -1 when no frame was
-// drawn since the last call.
+// drawn since the last call or it looks as it did: a redraw costs power (0.2-0.4 W at 60 a second on a Thor). Twice a second
+// all the same: the panel looks after its pictures then.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env, jclass, jfloatArray quads, jlongArray ids) {
     static uint64_t last = 0;
     const uint64_t time = nx::plat::monotonic_ns();
@@ -1618,9 +1619,12 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env
     {
         std::lock_guard lk(nx::g_own_lock);
         if (nx::g_own_frames == last) return -1;
-        last = nx::g_own_frames, given = time;
+        last = nx::g_own_frames;
         now = nx::g_own.now();
     }
+    static std::vector<nier::live::MapQuad> shown;
+    if (time - given < 500 * nx::kMs && nier::live::same_map_picture(shown, now)) return -1;
+    shown = now, given = time;
     const size_t n = std::min({now.size(), size_t(env->GetArrayLength(ids)) / 2, size_t(env->GetArrayLength(quads)) / 12});
     std::vector<jfloat> f;
     std::vector<jlong> i;

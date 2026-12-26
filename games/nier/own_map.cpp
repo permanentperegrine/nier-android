@@ -135,4 +135,19 @@ std::vector<MapQuad> OwnMap::now() const {
     return out;
 }
 
+bool same_map_picture(const std::vector<MapQuad>& a, const std::vector<MapQuad>& b) {
+    constexpr float kMoved = 0.02f;  // of the map's units; the panel has some 5 pixels for one, more when it is zoomed in
+    if (a.size() != b.size()) return false;
+    for (size_t k = 0; k < a.size(); k++) {
+        const MapQuad &p = a[k], &q = b[k];
+        if (p.picture != q.picture || p.part != q.part || p.show != q.show || p.left != q.left || p.top != q.top || p.right != q.right ||
+            p.bottom != q.bottom || std::fabs(p.alpha - q.alpha) > 0.004f) return false;
+        for (const float u : {p.left, p.right})
+            for (const float v : {p.top, p.bottom})
+                for (int r = 0; r < 6; r += 3)
+                    if (!(std::fabs((p.m[r] - q.m[r]) * u + (p.m[r + 1] - q.m[r + 1]) * v + p.m[r + 2] - q.m[r + 2]) < kMoved)) return false;
+    }
+    return true;
+}
+
 }  // namespace nier::live

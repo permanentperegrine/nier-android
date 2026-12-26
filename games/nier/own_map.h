@@ -56,4 +56,7 @@ private:
     float anchor_map_ = 0, anchor_camera_ = 0;
 };
 
+// Whether they look the same on the panel: nothing moved by a tenth of its pixels or more.
+bool same_map_picture(const std::vector<MapQuad>& a, const std::vector<MapQuad>& b);
+
 }  // namespace nier::live
