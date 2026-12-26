@@ -1304,6 +1304,7 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_ask(JNIEnv* env
     if (v) env->ReleaseStringUTFChars(value, v);
     return taken ? 1 : 2;
 }
+extern "C" JNIEXPORT jlong JNICALL Java_io_github_nierrecomp_Live_presented(JNIEnv*, jclass) { return jlong(nx::g_frame.load()); }
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_test(JNIEnv*, jclass) {
     return nx::g_frame.load() ? nx::nvn::live_asked(nx::nvn::Live::Test) : -1;
 }
