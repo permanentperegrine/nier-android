@@ -90,7 +90,8 @@ final class SecondScreen extends Presentation {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        // A finger held anywhere, whatever is shown, marks the moment in the log. The rest of that touch is no tap.
+        // During a performance test, a finger held anywhere, whatever is shown, marks the moment in the log. The rest
+        // of that touch is no tap.
         if (marker.touch(e)) {
             if (!marker.ended) {
                 marker.ended = true;
@@ -119,8 +120,9 @@ final class SecondScreen extends Presentation {
     }
 
     /**
-     * A finger held still for HOLD ms marks the moment in the log (Live.markMoment), for what the player saw and the log
-     * cannot know. A ring around the finger fills up meanwhile, then a line says that it is done.
+     * While a performance test is on (Live.canMark), a finger held still for HOLD ms marks the moment in the log
+     * (Live.markMoment), for what the player saw and the log cannot know. A ring around the finger fills up meanwhile,
+     * then a line says that it is done.
      */
     static final class Marker extends View {
         private static final long HOLD = 1500, RING = 400, SAID = 2000;  // ms; the ring shows after RING: a tap has none
@@ -144,11 +146,16 @@ final class SecondScreen extends Presentation {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     marked = ended = false;
-                    holding = true;
+                    removeCallbacks(step);
+                    holding = Live.canMark();
+                    if (!holding) {
+                        said = -SAID;
+                        invalidate();
+                        break;
+                    }
                     x = e.getX();
                     y = e.getY();
                     down = e.getDownTime();
-                    removeCallbacks(step);
                     postDelayed(step, RING);
                     break;
                 case MotionEvent.ACTION_MOVE:

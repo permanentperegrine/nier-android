@@ -45,6 +45,7 @@
 
 namespace nx::nvn {
 int perf_map_rate();  // nvn_perf_test.cpp
+int perf_test_mode();
 void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns);
 }
 
@@ -1286,6 +1287,11 @@ extern "C" JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Live_picture(JN
 extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_battery(JNIEnv*, jclass, jlong current, jint millivolts,
                                                                           jint percent, jint tenths, jboolean plugged) {
     nx::plat::battery_sample(current, millivolts, percent, tenths, plugged == JNI_TRUE);
+}
+
+// Whether the player can mark moments: only while one of the performance tests is on.
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_marking(JNIEnv*, jclass) {
+    return nx::nvn::perf_test_mode() != 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 // Marks this moment in the log (nx::mark).

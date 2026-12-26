@@ -238,6 +238,12 @@ int perf_shadows() {
 
 bool perf_test_on() { return test_on(); }
 
+// NX_PERF_TEST, 0: none of the tests. From any thread.
+int perf_test_mode() {
+    static const int mode = std::getenv("NX_PERF_TEST") ? std::atoi(std::getenv("NX_PERF_TEST")) : 0;
+    return mode;
+}
+
 // For a mark of the player's (games/nier/live.cpp), from any thread: what was on before `at` and until now, a line each.
 void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
     if (!test_on()) return;
