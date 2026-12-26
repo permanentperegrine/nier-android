@@ -22,6 +22,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "nvn_skip_hidden.h"
 #include "nvn_pipeline.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
@@ -318,11 +319,13 @@ using PKey = ByteKey<sizeof(PipelineKey)>;
 
 PipelineKey canonical_key(const PipelineKey& in);
 
-void dyn_init(VkDynamicState (&d)[7]) {
-    const VkDynamicState v[7] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS,
+uint32_t dyn_init(VkDynamicState (&d)[8]) {
+    const VkDynamicState v[8] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS,
                                  VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
-                                 VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_DEPTH_BIAS};
+                                 VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_DEPTH_BIAS,
+                                 VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE};
     std::memcpy(d, v, sizeof v);
+    return skip_hidden_possible() ? 8 : 7;  // NX_SKIP_HIDDEN
 }
 
 // Everything vkCreateGraphicsPipelines reads, owned (the create info points into this object), so that the compile
@@ -343,7 +346,7 @@ struct PipeBuild {
     VkPipelineDepthStencilStateCreateInfo ds{};
     VkPipelineColorBlendAttachmentState att[8]{};
     VkPipelineColorBlendStateCreateInfo cb{};
-    VkDynamicState dyn[7]{};
+    VkDynamicState dyn[8]{};
     VkPipelineDynamicStateCreateInfo dy{};
     VkFormat color_formats[8]{};
     VkPipelineRenderingCreateInfo ri{};
@@ -898,11 +901,11 @@ std::unique_ptr<PipeBuild> prepare_graphics_pipeline(const PipelineKey& key, con
 
     // Stencil reference and masks and depth bias values come from command-buffer calls (nvn_raster.cpp), so they are
     // dynamic: one pipeline for every value the game uses.
-    VkDynamicState(&dyn)[7] = B.dyn;
-    dyn_init(dyn);
+    VkDynamicState(&dyn)[8] = B.dyn;
+    const uint32_t dynamics = dyn_init(dyn);
     VkPipelineDynamicStateCreateInfo& dy = B.dy;
     dy = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dy.dynamicStateCount = uint32_t(sizeof dyn / sizeof dyn[0]);
+    dy.dynamicStateCount = dynamics;
     dy.pDynamicStates = dyn;
 
     VkPipelineRenderingCreateInfo& ri = B.ri;
