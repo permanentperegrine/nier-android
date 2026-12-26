@@ -71,7 +71,7 @@ if(NX_TESTS AND NOT ANDROID)
     find_path(NX_TEST_VULKAN vulkan/vulkan.h HINTS "$ENV{VULKAN_SDK}/Include" "$ENV{VULKAN_SDK}/include")
     if(NX_TEST_VULKAN)
         add_executable(dedup_test tests/dedup_test.cpp runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp
-                       runtime/src/nvn/nvn_index_ahead.cpp)
+                       runtime/src/nvn/nvn_kept_uploads.cpp runtime/src/nvn/nvn_index_ahead.cpp)
         target_include_directories(dedup_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         target_link_libraries(dedup_test PRIVATE Threads::Threads)
         add_test(NAME dedup COMMAND dedup_test)
@@ -87,7 +87,8 @@ if(NX_TESTS AND NOT ANDROID)
         set_tests_properties(index_ahead PROPERTIES ENVIRONMENT NX_INDEX_AHEAD=1)
         add_executable(replay_thread_test tests/replay_thread_test.cpp runtime/src/nvn/nvn_worker.cpp
                        runtime/src/nvn/nvn_frames.cpp runtime/src/nvn/nvn_written.cpp runtime/src/nvn/nvn_dedup.cpp
-                       runtime/src/nvn/nvn_janitor.cpp runtime/src/nvn/nvn_copy_threads.cpp runtime/src/nvn/nvn_index_ahead.cpp)
+                       runtime/src/nvn/nvn_janitor.cpp runtime/src/nvn/nvn_copy_threads.cpp runtime/src/nvn/nvn_index_ahead.cpp
+                       runtime/src/nvn/nvn_kept_uploads.cpp)
         target_include_directories(replay_thread_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         target_link_libraries(replay_thread_test PRIVATE Threads::Threads)
         foreach(on 0 1)
@@ -97,7 +98,7 @@ if(NX_TESTS AND NOT ANDROID)
         endforeach()
         add_test(NAME replay_thread_early COMMAND replay_thread_test 300 600 300 600 2)
         set_tests_properties(replay_thread_early PROPERTIES
-                             ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_PIPELINED=2;NX_EARLY_SUBMIT=2")
+                             ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_PIPELINED=2;NX_EARLY_SUBMIT=2;NX_KEEP_UPLOADS=1")
         add_test(NAME replay_thread_late COMMAND replay_thread_test 300 600 300 600 2)
         set_tests_properties(replay_thread_late PROPERTIES
                              ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_PIPELINED=2;NX_EARLY_SUBMIT=1;NX_LATE_RESULTS=1")
@@ -224,6 +225,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_image.cpp
     runtime/src/nvn/nvn_frames.cpp
     runtime/src/nvn/nvn_dedup.cpp
+    runtime/src/nvn/nvn_kept_uploads.cpp
     runtime/src/nvn/nvn_pass_trim.cpp
     runtime/src/nvn/nvn_buffer_cache.cpp
     runtime/src/nvn/nvn_written.cpp

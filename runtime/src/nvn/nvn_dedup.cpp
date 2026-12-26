@@ -103,46 +103,11 @@ void count_copy(const uint8_t* p, uint64_t size) {
     }
 }
 
-// The speed test's samples (perf_compare_uploads): what of a frame's copies the frame before copied too, from the same
-// address with the same size and bytes. That part would not have to be copied again if we knew. Hashing it all takes a few
-// milliseconds, in three submits of every 600.
-struct Sample {
-    struct Kind {
-        uint64_t bytes = 0, same = 0, changed = 0;  // changed: the same place and size, other bytes
-    } kinds[kUploadKinds];
-    std::unordered_map<const uint8_t*, std::pair<uint64_t, uint64_t>> before, now;  // address -> (size, hash)
-    int at = 0;
-} g_sample;
-
-void sample_copy(const uint8_t* p, uint64_t size) {
-    const uint64_t h = hash_memory(p, size);
-    g_sample.now[p] = {size, h};
-    if (g_sample.at < 2) return;
-    Sample::Kind& k = g_sample.kinds[g_upload_kind < kUploadKinds ? g_upload_kind : kUploadOther];
-    k.bytes += size;
-    if (auto it = g_sample.before.find(p); it != g_sample.before.end() && it->second.first == size)
-        (it->second.second == h ? k.same : k.changed) += size;
-}
-
 }  // namespace
-
-void dedup_sample_submit() {
-    const int was = g_sample.at;
-    g_sample.at = perf_compare_uploads();
-    if (was) g_sample.before.swap(g_sample.now), g_sample.now.clear();
-    if (g_sample.at || !was) return;
-    static const char* names[kUploadKinds] = {"other", "vertices", "indices", "uniforms and storage"};
-    for (int n = 0; n < kUploadKinds; n++)
-        if (const Sample::Kind& k = g_sample.kinds[n]; k.bytes)
-            log("nvn: uploads against the frame before: %s: %.2f MB per frame, %.0f%% the same bytes from the same place, "
-                "%.0f%% other bytes there, the rest from new places", names[n], double(k.bytes) / 2e6,
-                100.0 * double(k.same) / double(k.bytes), 100.0 * double(k.changed) / double(k.bytes));
-    g_sample = Sample{};
-}
 
 UploadKind g_upload_kind = kUploadOther;
 
-Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align) {
+Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, uint64_t from) {
     if (!p || !size) {
         Upload u = upload_alloc(padded, align);
         std::memset(u.ptr, 0, padded);
@@ -189,6 +154,10 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         }
     }
     Upload u;
+    if (!off && kept_upload(p, size, padded, align, from, u)) {  // nvn_kept_uploads.cpp
+        remember(p, {size, padded, u});
+        return u;
+    }
     if (g_upload_kind != kUploadOther && cache_upload(p, size, padded, align, u)) {  // nvn_buffer_cache.cpp
         remember(p, {size, padded, u});
         return u;
@@ -197,7 +166,6 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
     copy_async(u.ptr, p, size);  // helper threads (nvn_copy_threads.cpp): u.ptr must not be read before copy_join
     if (padded > size) std::memset(u.ptr + size, 0, padded - size);
     if (upload_stats_on()) count_copy(p, size);
-    if (g_sample.at) sample_copy(p, size);
     remember(p, {size, padded, u});
     g_copied += padded;
     return u;

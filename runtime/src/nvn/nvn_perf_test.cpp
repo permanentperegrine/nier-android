@@ -1,6 +1,6 @@
 // The switches of the replay that can change while the game runs, and NX_PERF_TEST=1 (the launcher's "Performance
-// test"), which compares them on a player's device in one run: every 4 s another variant, there and back again
-// (0 1 2 2 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
+// test"), which compares them on a player's device in one run: every 8 s another variant, there and back again
+// (0 1 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
@@ -33,11 +33,12 @@ struct Variant {
     bool first = true;  // the replay's thread goes before others (plat::put_thread_first)
     bool hold = false;  // NX_HOLD_FPS
     int cap = 0;       // frames a second at most; 0: the player's
+    bool keep = false;  // NX_KEEP_UPLOADS
 };
 constexpr Variant kVariants[] = {
-    {"0: one part early, the GPU's results a frame late", false, 1, false, -1, false, true},
-    {"1: as 0, the fastest core left to the replay's thread", false, 1, true, -1, false, true},
-    {"2: as 1, the 3D resolution lowered to hold the frame rate", false, 1, true, -1, false, true, true, true},
+    {"0: one part early, late results, the fastest core for the replay, 3D resolution lowered", false, 1, true, -1, false, true,
+     true, true},
+    {"1: as 0, unchanged geometry not copied again", false, 1, true, -1, false, true, true, true, 0, true},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count.
@@ -54,8 +55,8 @@ bool power_test() {
 }
 const Variant& variant(int k) { return power_test() ? kPower[k] : kVariants[k]; }
 int variants() { return power_test() ? int(std::size(kPower)) : int(std::size(kVariants)); }
-uint64_t step_ns() { return power_test() ? 12'000'000'000ull : 4'000'000'000ull; }
-uint64_t watts_after_ns() { return power_test() ? 4'000'000'000ull : 2'000'000'000ull; }
+uint64_t step_ns() { return power_test() ? 12'000'000'000ull : 8'000'000'000ull; }
+uint64_t watts_after_ns() { return power_test() ? 4'000'000'000ull : 3'000'000'000ull; }
 constexpr uint64_t kSettle = 45;     // frames left out after a change (submits in flight, the dynamic resolution)
 constexpr uint64_t kBusyDraws = 600;  // lighter frames run at the frame limit whatever the variant
 
@@ -160,6 +161,11 @@ bool perf_hold_fps() {
     return test_on() && !power_test() ? variant(g_variant).hold : set;
 }
 
+bool perf_keep_uploads() {
+    static const bool set = std::getenv("NX_KEEP_UPLOADS") && std::getenv("NX_KEEP_UPLOADS")[0] == '1';
+    return test_on() && !power_test() ? variant(g_variant).keep : set;
+}
+
 bool perf_pass_trim() {
     static const bool set = std::getenv("NX_PASS_TRIM") && std::getenv("NX_PASS_TRIM")[0] == '1';
     return test_on() ? variant(g_variant).trim : set;
@@ -183,14 +189,6 @@ int perf_shadows() {
     }();
     const int v = test_on() ? variant(g_variant).shadows : -1;
     return v < 0 ? set : v;
-}
-
-// Three submits of every 600: what the uploads of a frame share with the frame before (dedup_begin_submit).
-int perf_compare_uploads() {
-    static uint64_t submits = 0;
-    if (!test_on() || power_test()) return 0;
-    const uint64_t k = ++submits % 600;
-    return k < 3 ? int(k) + 1 : 0;
 }
 
 bool perf_test_on() { return test_on(); }

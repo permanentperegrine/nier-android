@@ -475,7 +475,7 @@ bool worker_on();                // the replay has a thread of its own (NX_REPLA
 bool perf_late_results();        // NX_LATE_RESULTS (nvn_perf_test.cpp)
 bool perf_hold_fps();            // NX_HOLD_FPS (nvn_perf_test.cpp)
 int perf_frame_cap();            // frames a second at most, 0: what the present interval gives (nvn_perf_test.cpp)
-int perf_compare_uploads();      // 1-3: this submit's uploads are compared with the last one's (nvn_dedup.cpp); 0: not
+bool perf_keep_uploads();        // NX_KEEP_UPLOADS (nvn_kept_uploads.cpp)
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
 void worker_finish();
 // guest NVNtexture* of a window texture; crop: the part shown (x, y, w, h; w 0: all), scaled to the window.

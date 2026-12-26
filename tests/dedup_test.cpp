@@ -1,7 +1,9 @@
 // nvn_dedup.cpp: random draws over a few vertex pools, with guest writes between them, as a submit replays them. Every
-// upload must hold the guest's bytes from the moment of its draw. With helpers (NX_COPY_THREADS), as on a device.
+// upload must hold the guest's bytes from the moment of its draw, until the GPU is done with the submit, up to two submits
+// later. With helpers (NX_COPY_THREADS), as on a device; the second half with NX_KEEP_UPLOADS (nvn_kept_uploads.cpp).
 //   g++ -std=c++20 -O1 -g -pthread -Iruntime/include -Iruntime/src -Iruntime/src/nvn -I<Vulkan headers> tests/dedup_test.cpp
-//       runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp runtime/src/nvn/nvn_index_ahead.cpp -o dedup_test
+//       runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp runtime/src/nvn/nvn_index_ahead.cpp
+//       runtime/src/nvn/nvn_kept_uploads.cpp -o dedup_test
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -39,7 +41,30 @@ MemoryPool* pool_at_gpu(uint64_t, uint64_t*) { return nullptr; }
 std::shared_ptr<CmdList> command_list(uint64_t) { return nullptr; }
 uint32_t index_size(uint32_t type) { return type == 0 ? 1 : type == 1 ? 2 : 4; }
 uint64_t hash_memory(const uint8_t*, uint64_t) { return 0; }
-int perf_compare_uploads() { static int n = 0; return ++n % 5 < 3 ? n % 5 + 1 : 0; }
+static bool g_keep = false;
+bool perf_keep_uploads() { return g_keep; }
+bool async_gpu() { return true; }
+struct Want {
+    const uint8_t* at;
+    std::vector<uint8_t> bytes;
+};
+struct Submit {
+    uint64_t serial;
+    std::vector<Want> wants;
+};
+static std::vector<Submit> g_flying;  // the GPU "reads" when it is waited for
+static uint64_t g_serial = 0, g_done = 0;
+uint64_t frame_recording_serial() { return g_serial + 1; }
+uint64_t frame_completed() { return g_done; }
+void frame_wait_submits(uint64_t serial) {
+    while (!g_flying.empty() && g_flying.front().serial <= serial) {
+        for (const Want& w : g_flying.front().wants)
+            if (std::memcmp(w.at, w.bytes.data(), w.bytes.size()) != 0)
+                std::printf("submit %d: a draw does not have its bytes\n", int(g_flying.front().serial)), std::exit(1);
+        g_done = g_flying.front().serial;
+        g_flying.erase(g_flying.begin());
+    }
+}
 void frame_guest_read(const uint8_t*, uint64_t, int) {}
 Upload upload_alloc(uint64_t size, uint64_t align) {
     g_used = (g_used + align - 1) & ~(align - 1);
@@ -47,6 +72,12 @@ Upload upload_alloc(uint64_t size, uint64_t align) {
     g_used += size;
     if (g_used > g_memory.size()) std::printf("the test's memory is full\n"), std::exit(1);
     return u;
+}
+bool kept_block(VkBuffer& buffer, uint8_t*& ptr) {
+    static uintptr_t n = 0;
+    buffer = (VkBuffer)(++n);
+    ptr = new uint8_t[kKeptBlock];
+    return true;
 }
 namespace replay {
 State g_state;
@@ -63,17 +94,28 @@ int main() {
     constexpr uint64_t kPool = 2 << 20, kPools = 3;
     std::vector<uint8_t> guest(kPool * kPools);
     for (auto& b : guest) b = uint8_t(rng());
-    struct Want {
-        const uint8_t* at;
-        std::vector<uint8_t> bytes;
-    };
+    std::vector<std::pair<uint64_t, uint64_t>> scene;  // draws every submit makes: (offset in the guest's memory, bytes)
+    for (int k = 0; k < 150; k++) scene.push_back({rng() % 180 * 32768, 1 + rng() % (rng() % 4 ? 20000 : 300000)});
     uint64_t sparse = 0, draws = 0, spans = 0;
-    for (int submit = 0; submit < 150; submit++) {
-        // Every other submit starts far into the memory, where a draw's copy can be bound at (offset - from).
-        g_used = submit % 2 ? 0 : 8 << 20;
-        dedup_reset(), dedup_sample_submit();
+    for (int submit = 0; submit < 1200; submit++) {
+        g_keep = submit >= 600;
+        if (g_serial >= 2) frame_wait_submits(g_serial - 1 - rng() % 2);
+        // One submit of four starts at the memory's start, where a draw's copy cannot be bound at (offset - from).
+        g_used = uint64_t(submit % 4) << 26;
+        dedup_reset(), kept_begin_submit();
+        // The game writes between submits, and nobody is told.
+        if (rng() % 8 == 0) guest[rng() % guest.size()]++;
         std::vector<Want> wants;
-        for (int d = 0; d < 250; d++, draws++) {
+        for (int part = 0; part < 2; part++) {
+        for (size_t k = 0; k < scene.size(); k++) {
+            const auto [at, bytes] = scene[k];
+            const uint8_t* p = guest.data() + at;
+            g_upload_kind = k % 3 ? kUploadVertex : kUploadIndex;
+            const uint64_t from = k % 3 ? at % kPool : 0;
+            const Upload u = dedup_upload(p, bytes, (bytes + 15) & ~15ull, 16, from);
+            wants.push_back({u.ptr, {p, p + bytes}});
+        }
+        for (int d = 0; d < 60; d++, draws++) {
             const uint8_t* pool = guest.data() + rng() % kPools * kPool;
             if (rng() % 8 == 0) {  // UpdateUniformBuffer
                 uint8_t* p = const_cast<uint8_t*>(pool) + rng() % (kPool - 256);
@@ -107,15 +149,15 @@ int main() {
                 wants.push_back({x.ptr, {at, at + bytes}});
             }
             g_upload_kind = kUploadOther;
-            if (u.offset % 16 || u.ptr != g_memory.data() + u.offset) return std::printf("a wrong place\n"), 1;
+            if (u.offset % 16 || (!u.buffer && u.ptr != g_memory.data() + u.offset)) return std::printf("a wrong place\n"), 1;
             wants.push_back({u.ptr + from, {pool + from, pool + end}});
         }
-        copy_join();
-        for (const Want& w : wants)
-            if (std::memcmp(w.at, w.bytes.data(), w.bytes.size()) != 0)
-                return std::printf("submit %d: a draw does not have its bytes\n", submit), 1;
+        copy_join();  // before each part is queued
+        }
+        g_flying.push_back({++g_serial, std::move(wants)});
     }
-    dedup_log();
+    frame_wait_submits(g_serial);
+    dedup_log(), kept_log();
     std::printf("ok: %llu draws, %llu from a shared pool copy, %llu known index spans\n", (unsigned long long)draws,
                 (unsigned long long)sparse, (unsigned long long)spans);
     return 0;
