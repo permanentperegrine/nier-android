@@ -23,7 +23,7 @@ final class GameMenu extends ScrollView {
     private static final int PAPER = SecondScreen.Panel.PAPER, BAR = SecondScreen.Panel.BAR, INK = SecondScreen.Panel.INK;
     private static final String TEST = "NX_PERF_TEST";
     // Those of nvn_live_settings.cpp that the launcher has. The rest are for the next start.
-    private static final List<String> LIVE = java.util.Arrays.asList("NX_FPS_CAP", "NX_SHADOWS", "NX_NIER_MIN_SCALE",
+    private static final List<String> LIVE = java.util.Arrays.asList("NX_FPS_CAP", "NX_SHADOWS", "NX_NIER_MIN_SCALE", "NX_UPSCALE",
             "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_MAP_RATE", "NX_HIDE_MINIMAP", "NX_EARLY_SUBMIT", "NX_GPU_TRAIL_SPLIT",
             "NX_LATE_RESULTS", "NX_PASS_TRIM", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_CLEARS_V2", "NX_HOLD_FPS");
     // Not a setting of its own (Launcher.setFastest), and one with a place of its own here.

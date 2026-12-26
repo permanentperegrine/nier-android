@@ -9,11 +9,14 @@
 // the regions do not overlap; overlapping ones are dropped (G10). NX_COPY_NO_SAME_IMAGE=1: all dropped, the old way.
 // P5R also fills textures from buffers and clears them outside passes (CopyBufferToTexture, ClearTexture, below).
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "nvn_draw_state.h"
 #include "nvn_pipeline.h"
+#include "nvn_upscale.h"
 #include "nvn_vk.h"
 
 namespace nx::nvn {
@@ -119,6 +122,18 @@ bool ranges_meet(int64_t a0, int64_t an, int64_t b0, int64_t bn) { return a0 < b
 
 uint64_t g_same_image = 0, g_same_overlap = 0;
 
+// Copies that change the size or the format, the first few kinds of them: how a game brings its scene to the window.
+void note_scaled(const Cmd& c, const GpuImage& src, const int32_t from[4], const GpuImage& dst, const int32_t to[4], uint32_t flags) {
+    if (src.format == dst.format && from[2] == to[2] && from[3] == to[3]) return;
+    static std::vector<std::array<uint64_t, 4>> seen;
+    const std::array<uint64_t, 4> kind{c.a[0], uint64_t(src.format) << 32 | uint32_t(dst.format), uint64_t(to[2]) << 32 | uint32_t(to[3]), flags};
+    if (seen.size() >= 12 || std::find(seen.begin(), seen.end(), kind) != seen.end()) return;
+    seen.push_back(kind);
+    log("nvn: scaled copy %llx (%ux%u, format %d) %d,%d %dx%d -> %llx (%ux%u, format %d) %d,%d %dx%d, flags %#x",
+        (unsigned long long)c.a[0], src.width, src.height, int(src.format), from[0], from[1], from[2], from[3],
+        (unsigned long long)c.a[1], dst.width, dst.height, int(dst.format), to[0], to[1], to[2], to[3], flags);
+}
+
 }  // namespace
 
 void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
@@ -175,6 +190,12 @@ void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
         log("cubes: copy %llx -> %llx level %u layer %u+%u (z %d depth %d view layer %u) %dx%d", (unsigned long long)c.a[0],
             (unsigned long long)c.a[1], ds.mipLevel, ds.baseArrayLayer, ds.layerCount, info.dst[2], info.dst[5],
             info.dst_view.min_layer, info.dst[3], info.dst[4]);
+    const int32_t from[4] = {info.src[0], info.src[1], sw, sh}, to[4] = {info.dst[0], info.dst[1], dw, dh};
+    note_scaled(c, *src, from, *dst, to, info.flags);
+    if (upscale_copy(cb, *src, from, *dst, to, info.flags)) {  // NX_UPSCALE
+        dst->rendered = true;
+        return;
+    }
     VkImageLayout sly = same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     VkImageLayout dly = same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     transition(cb, *src, sly);
