@@ -69,9 +69,8 @@ final class SecondScreen extends Presentation {
     private void idle(boolean on, android.graphics.Bitmap picture) {
         logo.show(picture);
         if (on == logo.on) return;
-        logo.on = on;
         if (on) panel.letGo();
-        logo.animate().alpha(on ? 1 : 0).setDuration(250);
+        logo.fade(on);
     }
 
     /** The look that the game's own picture has while it is paused, and no touches: an item could be used in two places. */
@@ -88,7 +87,7 @@ final class SecondScreen extends Presentation {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        if (logo.on) return true;
+        if (logo.covers()) return true;
         if (!panel.paused) return super.dispatchTouchEvent(e);
         // A finger held while the game is paused: a recording for finding all of the map's markers.
         if (e.getActionMasked() == MotionEvent.ACTION_UP && e.getEventTime() - e.getDownTime() > 1500) Live.send(Live.RECORD_MARKERS);
@@ -143,7 +142,9 @@ final class SecondScreen extends Presentation {
     static final class Logo extends View {
         static final int GROUND = Panel.PAPER, INK = Panel.CROSS;
         private static final float WIDE = 0.74f;  // of the screen
+        private static final float FADE = 300, STEP = 34;  // ms
         boolean on = true;
+        private long last;  // the fade's last frame, 0: none yet
         private android.graphics.Bitmap picture;
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
@@ -151,6 +152,29 @@ final class SecondScreen extends Presentation {
             super(c);
             paint.setColorFilter(new android.graphics.PorterDuffColorFilter(INK, android.graphics.PorterDuff.Mode.SRC_IN));
         }
+
+        /** Whether any of it is still to be seen. */
+        boolean covers() { return on || getAlpha() > 0; }
+
+        void fade(boolean on) {
+            this.on = on;
+            last = 0;
+            removeCallbacks(step);
+            postOnAnimation(step);
+        }
+
+        // Not an animator: those jump to the end when the device has animations off, and skip what a slow frame takes. The
+        // panel's first frames with a new map are slow, and would take most of the fade.
+        private final Runnable step = new Runnable() {
+            @Override
+            public void run() {
+                long now = android.os.SystemClock.uptimeMillis();
+                float by = last == 0 ? 0 : Math.min(STEP, now - last) / FADE;
+                last = now;
+                setAlpha(Math.max(0, Math.min(1, getAlpha() + (on ? by : -by))));
+                if (getAlpha() != (on ? 1 : 0)) postOnAnimation(this);
+            }
+        };
 
         void show(android.graphics.Bitmap b) {
             if (b == picture) return;
@@ -307,6 +331,8 @@ final class SecondScreen extends Presentation {
             }
         };
 
+        private long ready;  // since when the game has been in play, 0: it is not
+
         private final Runnable follow = new Runnable() {
             @Override
             public void run() {
@@ -316,6 +342,11 @@ final class SecondScreen extends Presentation {
                     if (whenPaused != null) post(whenPaused);
                 }
                 boolean none = Live.isIdle();
+                // The map's pictures take a moment: the logo stays until there is a map below it, though not for long.
+                long time = android.os.SystemClock.uptimeMillis();
+                if (none) ready = 0;
+                else if (ready == 0) ready = time;
+                if (!none && idle && tab == 0 && own.frame == null && time - ready < 1500) none = true;
                 android.graphics.Bitmap art = logo != null || !none ? logo : Live.logo(getContext());
                 if (none != idle || art != logo) {
                     idle = none;
