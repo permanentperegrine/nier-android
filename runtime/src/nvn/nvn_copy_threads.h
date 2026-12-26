@@ -28,6 +28,7 @@ void copy_join();  // every copy queued so far is done; takes part in what is le
 // Before [p, p + size) of guest memory is written: joins when a queued copy may still read it.
 void copy_before_write(const uint8_t* p, uint64_t size);
 void copy_log(uint64_t frames);  // per frame: what the helpers took over and what waiting for them cost
+void copy_lazy(bool on);         // helpers woken less often and asleep sooner (NX_LAZY_COPIES)
 uint32_t copy_threads();         // helpers in use (NX_COPY_THREADS); 0: every copy is made where it is asked for
 
 }  // namespace nx::nvn

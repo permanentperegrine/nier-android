@@ -42,6 +42,10 @@
 #include "platform.h"
 #include "store_trap.h"
 
+namespace nx::nvn {
+int perf_map_rate();  // nvn_perf_test.cpp
+}
+
 namespace nx {
 
 namespace {
@@ -1160,12 +1164,16 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
 // is no map, or -1 when no frame was drawn since the last call.
 extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env, jclass, jfloatArray quads, jlongArray ids) {
     static uint64_t last = 0;
-    nx::g_own_until = nx::plat::monotonic_ns() + 2000 * nx::kMs;
+    const uint64_t time = nx::plat::monotonic_ns();
+    nx::g_own_until = time + 2000 * nx::kMs;
+    // NX_MAP_RATE. It is asked every 16 ms, so half of that early is near enough.
+    static uint64_t given = 0;
+    if (const int rate = nx::nvn::perf_map_rate(); rate < 60 && time - given + 8 * nx::kMs < 1'000'000'000ull / uint64_t(rate)) return -1;
     std::vector<nier::live::MapQuad> now;
     {
         std::lock_guard lk(nx::g_own_lock);
         if (nx::g_own_frames == last) return -1;
-        last = nx::g_own_frames;
+        last = nx::g_own_frames, given = time;
         now = nx::g_own.now();
     }
     const size_t n = std::min({now.size(), size_t(env->GetArrayLength(ids)), size_t(env->GetArrayLength(quads)) / 12});
