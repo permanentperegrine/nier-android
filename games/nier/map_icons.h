@@ -12,6 +12,11 @@
 //
 // The game also draws only the pieces of the map that are near the window, and drops one while its ground could still be
 // seen on the second screen's wider map. Those seen before are kept in their places as well.
+//
+// With the game's list of its pause menu's map (map_store.h) those the player has not been near are shown too. The list
+// says where they are and of what kind, not how they look, and not whether the game shows that kind. Both are learned from
+// the icons that the game draws at places of the list: another of the same kind has the same look. One that the game
+// does not draw when its place is well inside the window is not shown, nor a kind of which that is so for most.
 #pragma once
 
 #include <cstdint>
@@ -31,6 +36,12 @@ struct MapQuad {
     enum Show { kPlain, kFar, kFarArea, kArea } show = kPlain;
 };
 
+struct MapMarker {
+    double x = 0, y = 0;  // in the world
+    uint32_t kind = 0;
+    uint64_t id = 0;
+};
+
 class MapIcons {
 public:
     // Moves the held icons among `marks` to their real places, as kFar (kFarArea: known to be an area), and adds the
@@ -42,6 +53,16 @@ public:
     std::vector<MapQuad> rest(const std::vector<MapQuad>& maps) const;
     // The pictures of all pieces that are kept, also of the maps from before.
     std::vector<uint64_t> pictures() const;
+
+    // The game's list, and the world on the plane of the map's pictures: scale * world + left, top. That is known to some
+    // metres only; the icons that are at places of the list say the rest.
+    void set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top);
+    struct MarkerCounts {
+        int listed = 0, agree = 0, shown = 0, kinds = 0, known_kinds = 0, refused = 0;
+        double off_x = 0, off_y = 0;  // on the plane
+    };
+    MarkerCounts markers() const;
+    std::vector<uint64_t> kind_pictures() const;
 
     // The icons and areas with a known place, and the player, on the plane of the map's pictures: for the recordings.
     struct Known {
@@ -99,6 +120,27 @@ private:
     int frames_ = 0;  // in this area
     int held_ = 0, found_ = 0, areas_ = 0, near_ = 0, kept_ = 0;
     int gone_ = 0, clears_ = 0, dropped_ = 0;
+
+    struct Marker {
+        Place at;  // on the plane
+        uint32_t kind;
+        uint64_t id;
+        bool covered;  // an icon that is kept is there
+    };
+    struct Kind {
+        std::vector<MapQuad> look;  // around its place, on the screen
+        std::map<uint64_t, bool> drawn;  // those that were inside the window: whether the game drew them
+        bool shown() const;
+    };
+    void look_at_markers(const std::vector<MapQuad>& marks, const float* m);
+    void add_markers(std::vector<MapQuad>& more, const float* m);
+    bool icon_at(Place at) const;
+    std::vector<Marker> markers_;
+    std::map<uint32_t, Kind> kinds_;
+    std::map<uint64_t, int> absent_;  // frames
+    bool aligned_ = false;
+    Place shift_;
+    int agree_ = 0, marked_ = 0;
 };
 
 }  // namespace nier::live

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "own_map.h"
 
@@ -31,6 +32,11 @@ constexpr size_t kMostIcons = 1200;  // quads: the game draws an icon as up to 6
 constexpr int kSettled = 30, kGone = 30, kDone = 5, kSeen = 45;  // frames
 constexpr int kForget = 90;          // frames
 
+constexpr double kOff = 24, kAgree = 3;  // on the plane: how far the list's places may be off, and how much that may differ
+constexpr double kCell = 32;         // more than either
+constexpr double kThere = 3;         // a drawn icon this near to a place of the list is the one of the list
+constexpr double kCovers = 25;       // on the plane: one that is kept this near is
+
 uint64_t key(const MapQuad& q) { return q.part ? q.part : q.picture; }
 bool is_circle(const MapQuad& q) {
     return !q.icon && std::fabs(q.left + kCircle) < 1 && std::fabs(q.top + kCircle) < 1 && std::fabs(q.right - kCircle) < 1;
@@ -43,6 +49,121 @@ void MapIcons::clear() {
     if (!pieces_.empty()) before_.push_back({std::move(pieces_), std::move(looks_), std::move(icons_)});
     while (!before_.empty() && pictures().size() > kMostInAll) before_.erase(before_.begin());
     pieces_.clear(), looks_.clear(), icons_.clear(), frames_ = 0;
+    markers_.clear(), aligned_ = false, agree_ = 0;
+}
+
+bool MapIcons::icon_at(Place at) const {
+    return std::any_of(icons_.begin(), icons_.end(), [&](const Icon& i) { return i.known && std::hypot(i.at.x - at.x, i.at.y - at.y) < kCovers; });
+}
+
+void MapIcons::set_markers(const std::vector<MapMarker>& markers, double scale, double left, double top) {
+    if (pieces_.empty()) return;
+    std::vector<Marker> now;
+    for (const MapMarker& m : markers) now.push_back({{scale * m.x + left, scale * m.y + top}, m.kind, m.id, false});
+    // The icons by where they are: this runs between the game's frames.
+    const auto cell = [](double v) { return int64_t(std::floor(v / kCell)); };
+    std::map<std::pair<int64_t, int64_t>, std::vector<const Icon*>> grid;
+    for (const Icon& i : icons_)
+        if (i.known) grid[{cell(i.at.x), cell(i.at.y)}].push_back(&i);
+    const auto near = [&](const Place& at, double most, const auto& found) {
+        for (int64_t dx = -1; dx <= 1; dx++)
+            for (int64_t dy = -1; dy <= 1; dy++) {
+                const auto g = grid.find({cell(at.x) + dx, cell(at.y) + dy});
+                if (g == grid.end()) continue;
+                for (const Icon* i : g->second)
+                    if (const Place o{i->at.x - at.x, i->at.y - at.y}; std::hypot(o.x, o.y) < most) found(*i, o);
+            }
+    };
+    // How far they are off: what most of the icons say that have places near them.
+    std::vector<Place> off;
+    std::vector<size_t> of;
+    std::set<const Icon*> with_any;
+    for (size_t k = 0; k < now.size(); k++)
+        near(now[k].at, kOff, [&](const Icon& i, const Place& o) {
+            if (i.area || i.pins || i.moves || off.size() >= 600) return;
+            off.push_back(o), of.push_back(k), with_any.insert(&i);
+        });
+    const size_t icons = with_any.size();
+    size_t most = 0;
+    Place best;
+    for (size_t c = 0; c < off.size(); c += off.size() / 80 + 1) {
+        const Place o = off[c];
+        std::vector<size_t> with;
+        Place sum;
+        size_t n = 0;
+        for (size_t k = 0; k < off.size(); k++) {
+            if (std::hypot(off[k].x - o.x, off[k].y - o.y) >= kAgree) continue;
+            with.push_back(of[k]), sum.x += off[k].x, sum.y += off[k].y, n++;
+        }
+        std::sort(with.begin(), with.end());
+        const size_t places = size_t(std::unique(with.begin(), with.end()) - with.begin());
+        if (places > most && 2 * n >= icons) most = places, best = {sum.x / double(n), sum.y / double(n)};
+    }
+    if (most >= 3) aligned_ = true, shift_ = best, agree_ = int(most);
+    for (Marker& m : now) m.at.x += shift_.x, m.at.y += shift_.y, near(m.at, kCovers, [&](const Icon&, const Place&) { m.covered = true; });
+    if (aligned_) markers_ = std::move(now);
+    else markers_.clear();
+}
+
+bool MapIcons::Kind::shown() const {
+    const auto n = std::count_if(drawn.begin(), drawn.end(), [](const auto& d) { return d.second; });
+    return !look.empty() && n > 0 && 2 * size_t(n) >= drawn.size();
+}
+
+MapIcons::MarkerCounts MapIcons::markers() const {
+    MarkerCounts c;
+    c.listed = int(markers_.size()), c.agree = agree_, c.shown = marked_, c.kinds = int(kinds_.size());
+    c.off_x = shift_.x, c.off_y = shift_.y;
+    for (const auto& [k, kind] : kinds_) {
+        c.known_kinds += kind.shown();
+        for (const auto& [id, drawn] : kind.drawn) c.refused += !drawn;
+    }
+    return c;
+}
+
+// What the game draws, or does not, at the places of the list that are inside its window. `m`: the map's four factors.
+void MapIcons::look_at_markers(const std::vector<MapQuad>& marks, const float* m) {
+    for (const Marker& k : markers_) {
+        const double x = k.at.x - player_.x, y = k.at.y - player_.y, sx = m[0] * x + m[1] * y, sy = m[3] * x + m[4] * y;
+        const double far = std::max(std::fabs(sx), std::fabs(sy));
+        if (far > kInside) continue;  // all of it, and not faint
+        std::vector<MapQuad> look;
+        for (const MapQuad& q : marks) {
+            if (!q.icon || q.show != MapQuad::kPlain || std::hypot(q.m[2] - kMapX - sx, q.m[5] - kMapY - sy) > kThere) continue;
+            look.push_back(q);
+            look.back().m[2] -= float(kMapX + sx), look.back().m[5] -= float(kMapY + sy);
+        }
+        if (!look.empty()) {
+            Kind& kind = kinds_[k.kind];
+            if (kind.look.size() == look.size())
+                for (size_t n = 0; n < look.size(); n++) look[n].alpha = std::max(look[n].alpha, kind.look[n].alpha);
+            kind.look = std::move(look), kind.drawn[k.id] = true;
+            absent_.erase(k.id);
+        } else if (++absent_[k.id] > kSeen) {
+            kinds_[k.kind].drawn[k.id] = false;
+        }
+    }
+}
+
+void MapIcons::add_markers(std::vector<MapQuad>& more, const float* m) {
+    marked_ = 0;
+    std::map<uint32_t, bool> shown;
+    for (const auto& [k, kind] : kinds_) shown[k] = kind.shown();
+    for (const Marker& k : markers_) {
+        const auto s = shown.find(k.kind);
+        if (s == shown.end() || !s->second || k.covered || more.size() > kMostIcons) continue;
+        const Kind& kind = kinds_[k.kind];
+        if (const auto d = kind.drawn.find(k.id); d != kind.drawn.end() && !d->second) continue;
+        const double x = k.at.x - player_.x, y = k.at.y - player_.y, sx = m[0] * x + m[1] * y, sy = m[3] * x + m[4] * y;
+        const double far = std::max(std::fabs(sx), std::fabs(sy));
+        if (far <= kInside) continue;  // the game's own is there, or none
+        if (far < 2 * kReach && icon_at(k.at)) continue;  // since the list was read
+        for (MapQuad q : kind.look) {
+            q.m[2] += float(kMapX + sx), q.m[5] += float(kMapY + sy);
+            more.push_back(q);
+        }
+        marked_++;
+    }
 }
 
 // The point nearest to all lines of sight. False when they are too much alike, or do not meet in one point ahead.
@@ -81,6 +202,13 @@ std::vector<uint64_t> MapIcons::pictures() const {
     for (const auto& [k, q] : looks_) out.push_back(q.picture);
     for (const Area& a : before_)
         for (const auto& [k, q] : a.looks) out.push_back(q.picture);
+    return out;
+}
+
+std::vector<uint64_t> MapIcons::kind_pictures() const {
+    std::vector<uint64_t> out;
+    for (const auto& [k, kind] : kinds_)
+        for (const MapQuad& q : kind.look) out.push_back(q.picture);
     return out;
 }
 
@@ -287,6 +415,7 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
         q.show = icon.area ? MapQuad::kFarArea : MapQuad::kFar;
     }
     frames_++;
+    look_at_markers(marks, any.m);
 
     for (size_t k = 0; k < taken.size(); k++) {
         Icon& i = icons_[k];
@@ -315,6 +444,7 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
     }
 
     std::vector<MapQuad> more;
+    add_markers(more, any.m);
     for (const Icon& i : icons_) {
         if (!i.area && !i.pins && i.missing && !i.look.empty()) {
             const Place s = from_player(i.at);
