@@ -260,7 +260,7 @@ bool split(const std::vector<const Cells*>& f, Split& out) {
         if (crossed >= 4 && near_ends + 2 >= int(f.size())) part.push_back(k), out.in[size_t(k)] = true;
     }
     out.cells = int(part.size());
-    if (out.cells * 50 < kCells) return false;
+    if (out.cells < 5) return false;  // small patches of grass flicker as well
     float lo = 1e9f, hi = -1e9f;
     for (const Cells* c : f) {
         float sum = 0;
@@ -278,6 +278,10 @@ bool split(const std::vector<const Cells*>& f, Split& out) {
         if (light) light_least = std::min(light_least, v);
         else dark_most = std::max(dark_most, v);
     }
+    // The part as a whole goes up and down. While the player walks past leaves each cell does by itself: build 59 recorded that.
+    int crossed = 0;
+    for (size_t j = 1; j < out.light.size(); j++) crossed += out.light[j] != out.light[j - 1];
+    if (crossed < 4) return false;
     const int darks = int(f.size()) - lights;
     if (hi - lo < kLevel || lights < 3 || darks < 3) return false;
     out.light_mean /= float(lights), out.dark_mean /= float(darks);
