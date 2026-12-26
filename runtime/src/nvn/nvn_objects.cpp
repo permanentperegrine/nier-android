@@ -391,8 +391,7 @@ uint64_t keep_for_slots(uint64_t guest) {
     for (auto [pool, id] : reg->second) {
         auto po = objects().find(pool);
         auto* d = po == objects().end() ? nullptr : dynamic_cast<DescriptorPool*>(po->second.get());
-        auto slot = d ? d->textures.find(id) : decltype(d->textures.end()){};
-        if (!d || slot == d->textures.end() || slot->second != guest) continue;
+        if (!d || !d->slot(id) || d->slot(id)->texture != guest) continue;
         if (!kept) {
             auto o = objects().find(guest);
             if (o == objects().end() || !dynamic_cast<Texture*>(o->second.get())) break;
@@ -405,7 +404,7 @@ uint64_t keep_for_slots(uint64_t guest) {
             objects()[kept] = std::move(moved);
             g_registered[kept];
         }
-        slot->second = kept;
+        d->slots[id].texture = kept, note_object_change(guest);
         g_registered[kept].push_back({pool, id});
         if (g_registered[kept].size() == 1) g_kept_order.push_back({kept, plat::monotonic_ns()});
     }
@@ -432,6 +431,7 @@ void expire_kept() {
         for (auto& [pool, set] : pool_textures()) set.erase(key);
         defer_object(std::move(o->second));
         objects().erase(o);
+        note_object_change(key);
         g_released_kept++;
     }
 }
@@ -532,11 +532,12 @@ void release_kept(uint64_t key) {
         for (auto [pool, id] : reg->second) {
             auto po = objects().find(pool);
             auto* d = po == objects().end() ? nullptr : dynamic_cast<DescriptorPool*>(po->second.get());
-            if (d && d->textures.count(id) && d->textures[id] == key) return;  // still named
+            if (d && d->slot(id) && d->slot(id)->texture == key) return;  // still named
         }
     g_registered.erase(key);
     for (auto& [pool, set] : pool_textures()) set.erase(key);
     if (auto o = objects().find(key); o != objects().end()) defer_object(std::move(o->second)), objects().erase(o);
+    note_object_change(key);
     g_released_kept++;
 }
 
@@ -611,6 +612,7 @@ void DescriptorPoolInitialize(CPU& c) {
 void DescriptorPoolFinalize(CPU& c) { destroy(c.x[0]); }
 
 // nvnTexturePoolRegisterTexture / RegisterImage(pool, int id, const NVNtexture*, const NVNtextureView*)
+constexpr uint32_t kPoolIds = 1u << 20;
 void TexturePoolRegister(CPU& c) {
     // The view may pick levels or layers (a bloom chain samples one mip of its target) and override the swizzle
     // (a font atlas in R8 is registered with alpha = R).
@@ -628,23 +630,22 @@ void TexturePoolRegister(CPU& c) {
         std::lock_guard lk(objects_lock());
         uint32_t id = uint32_t(c.x[1]);
         PoolEntry before;  // what a replay in flight still has to see in this slot (nvn_incarnation.cpp)
-        if (auto it = d->textures.find(id); it != d->textures.end()) before.has = true, before.texture = it->second;
-        if (auto it = d->snapshots.find(id); it != d->snapshots.end()) before.snapshot = it->second;
-        if (auto it = d->views.find(id); it != d->views.end()) before.has_view = true, before.view = it->second;
+        if (id >= kPoolIds) return;  // a handle has no more bits
+        if (id >= d->slots.size()) d->slots.resize(std::max<size_t>(id + 1, std::min(d->count, kPoolIds)));
+        PoolEntry& entry = d->slots[id];  // stays where it is: nothing below registers another
+        if (entry.has) before = entry;
         note_pool_change(c.x[0], id, before);
         uint64_t old = before.texture;
-        d->textures[id] = c.x[2];
-        if (auto s = d->snapshots.find(uint32_t(c.x[1])); s != d->snapshots.end()) drop_snapshot(s->second);
-        if (uint64_t snap = make_snapshot(c.x[2])) d->snapshots[uint32_t(c.x[1])] = snap;
+        entry.has = true, entry.texture = c.x[2];
+        if (entry.snapshot) drop_snapshot(entry.snapshot);
+        if (uint64_t snap = make_snapshot(c.x[2])) entry.snapshot = snap;
         auto& slots = g_registered[c.x[2]];  // re-registered every frame: keep each slot once
         std::pair<uint64_t, uint32_t> slot{c.x[0], uint32_t(c.x[1])};
         if (std::find(slots.begin(), slots.end(), slot) == slots.end()) slots.push_back(slot);
         if (old && old != c.x[2]) release_kept(old);
         // A view setting only a base level, first layer or format counts too (it was dropped: level 0 sampled).
-        if (v.base_level || v.levels || v.min_layer || v.layers || v.swizzle || v.format)
-            d->views[uint32_t(c.x[1])] = v;
-        else
-            d->views.erase(uint32_t(c.x[1]));
+        entry.has_view = v.base_level || v.levels || v.min_layer || v.layers || v.swizzle || v.format;
+        entry.view = entry.has_view ? v : ViewInfo{};
     }
 }
 

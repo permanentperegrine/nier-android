@@ -1,7 +1,7 @@
 // nvn_dedup.cpp: random draws over a few vertex pools, with guest writes between them, as a submit replays them. Every
 // upload must hold the guest's bytes from the moment of its draw. With helpers (NX_COPY_THREADS), as on a device.
 //   g++ -std=c++20 -O1 -g -pthread -Iruntime/include -Iruntime/src -Iruntime/src/nvn -I<Vulkan headers> tests/dedup_test.cpp
-//       runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp -o dedup_test
+//       runtime/src/nvn/nvn_dedup.cpp runtime/src/nvn/nvn_copy_threads.cpp runtime/src/nvn/nvn_index_ahead.cpp -o dedup_test
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -35,6 +35,9 @@ uint64_t monotonic_ns() {
 namespace nvn {
 static std::vector<uint8_t> g_memory(256 << 20);
 static uint64_t g_used = 0;
+MemoryPool* pool_at_gpu(uint64_t, uint64_t*) { return nullptr; }
+std::shared_ptr<CmdList> command_list(uint64_t) { return nullptr; }
+uint32_t index_size(uint32_t type) { return type == 0 ? 1 : type == 1 ? 2 : 4; }
 uint64_t hash_memory(const uint8_t*, uint64_t) { return 0; }
 void frame_guest_read(const uint8_t*, uint64_t, int) {}
 Upload upload_alloc(uint64_t size, uint64_t align) {

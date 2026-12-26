@@ -4,7 +4,7 @@
 // checks its vertices, and the game, two frames ahead, waits on a sync before it reads the results and writes the
 // vertices of the next frame. Meant for -fsanitize=thread, with NX_REPLAY_THREAD=0 and 1:
 //   g++ -std=c++20 -O1 -g -w -fsanitize=thread -pthread -Iruntime/include -Iruntime/src -Iruntime/src/nvn
-//       -I<Vulkan headers> tests/replay_thread_test.cpp runtime/src/nvn/nvn_{worker,frames,written,dedup,janitor,copy_threads}.cpp
+//       -I<Vulkan headers> tests/replay_thread_test.cpp runtime/src/nvn/nvn_{worker,frames,written,dedup,janitor,copy_threads,index_ahead}.cpp
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -192,6 +192,8 @@ uint32_t memory_type(uint32_t, VkMemoryPropertyFlags) { return 0; }
 bool gpu_is_integrated() { return true; }
 bool exp_no_write_backs() { return false; }
 uint32_t index_size(uint32_t) { return 2; }
+MemoryPool* pool_at_gpu(uint64_t, uint64_t*) { return nullptr; }
+std::shared_ptr<CmdList> command_list(uint64_t) { return nullptr; }
 VkIndexType vk_index_type(uint32_t) { return VK_INDEX_TYPE_UINT16; }
 VkFormat vk_vertex_format(uint32_t) { return VK_FORMAT_UNDEFINED; }
 uint32_t vk_block_bytes(VkFormat) { return 4; }
@@ -231,7 +233,7 @@ using namespace nx::nvn::replay;
 
 namespace {
 
-constexpr uint32_t kWords = 30000, kVertexBytes = 600000, kMaxBuffered = 3;
+constexpr uint32_t kWords = 80000, kVertexBytes = 600000, kMaxBuffered = 3;
 uint32_t g_buffered = 3;  // frames in flight: the game waits for the one that many before (NieR: 2)
 int g_replay_us = 0, g_game_us = 0;
 std::vector<uint32_t>& g_results = *new std::vector<uint32_t>(kWords);  // guest memory the compute shader works on

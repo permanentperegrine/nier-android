@@ -77,6 +77,20 @@ bool texture_race_old();
 Object* find_object(uint64_t guest, uint64_t mark);  // under objects_lock (shared)
 void note_replaced(uint64_t guest);                  // under objects_lock (alone): guest's object is about to change
 void purge_incarnations(uint64_t upto);              // under objects_lock (alone), from drain_objects: records <= upto
+// When something was last changed, by a hash of what it is (an object, a pool's slot): the epoch of its last change, or of
+// that of another with the same hash. Changes up to a replay's mark are all visible to it, so one not after the mark
+// (or after an earlier mark) says without a lock or a search that the current object or slot is the one it was then.
+enum ChangeKind : uint32_t { kObjectChange, kPoolChange, kSamplerChange };
+constexpr uint32_t kChangeTags = 8192;
+extern std::atomic<uint64_t> g_change_tags[kChangeTags];
+inline uint32_t change_tag(ChangeKind kind, uint64_t key, uint32_t id = 0) {
+    uint64_t h = (key ^ uint64_t(id) << 40 ^ uint64_t(kind) << 61) * 0x9E3779B97F4A7C15ull;
+    return uint32_t((h ^ h >> 29) * 0xBF58476D1CE4E5B9ull >> 51);
+}
+inline uint64_t changed_at(ChangeKind kind, uint64_t key, uint32_t id = 0) {
+    return g_change_tags[change_tag(kind, key, id)].load(std::memory_order_acquire);
+}
+void note_object_change(uint64_t guest);  // under objects_lock (alone): made, freed or replaced, with no record for replays
 uint64_t current_epoch();                            // the epoch of the last recorded change
 uint64_t replay_floor();                             // the last replay's mark: objects retired up to it can go
 // A submit's replay (gpu_submit, under the GPU lock): takes the mark, then drains the deferred objects no replay
@@ -154,6 +168,7 @@ T& make(uint64_t guest) {
     std::lock_guard lk(objects_lock());
     auto& slot = objects()[guest];
     if (slot) defer_object(std::move(slot));
+    note_object_change(guest);
     slot = std::make_unique<T>();
     return static_cast<T&>(*slot);
 }
@@ -162,6 +177,7 @@ T& make(uint64_t guest) {
 inline void publish_locked(uint64_t guest, std::unique_ptr<Object> o) {
     auto& slot = objects()[guest];
     if (slot) defer_object(std::move(slot));
+    note_object_change(guest);
     slot = std::move(o);
 }
 
@@ -170,6 +186,7 @@ inline void destroy(uint64_t guest) {
     auto it = objects().find(guest);
     if (it == objects().end()) return;
     defer_object(std::move(it->second));
+    note_object_change(guest);
     objects().erase(it);
 }
 
@@ -259,21 +276,20 @@ struct ViewInfo {
 };
 ViewInfo read_view(CPU& c, uint64_t view);  // nvn_objects.cpp; a null view gives the defaults
 
-struct DescriptorPool : Object {  // an NVNtexturePool or NVNsamplerPool
-    uint64_t pool = 0, offset = 0;
-    uint32_t count = 0;
-    std::map<uint32_t, uint64_t> textures;     // id -> guest NVNtexture*
-    std::map<uint32_t, uint64_t> snapshots;    // id -> host key of a copy of the texture as registered (nvn_objects.cpp)
-    std::map<uint32_t, ViewInfo> views;        // id -> the registering view, when it selects anything
-    std::map<uint32_t, SamplerInfo> samplers;  // id -> sampler state
-};
-
 // A texture pool slot as a replay must see it (nvn_incarnation.cpp, DEBUG.md #56): the game registers the next
 // frame's slots from its recording thread while a submit is replayed, so each change records the entry it replaces.
 struct PoolEntry {
     bool has = false, has_view = false;
-    uint64_t texture = 0, snapshot = 0;
-    ViewInfo view;
+    uint64_t texture = 0;   // guest NVNtexture*
+    uint64_t snapshot = 0;  // host key of a copy of the texture as registered (nvn_objects.cpp), or 0
+    ViewInfo view;          // the registering view, when it selects anything (has_view)
+};
+struct DescriptorPool : Object {  // an NVNtexturePool or NVNsamplerPool
+    uint64_t pool = 0, offset = 0;
+    uint32_t count = 0;
+    std::vector<PoolEntry> slots;              // a texture pool's, by id, as far as any was registered
+    std::map<uint32_t, SamplerInfo> samplers;  // id -> sampler state
+    const PoolEntry* slot(uint32_t id) const { return id < slots.size() && slots[id].has ? &slots[id] : nullptr; }
 };
 void note_pool_change(uint64_t pool, uint32_t id, const PoolEntry& before);  // objects_lock held exclusively
 // objects_lock held: the slot's entry at `mark` when it changed since (false: the current entry is the one).
