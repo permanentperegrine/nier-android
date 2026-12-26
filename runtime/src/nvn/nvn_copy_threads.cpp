@@ -38,9 +38,12 @@ constexpr uint64_t kSmall = 4096;        // up to this a copy costs about as muc
 constexpr uint64_t kPiece = 128 * 1024;  // bigger copies are cut, so that several cores share them
 // A sleeping helper is woken for this much, ~100 us of its work, not for every copy: a wake is a futex call on the
 // replay thread, and with 64 KB there were 70-100 of them per frame. What is left at a join the replay takes itself.
-constexpr uint64_t kWakeBytes = 512 * 1024;
+// Lazy (copy_lazy): woken for more at once and asleep sooner. In play the helpers had 5-6 ms of copies per frame and were
+// awake for ~10, looking for more. The replay does not wait for them (0.05 ms at the joins), so later costs nothing.
+constexpr uint64_t kWakeBytes = 512 * 1024, kLazyWakeBytes = 1536 * 1024;
 constexpr uint64_t kBacklog = 8;                // copies waiting before a second helper is woken beside the first
-constexpr uint64_t kSpinNs = 100'000;            // how long an idle helper looks for work before it sleeps
+constexpr uint64_t kSpinNs = 100'000, kLazySpinNs = 10'000;  // how long an idle helper looks for work before it sleeps
+std::atomic<bool> g_lazy{false};
 
 struct Copy {
     std::atomic<bool> busy{false};  // queued or running
@@ -185,7 +188,7 @@ void helper() {
                 continue;
             }
             if (!idle_from) idle_from = t0;
-            if (t0 - idle_from > kSpinNs) break;
+            if (t0 - idle_from > (g_lazy.load(std::memory_order_relaxed) ? kLazySpinNs : kSpinNs)) break;
             for (int k = 0; k < 16; k++) relax();
         }
         std::unique_lock lk(g_lock);
@@ -215,7 +218,7 @@ void queue(uint8_t* dst, const uint8_t* src, uint64_t size, uint8_t* mid = nullp
     if (!g_lo || src < g_lo) g_lo = src;
     if (src + size > g_hi) g_hi = src + size;
     g_unannounced += size;
-    if (g_unannounced < kWakeBytes) return;
+    if (g_unannounced < (g_lazy.load(std::memory_order_relaxed) ? kLazyWakeBytes : kWakeBytes)) return;
     const uint32_t asleep = g_asleep.load(std::memory_order_seq_cst);
     // One awake that keeps up is enough: waking the others for every 64 KB, to find the queue empty and sleep again, cost
     // the replay thread ~5% (a futex call each). One about to sleep looks at the queue once more first.
@@ -228,6 +231,8 @@ void queue(uint8_t* dst, const uint8_t* src, uint64_t size, uint8_t* mid = nullp
 }
 
 }  // namespace
+
+void copy_lazy(bool on) { g_lazy.store(on, std::memory_order_relaxed); }
 
 uint32_t copy_threads() {
     static const uint32_t n = [] {

@@ -430,6 +430,9 @@ public class Launcher extends Activity {
                 new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
         options.add(new Option("NX_SECOND_SCREEN", "Segunda pantalla", "Second screen", new String[] {"1", "0"},
                 new String[] {"Activada", "Desactivada"}, new String[] {"On", "Off"}, 0));
+        options.add(new Option("NX_MAP_RATE", "Mapa de la segunda pantalla", "Second screen map", new String[] {"60", "30", "20"},
+                new String[] {"Cada fotograma (normal)", "30 veces por segundo (menos batería)", "20 veces por segundo (menos batería)"},
+                new String[] {"Every frame (normal)", "30 times a second (less battery)", "20 times a second (less battery)"}, 0));
         options.add(new Option("NX_HIDE_MINIMAP", "Minimapa en la pantalla principal", "Main screen minimap",
                 new String[] {"0", "1"},
                 new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},

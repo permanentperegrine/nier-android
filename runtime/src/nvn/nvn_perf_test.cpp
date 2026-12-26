@@ -1,6 +1,6 @@
 // The switches of the replay that can change while the game runs, and NX_PERF_TEST=1 (the launcher's "Performance
 // test"), which compares them on a player's device in one run: every 8 s another variant, there and back again
-// (0 1 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
+// (0 1 2 2 1 0), so that a scene which gets heavier or a device which gets warmer weighs on all of them alike.
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "nvn.h"
+#include "nvn_copy_threads.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -34,11 +35,13 @@ struct Variant {
     bool hold = false;  // NX_HOLD_FPS
     int cap = 0;       // frames a second at most; 0: the player's
     bool keep = false;  // NX_KEEP_UPLOADS
+    bool lazy = false;  // NX_LAZY_COPIES
+    int map_rate = 0;   // NX_MAP_RATE; 0: the player's
 };
 constexpr Variant kVariants[] = {
-    {"0: one part early, late results, the fastest core for the replay, 3D resolution lowered", false, 1, true, -1, false, true,
-     true, true},
-    {"1: as 0, unchanged geometry not copied again", false, 1, true, -1, false, true, true, true, 0, true},
+    {"0: early start, late results, the fastest core for the replay, 3D resolution lowered, unchanged geometry kept", false, 1, true, -1, false, true, true, true, 0, true},
+    {"1: as 0, the copy helpers asleep sooner", false, 1, true, -1, false, true, true, true, 0, true, true},
+    {"2: as 1, the second screen's map 20 times a second", false, 1, true, -1, false, true, true, true, 0, true, true, 20},
 };
 // NX_PERF_TEST=2 ("Power test"): what a frame rate costs in watts. The battery's current follows a change slowly, so
 // each runs longer and its first seconds do not count.
@@ -166,6 +169,12 @@ bool perf_keep_uploads() {
     return test_on() && !power_test() ? variant(g_variant).keep : set;
 }
 
+int perf_map_rate() {
+    static const int set = std::getenv("NX_MAP_RATE") ? std::clamp(std::atoi(std::getenv("NX_MAP_RATE")), 5, 60) : 60;
+    const int v = test_on() && !power_test() ? variant(g_variant).map_rate : 0;
+    return v ? v : set;
+}
+
 bool perf_pass_trim() {
     static const bool set = std::getenv("NX_PASS_TRIM") && std::getenv("NX_PASS_TRIM")[0] == '1';
     return test_on() ? variant(g_variant).trim : set;
@@ -199,6 +208,8 @@ static void step();
 void perf_begin_submit() {
     if (test_on()) step();
     place_threads();
+    static const bool lazy = std::getenv("NX_LAZY_COPIES") && std::getenv("NX_LAZY_COPIES")[0] == '1';
+    copy_lazy(test_on() && !power_test() ? variant(g_variant).lazy : lazy);
 }
 
 static void step() {
