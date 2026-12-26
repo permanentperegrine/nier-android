@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -830,13 +831,14 @@ bool idle() {
     return is;
 }
 
-// Every change in what the game keeps about its state, for the log: which of it belongs to a scene is still to be found.
+// Every change in what the game keeps about its state, for the log: should a scene be missed, or something else be taken for one.
 // `known`: whether the code is update 1.0.3's, which the offsets are of. From one thread, often.
 void watch_state(bool known) {
     if (!known) return;
     struct Word {
         uint32_t slot, offset;  // of the pointer in the module, and from where it points
-        uint32_t last = 0;
+        uint32_t last = 0, noisy = 0;  // bits that go on and off all the time
+        std::array<uint8_t, 32> turns{};
         int logged = 0;
         bool read = false;
     };
@@ -852,7 +854,10 @@ void watch_state(bool known) {
         uint64_t to = 0;
         uint32_t v = 0;
         if (!read_memory(main_module()->base + w.slot, &to, sizeof to) || !to || !read_memory(to + w.offset, &v, sizeof v)) continue;
-        if (w.read && v != w.last && w.logged < 60) {  // a clock or a counter is soon silent
+        const uint32_t changed = w.read ? (v ^ w.last) & ~w.noisy : 0;
+        for (int b = 0; b < 32; b++)
+            if (changed >> b & 1 && ++w.turns[b] >= 40) w.noisy |= 1u << b;
+        if (changed && w.logged < 200) {  // a clock or a counter is soon silent
             w.logged++;
             log("live: state %x+%x: %08x to %08x at frame %llu", w.slot, w.offset, w.last, v, (unsigned long long)g_frame.load());
         }
