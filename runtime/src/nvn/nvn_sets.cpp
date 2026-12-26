@@ -9,6 +9,7 @@
 #include <string>
 
 #include "nvn_draw_state.h"
+#include "nvn_flicker_test.h"
 #include "nvn_ultrawide.h"
 
 namespace nx::nvn::replay {
@@ -567,6 +568,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                     }
                     bool indexed = b.set == 0 && b.binding < 64 && (dynamic_uniform_bindings(s) >> b.binding & 1);
                     info = buffer_of(cb, p, p ? std::min<uint64_t>(r.size, 0x10000) : 0, pad_min(indexed ? 0x10000 : 0x1000));
+                    if (p && st < 2) flicker_bound(st, b.nvn.index, Upload{info.buffer, info.offset}, std::min<uint64_t>(r.size, 0x10000));  // NX_PERF_TEST=3
                     break;
                 }
                 case NvnSource::StorageBuffer: {
