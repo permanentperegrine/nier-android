@@ -14,13 +14,14 @@
 //
 // NX_HOLD_FPS (perf_hold_fps, nvn_perf_test.cpp): the engine lowers its 3D resolution when the GPU takes over 32 ms and
 // raises it under 30, which holds 30 fps. With this the times it is told are stretched, so that those two bounds lie just
-// under a frame's length at the wanted rate instead (60, or NX_FPS_CAP): 14.5 and 15.5 ms at 60.
+// under a frame's length at the wanted rate instead (60, or NX_FPS_CAP): 14.5 and 15.5 ms at 60 (stretch_for).
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 
 #include "nvn_vk.h"
+#include "platform.h"
 
 namespace nx::nvn {
 
@@ -40,12 +41,25 @@ std::atomic<uint32_t> g_scene_w{0}, g_scene_h{0};  // the 3D scene's viewport, l
 uint64_t g_scene_n = 0, g_scene_sum = 0;           // of its heights over the logged frames
 uint32_t g_scene_low = UINT32_MAX;
 
-double stretch() {
-    if (!perf_hold_fps()) return 1.0;
-    constexpr double kLowersAt = 32.0, kBeside = 1.2;  // ms: the engine's bound; what a frame takes beside the replayed submit
+std::atomic<double> g_stretch{1.0};
+double g_frame_ns = 0;  // EMA of the time from one replayed submit's end to the next's
+
+// What the times told to the engine are multiplied by with NX_HOLD_FPS, from the averages in ms: 32 (where it goes down)
+// over what the GPU may take. That is a frame of the wanted rate, less what a frame takes beside the replayed submit, but:
+// - as long as the replay when that takes longer: fewer pixels do not shorten such a frame. In build 44 the scale went to its
+//   floor in those places and the frame rate stayed (the GPU's clock drops with its load, so its time did as well);
+// - what it takes now while the rate is held: neither lower nor higher.
+double stretch_for(double gpu, double replay, double frame, double wanted) {
+    constexpr double kLowersAt = 32.0, kBeside = 1.2, kHeld = 31.0;
+    double may = std::max(wanted - kBeside, replay + 0.5);
+    if (frame < wanted * 1.015 && gpu < wanted - 0.3) may = std::max(may, gpu * kLowersAt / kHeld);
+    return std::max(1.0, kLowersAt / may);
+}
+
+double wanted_ms() {
     static const bool sixty = std::getenv("NX_FPS_CAP") && std::atoi(std::getenv("NX_FPS_CAP")) > 30;
     const int cap = perf_frame_cap();  // 0 at 30 and at 60: held by the present interval
-    return std::max(1.0, kLowersAt / (1000.0 / (cap > 0 ? cap : sixty ? 60 : 30) - kBeside));
+    return 1000.0 / (cap > 0 ? cap : sixty ? 60 : 30);
 }
 
 bool profile_on() {
@@ -77,7 +91,7 @@ uint64_t read_sysfs(const char* path) {
 
 bool gpu_busy_on() { return profile_on() || feed_on(); }
 
-double gpu_time_scale() { return feed_on() ? g_scale.load(std::memory_order_relaxed) * stretch() : 1.0; }
+double gpu_time_scale() { return feed_on() ? g_scale.load(std::memory_order_relaxed) * g_stretch.load(std::memory_order_relaxed) : 1.0; }
 
 void gpu_busy_scene(uint32_t width, uint32_t height) {
     g_scene_w.store(width, std::memory_order_relaxed), g_scene_h.store(height, std::memory_order_relaxed);
@@ -137,6 +151,12 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
         g_feed_gpu_ns = g_feed_gpu_ns ? kKeep * g_feed_gpu_ns + (1 - kKeep) * slot_ns : slot_ns;
         g_feed_replay_ns = g_feed_replay_ns ? kKeep * g_feed_replay_ns + (1 - kKeep) * double(replay_ns) : double(replay_ns);
         g_scale.store(std::clamp(g_feed_gpu_ns / g_feed_replay_ns, 0.05, 8.0), std::memory_order_relaxed);
+        static uint64_t last_ns = 0;
+        const uint64_t now = plat::monotonic_ns(), since = last_ns ? now - last_ns : 0;
+        last_ns = now;
+        if (since && since < 250'000'000) g_frame_ns = g_frame_ns ? 0.9 * g_frame_ns + 0.1 * double(since) : double(since);
+        g_stretch.store(perf_hold_fps() ? stretch_for(g_feed_gpu_ns / 1e6, g_feed_replay_ns / 1e6, g_frame_ns / 1e6, wanted_ms())
+                                        : 1.0, std::memory_order_relaxed);
     }
 }
 
@@ -145,7 +165,7 @@ void gpu_busy_log(uint64_t frames) {
     if (feed_on() && g_feed_logs++ % 10 == 0) {
         log("gpu time feed: GPU %.2f ms, replay %.2f ms per frame: report timestamps x%.2f (of that x%.2f to hold the frame "
             "rate); the 3D scene at %ux%u, %.0f lines on average, %u at least", g_feed_gpu_ns / 1e6,
-            g_feed_replay_ns / 1e6, gpu_time_scale(), stretch(), g_scene_w.load(), g_scene_h.load(),
+            g_feed_replay_ns / 1e6, gpu_time_scale(), g_stretch.load(), g_scene_w.load(), g_scene_h.load(),
             g_scene_n ? double(g_scene_sum) / double(g_scene_n) : 0.0, g_scene_n ? g_scene_low : 0);
         g_scene_n = g_scene_sum = 0, g_scene_low = UINT32_MAX;
     }
