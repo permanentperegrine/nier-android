@@ -123,8 +123,48 @@ NX_HLE("_ZN2nn2os13GetSystemTickEv", hle_get_system_tick);
 
 // ---- waiting --------------------------------------------------------------------------------------------------
 
-// Wait (with g_k held) until `self->wake` or timeout (ns, <0 = forever). Returns false on timeout.
-static bool block(std::unique_lock<std::recursive_mutex>& lk, KThread* self, int64_t timeout_ns) {
+// NX_QUICK_WAKE (nvn_live_settings.h): NieR hands its frame to its threads in many small jobs, so they sleep and wake all the
+// time. They sleep in their own Parking, are posted once the kernel lock is free, and go on without taking it again; 0: in a
+// condition variable, woken into the lock that the other thread still holds. Each sleep keeps the way it began with.
+static std::atomic<bool> g_quick_wake{false};
+void kernel_quick_wake(bool on) { g_quick_wake.store(on, std::memory_order_relaxed); }
+
+// The threads that a call wakes. Made before the call takes the lock, so that they are posted after it is given back.
+class Wakes {
+public:
+    Wakes() = default;
+    Wakes(const Wakes&) = delete;
+    ~Wakes() { post(); }
+    void add(KThread* t) {
+        if (count_ < kFew) few_[count_++] = t;
+        else more_.push_back(t);
+    }
+    void post() {
+        for (int k = 0; k < count_; k++) few_[k]->parking.post();
+        for (KThread* t : more_) t->parking.post();
+        count_ = 0, more_.clear();
+    }
+
+private:
+    static constexpr int kFew = 8;
+    KThread* few_[kFew];
+    int count_ = 0;
+    std::vector<KThread*> more_;
+};
+
+// Wait (with g_k held) until woken or timeout (ns, <0 = forever). Returns false on timeout, with g_k held; else it may be free.
+static bool block(std::unique_lock<std::recursive_mutex>& lk, Wakes& wakes, KThread* self, int64_t timeout_ns) {
+    if (self->parked) {
+        lk.unlock();
+        wakes.post();
+        if (self->parking.wait(timeout_ns)) return true;
+        lk.lock();
+        if (!self->wake) return false;
+        // Woken just as the time ran out: that post is this sleep's.
+        lk.unlock();
+        return self->parking.wait(-1);
+    }
+    wakes.post();
     if (timeout_ns < 0) {
         self->cv.wait(lk, [&] { return self->wake; });
         return true;
@@ -133,11 +173,18 @@ static bool block(std::unique_lock<std::recursive_mutex>& lk, KThread* self, int
     return self->cv.wait_until(lk, until, [&] { return self->wake; });
 }
 
+// Before a thread enters a list of waiters (with g_k held).
+static void prepare(KThread* self) {
+    self->wake = false;
+    self->parked = g_quick_wake.load(std::memory_order_relaxed);
+}
+
 // Wake a blocked thread (with g_k held).
-static void wake(KThread* t) {
+static void wake(KThread* t, Wakes& wakes) {
     t->wake = true;
     t->wait_result = 0;
-    t->cv.notify_one();
+    if (t->parked) wakes.add(t);
+    else t->cv.notify_one();
 }
 
 static void remove(std::vector<KThread*>& v, KThread* t) { v.erase(std::remove(v.begin(), v.end(), t), v.end()); }
@@ -150,7 +197,7 @@ static bool cas32(uint64_t a, uint32_t expected, uint32_t v) {
 }
 
 // Hand the mutex at `addr` to its next waiter (or clear it).
-static void unlock_mutex(uint64_t addr) {
+static void unlock_mutex(uint64_t addr, Wakes& wakes) {
     KThread* next = nullptr;
     int more = 0;
     for (KThread* t : g_mutex_waiters)
@@ -166,44 +213,47 @@ static void unlock_mutex(uint64_t addr) {
     }
     remove(g_mutex_waiters, next);
     store32(addr, next->wait_tag | (more ? kHandleWaitMask : 0));
-    wake(next);
+    wake(next, wakes);
 }
 
 // ---- svc implementations --------------------------------------------------------------------------------------
 
 static uint32_t svc_arbitrate_lock(uint32_t owner, uint64_t addr, uint32_t tag) {
+    Wakes wakes;
     std::unique_lock lk(g_k);
     KThread* self = t_self;
     if (load32(addr) != (owner | kHandleWaitMask)) return 0;
-    self->wake = false;
+    prepare(self);
     self->wait_mutex = addr;
     self->wait_tag = tag;
     g_mutex_waiters.push_back(self);
-    block(lk, self, -1);
+    block(lk, wakes, self, -1);
     return self->wait_result;
 }
 
 static uint32_t svc_arbitrate_unlock(uint64_t addr) {
+    Wakes wakes;
     std::unique_lock lk(g_k);
-    unlock_mutex(addr);
+    unlock_mutex(addr, wakes);
     return 0;
 }
 
 static uint32_t svc_wait_process_wide_key(uint64_t mutex, uint64_t key, uint32_t tag, int64_t timeout) {
+    Wakes wakes;
     std::unique_lock lk(g_k);
     KThread* self = t_self;
     // Like Horizon: the condvar's "has waiters" word is written BEFORE the mutex is released. The SDK's Signal/
     // Broadcast read that word in guest code and skip the svc when it is 0; the other order lost wake-ups (a thread
     // took the freed mutex, posted, saw 0, and the waiter then slept forever).
-    self->wake = false;
+    prepare(self);
     self->wait_mutex = mutex;
     self->wait_key = key;
     self->wait_tag = tag;
     self->wait_result = 0;
     g_cv_waiters.push_back(self);
     store32(key, 1);
-    unlock_mutex(mutex);
-    if (block(lk, self, timeout)) return self->wait_result;
+    unlock_mutex(mutex, wakes);
+    if (block(lk, wakes, self, timeout)) return self->wait_result;
     // Timed out (not handed the mutex): leave the condvar, or the mutex queue a signal moved us to, and return
     // without the mutex. Like Horizon: the SDK re-locks it itself (TimedWait -> InternalCriticalSection::Enter);
     // returning with it held made that Enter wait on ourselves forever.
@@ -215,6 +265,7 @@ static uint32_t svc_wait_process_wide_key(uint64_t mutex, uint64_t key, uint32_t
 }
 
 static uint32_t svc_signal_process_wide_key(uint64_t key, int32_t count) {
+    Wakes wakes;
     std::unique_lock lk(g_k);
     int n = 0;
     for (size_t i = 0; i < g_cv_waiters.size() && (count <= 0 || n < count);) {
@@ -230,7 +281,7 @@ static uint32_t svc_signal_process_wide_key(uint64_t key, int32_t count) {
             uint32_t v = load32(t->wait_mutex);
             if (v == 0) {
                 if (!cas32(t->wait_mutex, 0, t->wait_tag)) continue;
-                wake(t);
+                wake(t, wakes);
                 break;
             }
             if (!(v & kHandleWaitMask) && !cas32(t->wait_mutex, v, v | kHandleWaitMask)) continue;
@@ -256,6 +307,7 @@ static uint32_t svc_wait_for_address(uint64_t addr, uint32_t type, int32_t value
     if (addr == trace_addr())
         log("arb: thread %x waits on %llx type %u value %d (memory %d) timeout %lld", t_self ? t_self->handle : 0,
             (unsigned long long)addr, type, value, int32_t(load32(addr)), (long long)timeout);
+    Wakes wakes;
     std::unique_lock lk(g_k);
     KThread* self = t_self;
     int32_t cur = int32_t(load32(addr));
@@ -274,18 +326,18 @@ static uint32_t svc_wait_for_address(uint64_t addr, uint32_t type, int32_t value
             return 0xF001;
     }
     if (timeout == 0) return 0xEA01;
-    self->wake = false;
+    prepare(self);
     self->wait_addr = addr;
     self->wait_result = 0;
     g_addr_waiters.push_back(self);
-    if (!block(lk, self, timeout)) {
+    if (!block(lk, wakes, self, timeout)) {
         remove(g_addr_waiters, self);
         return 0xEA01;
     }
     return self->wait_result;
 }
 
-static int wake_addr(uint64_t addr, int32_t count) {
+static int wake_addr(uint64_t addr, int32_t count, Wakes& wakes) {
     int n = 0;
     for (size_t i = 0; i < g_addr_waiters.size() && (count <= 0 || n < count);) {
         KThread* t = g_addr_waiters[i];
@@ -294,7 +346,7 @@ static int wake_addr(uint64_t addr, int32_t count) {
             continue;
         }
         g_addr_waiters.erase(g_addr_waiters.begin() + i);
-        wake(t);
+        wake(t, wakes);
         n++;
     }
     return n;
@@ -304,6 +356,7 @@ static uint32_t svc_signal_to_address(uint64_t addr, uint32_t type, int32_t valu
     if (addr == trace_addr())
         log("arb: thread %x signals %llx type %u value %d count %d (memory %d)", t_self ? t_self->handle : 0,
             (unsigned long long)addr, type, value, count, int32_t(load32(addr)));
+    Wakes wakes;
     std::unique_lock lk(g_k);
     int waiters = int(std::count_if(g_addr_waiters.begin(), g_addr_waiters.end(), [&](KThread* t) { return t->wait_addr == addr; }));
     switch (type) {
@@ -326,7 +379,7 @@ static uint32_t svc_signal_to_address(uint64_t addr, uint32_t type, int32_t valu
         default:
             return 0xF001;
     }
-    wake_addr(addr, count);
+    wake_addr(addr, count, wakes);
     return 0;
 }
 

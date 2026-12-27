@@ -497,7 +497,9 @@ bool perf_compares_lookups();     // the power test: every pipeline is made for 
 bool perf_lean_calls();           // NX_LEAN_CALLS: the game's recording calls through the short way (nce.cpp)
 bool perf_still_light();          // NX_STILL_LIGHT: indirect light left alone while nothing changes it (games/nier/lighting.cpp)
 bool perf_lean_recording();       // NX_LEAN_RECORDING: command lists reused, states remembered (nvn_cmd.cpp, nvn_state.cpp)
-int perf_lean_results();         // NX_LEAN_RESULTS: 0 off, 1 on, 2 with every byte checked in every submit (nvn_written.cpp)
+bool perf_quick_wake();          // NX_QUICK_WAKE (kernel.cpp)
+// NX_LEAN_RESULTS: 0 off, 1 on, 2 with every byte checked in every submit, 3 all to guest memory in every submit (nvn_written.cpp)
+int perf_lean_results();
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
 void worker_finish();
 // guest NVNtexture* of a window texture; crop: the part shown (x, y, w, h; w 0: all), scaled to the window.

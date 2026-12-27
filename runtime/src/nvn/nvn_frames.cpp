@@ -211,10 +211,10 @@ void wait_fences(const VkFence* fences, uint32_t n) {
 }
 
 // Compute results to guest memory: after the fence of the part that holds the submit's dispatches.
-void apply_write_backs(Slot& s) {
+void apply_write_backs(Slot& s, bool may_leave = false) {
     for (const WriteBack& w : s.write_backs) {
         replay::trace_nan_write_back(w.from, w.to, w.size);
-        apply_write_back(w);
+        apply_write_back(w, may_leave);
     }
     s.write_backs.clear();
 }
@@ -302,7 +302,7 @@ bool retire_oldest() {
     {
         WriteBackGuard guard;
         if (s->deferred) g_stats.applied[2]++;
-        apply_write_backs(*s);
+        apply_write_backs(*s, true);
         undefer(*s);
     }
     for (const WriteBack& w : s->late_write_backs) {  // never announced, so a queued upload may still read these bytes

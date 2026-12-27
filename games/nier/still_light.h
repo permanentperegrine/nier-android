@@ -114,12 +114,29 @@ inline uint64_t mix(uint64_t h, uint64_t v) {
     h = (h ^ v) * 0x9E3779B97F4A7C15ull;
     return h ^ h >> 29;
 }
+// With the processor's AES rounds where it has them (the phone): one per 16 bytes, each a one to one change of its lane, so a
+// single difference always stays one. Most of what a part costs while its light stands still is this reading.
 inline uint64_t digest(uint64_t p, uint64_t size) {
-    uint64_t h[4] = {0x9E3779B97F4A7C15ull, 1, 2, 3}, k = 0;
+    uint64_t r = size, k = 0;
+#if defined(__aarch64__) && defined(__ARM_FEATURE_AES)
+    if (size >= 64) {
+        uint8x16_t h[4] = {vdupq_n_u8(0x9e), vdupq_n_u8(0x37), vdupq_n_u8(0x79), vdupq_n_u8(0xb9)};
+        for (; k + 64 <= size; k += 64) {
+            const uint8x16x4_t v = vld1q_u8_x4(reinterpret_cast<const uint8_t*>(p + k));
+            for (int l = 0; l < 4; l++) h[l] = vaesmcq_u8(vaeseq_u8(h[l], v.val[l]));
+        }
+        for (int l = 0; l < 4; l++) {
+            const uint64x2_t w = vreinterpretq_u64_u8(h[l]);
+            r = mix(mix(r, vgetq_lane_u64(w, 0)), vgetq_lane_u64(w, 1));
+        }
+    }
+#else
+    uint64_t h[4] = {0x9E3779B97F4A7C15ull, 1, 2, 3};
     for (; k + 32 <= size; k += 32)
         for (int l = 0; l < 4; l++) h[l] = (h[l] ^ at<uint64_t>(p + k + 8 * l)) * 0x100000001B3ull + (h[l] >> 29);
-    uint64_t r = size;
     for (uint64_t x : h) r = mix(r, x);
+#endif
+    for (; k + 8 <= size; k += 8) r = mix(r, at<uint64_t>(p + k));
     for (; k + 4 <= size; k += 4) r = mix(r, at<uint32_t>(p + k));
     return r;
 }

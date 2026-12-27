@@ -557,6 +557,10 @@ public class Launcher extends Activity {
                 "Leave indirect light alone while nothing changes it", new String[] {"0", "1"},
                 new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos trabajo para el procesador)"},
                 new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
+        options.add(new Option("NX_QUICK_WAKE", "Despertar los hilos del juego en menos pasos",
+                "Wake the game's threads in fewer steps", new String[] {"0", "1"},
+                new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos trabajo para el procesador)"},
+                new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
         options.add(new Option("NX_LEAN_RESULTS", "Copiar las listas de luces una sola vez",
                 "Copy the light lists only once", new String[] {"0", "1"},
                 new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos copias en memoria)"},

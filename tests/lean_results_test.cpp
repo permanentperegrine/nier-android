@@ -47,6 +47,25 @@ int main() {
         for (const bool s : seen)
             if (!s) { failures++; break; }
     }
+    // A chain of submits whose results mostly stay on the GPU (apply_write_back): guest memory gets every fourth, whole, with
+    // what the guest itself wrote beside them kept; `before` is what the last one left there.
+    {
+        const size_t size = nx::nvn::ResultsCheck::kLarge;
+        Bytes gpu(size), guest(size), before(size), expect(size);
+        uint32_t left = 0;
+        int applied = 0;
+        for (int submit = 1; submit <= 40; submit++) {
+            for (int n = 0; n < 50; n++) gpu[rng() % (size / 2)] = uint8_t(rng());
+            if (nx::nvn::ResultsRest::leave(size, left)) {
+                left++;
+                continue;
+            }
+            nx::nvn::apply_results(gpu.data(), before.data(), guest.data(), expect.data(), size);
+            left = 0, applied++;
+            if (guest != gpu || expect != gpu || before != gpu) failures++;
+        }
+        if (applied != 10 || nx::nvn::ResultsRest::leave(size - 1, 0)) failures++;
+    }
     std::printf("%d failed\n", failures);
     return failures != 0;
 }

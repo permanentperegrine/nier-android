@@ -29,7 +29,7 @@
 
 namespace nx::nvn {
 // Write-backs per log window (written_log): count, bytes compared, 8-byte words changed, host ns.
-std::atomic<uint64_t> g_wb_count{0}, g_wb_bytes{0}, g_wb_changed{0}, g_wb_ns{0};
+std::atomic<uint64_t> g_wb_count{0}, g_wb_bytes{0}, g_wb_changed{0}, g_wb_ns{0}, g_wb_left{0};
 uint64_t frame_recording_serial();  // nvn_frames.cpp: the serial the submit being recorded will get
 }  // namespace nx::nvn
 
@@ -51,6 +51,7 @@ struct Region {
     // (CPU writes aside; shared along the chain), and this region's write-back link (a successor fills it in).
     std::shared_ptr<std::vector<uint8_t>> expect;
     std::shared_ptr<WriteBackLink> link;
+    std::shared_ptr<WriteBackLink> from_last;  // the one by which this region was adopted, if it was
 };
 using Regions = std::map<const uint8_t*, Region>;
 using It = Regions::iterator;
@@ -356,7 +357,7 @@ bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded)
     if (!frame_write_back_pending(lo, k.size)) return false;  // the result is in guest memory already
     ResultsCheck::Part part{0, k.size};
     ResultsCheck* check = nullptr;
-    if (perf_lean_results() == 1) {
+    if (perf_lean_results() & 1) {
         if (g_checks.size() > 4096) g_checks.clear();
         check = &g_checks[lo], part = check->next(k.size, g_carry_round);
     }
@@ -383,6 +384,7 @@ bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded)
     r.before = snapshot_memory(k.size);
     r.expect = k.expect;
     k.link->before = r.before, k.link->expect = r.expect;
+    r.from_last = k.link;
     if (!direct) {
         draw_end_rendering(cb, 2);
         VkBufferCopy copy{k.up.buffer ? k.up.offset : k.offset, r.up.offset, k.size};
@@ -769,7 +771,7 @@ void written_cpu_write(const uint8_t* p, uint64_t size) {
 std::vector<WriteBack> written_take() {
     std::vector<WriteBack> v;
     v.reserve(g_regions.size());
-    for (auto& [p, r] : g_regions) v.push_back({r.up.ptr, const_cast<uint8_t*>(p), r.size, r.before, r.link});
+    for (auto& [p, r] : g_regions) v.push_back({r.up.ptr, const_cast<uint8_t*>(p), r.size, r.before, r.link, r.from_last});
     g_regions.clear(), g_region_span = {};
     return v;
 }
@@ -851,14 +853,14 @@ namespace nx::nvn {
 // Per frame over the timing window (log_timing, nvn_vk.cpp).
 void write_back_log(uint64_t frames) {
     const uint64_t n = g_wb_count.exchange(0), bytes = g_wb_bytes.exchange(0), changed = g_wb_changed.exchange(0),
-                   ns = g_wb_ns.exchange(0);
+                   ns = g_wb_ns.exchange(0), left = g_wb_left.exchange(0);
     if (n && frames)
-        log("nvn: write-backs per frame: %.0f, %.2f MB compared, %.0f%% of the words changed, %.2f ms", double(n) / double(frames),
-            double(bytes) / 1e6 / double(frames), bytes ? 800.0 * double(changed) / double(bytes) : 0.0,
+        log("nvn: write-backs per frame: %.0f and %.0f left on the GPU, %.2f MB compared, %.0f%% of the words changed, %.2f ms",
+            double(n - left) / double(frames), double(left) / double(frames), double(bytes) / 1e6 / double(frames), bytes ? 800.0 * double(changed) / double(bytes) : 0.0,
             double(ns) / 1e6 / double(frames));
 }
 
-void apply_write_back(const WriteBack& w) {
+void apply_write_back(const WriteBack& w, bool may_leave) {
     static const bool whole = std::getenv("NX_WRITE_BACK_WHOLE") != nullptr;
     const uint64_t t0 = plat::monotonic_ns();
     g_wb_count++, g_wb_bytes += w.size;
@@ -876,6 +878,14 @@ void apply_write_back(const WriteBack& w) {
     // NX_LEAN_RESULTS: nothing is copied but what changed. `before` becomes the GPU's bytes on the way, and is then what
     // the next submit's region wants as its own. Only from cached memory: see below.
     if (perf_lean_results() && replay::results_cached(w.from)) {
+        // Left on the GPU: `before` stays what guest memory holds, for the next one to compare with.
+        const uint32_t left = w.from_last ? w.from_last->left : 0;
+        if (may_leave && perf_lean_results() == 1 && next_before && next_expect && ResultsRest::leave(w.size, left)) {
+            std::swap(*w.before, *w.next->before);
+            w.next->left = left + 1;
+            g_wb_left++, g_wb_bytes -= w.size;
+            return;
+        }
         const uint64_t changed = apply_results(w.from, w.before->data(), w.to, next_expect ? next_expect->data() : nullptr, w.size);
         if (next_before) std::swap(*w.before, *w.next->before);
         g_wb_changed += changed;

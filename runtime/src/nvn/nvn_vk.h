@@ -160,6 +160,7 @@ bool descriptor_layout_counts(VkDescriptorSetLayout layout, uint32_t (&by_type)[
 // changes into `expect` (the guest bytes that region expects, CPU writes aside).
 struct WriteBackLink {
     std::shared_ptr<std::vector<uint8_t>> before, expect;
+    uint32_t left = 0;  // results in a row, up to the one this follows, that did not go to guest memory (ResultsRest)
 };
 // A compute shader's storage buffer, copied back to guest memory once the submit completed: (upload copy, guest
 // address, size).
@@ -170,6 +171,7 @@ struct WriteBack {
     // The guest bytes as they were when the copy was made: only what the GPU changed goes back (nvn_written.cpp).
     std::shared_ptr<std::vector<uint8_t>> before;
     std::shared_ptr<WriteBackLink> next = nullptr;  // filled in when the next submit adopts the range
+    std::shared_ptr<WriteBackLink> from_last = nullptr;  // the link by which this range was adopted from the last submit
 };
 // With a replay thread the game's waits apply deferred write-backs on their own thread while the next submit is being
 // replayed. This guards what both touch: which are pending, their guest ranges, and the snapshots a submit's regions
@@ -184,7 +186,8 @@ public:
 private:
     const bool locked;
 };
-void apply_write_back(const WriteBack& w);  // nvn_written.cpp
+// nvn_written.cpp. may_leave: nobody waits for these bytes, so a range the next submit goes on with can stay on the GPU.
+void apply_write_back(const WriteBack& w, bool may_leave = false);
 bool frame_write_back_pending(const uint8_t* p, uint64_t size);  // nvn_frames.cpp: a deferred one overlaps
 bool frame_write_backs_deferred();  // nvn_frames.cpp: write-backs wait for a later read (pipelined)
 // Deferred write-backs (nvn_frames.cpp): those of earlier submits over [p, p + size) are applied first. Every

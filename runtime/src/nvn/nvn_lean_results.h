@@ -60,4 +60,12 @@ struct ResultsCheck {
     }
 };
 
+// Which results of a carried range stay on the GPU: the next submit goes on with them there, and guest memory gets every
+// fourth, with all that changed since the one before. Large ones only (NieR's light lists, 5 MB a frame that only the GPU
+// reads): counts and measurements that a game may look at are small. `left`: how many in a row stayed so far.
+struct ResultsRest {
+    static constexpr uint32_t kInARow = 3;
+    static bool leave(uint64_t size, uint32_t left) { return size >= ResultsCheck::kLarge && left < kInARow; }
+};
+
 }  // namespace nx::nvn

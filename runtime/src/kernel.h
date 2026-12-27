@@ -9,6 +9,8 @@
 
 #include <nx/runtime.h>
 
+#include "parking.h"
+
 namespace nx {
 
 struct KObject {
@@ -37,6 +39,8 @@ struct KThread : KObject {
     uint32_t wait_result = 0;
     uint64_t wait_mutex = 0, wait_key = 0, wait_addr = 0;
     uint32_t wait_tag = 0;
+    Parking parking;      // NX_QUICK_WAKE: where it sleeps instead of in cv, if `parked`
+    bool parked = false;  // this sleep's way, set before it can be woken
     std::condition_variable_any cv;  // this thread's own wake-up (with the kernel lock)
     bool signaled() const override { return exited; }
 };

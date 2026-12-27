@@ -74,14 +74,15 @@ struct PowerStep {
     int recording = -1;  // NX_LEAN_RECORDING
     int calls = -1;    // NX_LEAN_CALLS
     int light = -1;    // NX_STILL_LIGHT
+    int wake = -1;     // NX_QUICK_WAKE
 };
 // What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md). Now: what was made cheaper, each back to
 // how it was. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
 constexpr PowerStep kPower[] = {
     {"0: the player's settings"},
-    {"1: indirect light searched for changes in every update, as before build 92", 0, -1, 0, false, false, 0, -1, -1, -1, -1, 0},
-    {"2: the game's graphics calls as before build 92", 0, -1, 0, false, false, 0, -1, -1, -1, 0},
-    {"3: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0, 0, 0, 0},
+    {"1: the light lists to memory in every frame, as before build 97", 0, -1, 0, false, false, 0, -1, 3},
+    {"2: the game's threads woken as before build 97", 0, -1, 0, false, false, 0, -1, -1, -1, -1, -1, 0},
+    {"3: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0, 0, 0, 0, 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -254,6 +255,11 @@ bool perf_still_light() {
     return p && p->light >= 0 ? p->light != 0 : live(Live::StillLight) != 0;
 }
 
+bool perf_quick_wake() {
+    const PowerStep* p = power();
+    return p && p->wake >= 0 ? p->wake != 0 : live(Live::QuickWake) != 0;
+}
+
 int perf_lean_results() {
     const PowerStep* p = power();
     return p && p->lean >= 0 ? p->lean : live(Live::LeanResults);
@@ -343,6 +349,7 @@ void perf_begin_submit() {
     take_changes();
     if (test_on()) step(), g_history.note(g_variant, plat::monotonic_ns());
     hle_short_calls(perf_lean_calls());
+    kernel_quick_wake(perf_quick_wake());
     flicker_begin_submit(frame_recording_serial());  // NX_PERF_TEST=3
     place_threads();
     if (test_on() && !power_test()) plat::perf_hint_share(variant(g_variant).hints);
