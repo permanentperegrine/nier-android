@@ -167,7 +167,7 @@ public class Launcher extends Activity {
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
                     "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
-                    "NX_CLEARS_V2", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
+                    "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
             TESTS = new Category("Pruebas y registros", "Tests and logs", "NX_PERF_TEST", "NX_GPU_TRAIL_SPLIT");
     static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, TESTS};
