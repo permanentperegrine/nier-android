@@ -12,6 +12,7 @@
 #include <android/native_window.h>
 #include <android/window.h>
 #include <android_native_app_glue.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <jni.h>
@@ -365,6 +366,118 @@ void profile_log(int64_t tid, uint64_t stack_lo, uint64_t stack_hi, int seconds)
     print("own", own, 240);
     print("others", others, 64);
     print("callers", callers, 320);
+}
+
+namespace {
+struct ThreadSample {
+    uint32_t thread;
+    uint64_t pc, lr;
+};
+constexpr uint32_t kThreadSamples = 1u << 16;
+ThreadSample* g_thread_samples = nullptr;
+std::atomic<uint32_t> g_thread_count{0};
+
+// Nothing thread-local in here: a guest thread may have the game's own thread pointer.
+void on_thread_sample(int, siginfo_t* info, void* uc) {
+    const uint32_t i = g_thread_count.fetch_add(1, std::memory_order_relaxed);
+    if (i >= kThreadSamples) return;
+    const mcontext_t& m = static_cast<ucontext_t*>(uc)->uc_mcontext;
+#if defined(__aarch64__)
+    constexpr uint64_t kAddress = (1ull << 39) - 1;  // without a return address's signature (PAC)
+    g_thread_samples[i] = {uint32_t(info->si_value.sival_int), m.pc, m.regs[30] & kAddress};
+#else
+    g_thread_samples[i] = {uint32_t(info->si_value.sival_int), uint64_t(m.gregs[REG_RIP]), 0};
+#endif
+}
+}  // namespace
+
+void profile_threads_log(int seconds) {
+    std::vector<std::pair<int, std::string>> threads;
+    if (DIR* d = opendir("/proc/self/task")) {
+        while (const dirent* e = readdir(d)) {
+            const int tid = std::atoi(e->d_name);
+            if (tid <= 0) continue;
+            char path[64], name[32] = "";
+            std::snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+            if (FILE* f = std::fopen(path, "r")) {
+                if (std::fgets(name, sizeof name, f)) name[std::strcspn(name, "\n")] = 0;
+                std::fclose(f);
+            }
+            threads.push_back({tid, name});
+        }
+        closedir(d);
+    }
+    if (!g_thread_samples) g_thread_samples = new ThreadSample[kThreadSamples];
+    g_thread_count = 0;
+    struct sigaction sa{};
+    sa.sa_sigaction = on_thread_sample;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
+    sigaction(SIGPROF, &sa, nullptr);  // stays, as above
+    std::vector<timer_t> timers;
+    for (size_t k = 0; k < threads.size(); k++) {
+        sigevent sev{};
+        sev.sigev_notify = SIGEV_THREAD_ID;
+        sev.sigev_signo = SIGPROF;
+        sev.sigev_notify_thread_id = threads[k].first;
+        sev.sigev_value.sival_int = int(k);
+        timer_t t;
+        if (timer_create(clockid_t((~uint32_t(threads[k].first) << 3) | 6), &sev, &t) != 0) continue;
+        itimerspec its{{0, 2'000'000}, {0, 2'000'000}};  // of its CPU time
+        timer_settime(t, 0, &its, nullptr);
+        timers.push_back(t);
+    }
+    sleep_ns(int64_t(seconds) * 1'000'000'000);
+    for (timer_t t : timers) timer_delete(t);
+    sleep_ns(20'000'000);
+    const uint32_t n = std::min(g_thread_count.load(), kThreadSamples);
+    log("thread profile: %u samples of 2 ms in %d s, %zu threads", n, seconds, threads.size());
+    Dl_info self{};
+    dladdr(reinterpret_cast<void*>(&on_thread_sample), &self);
+    // Ours: the offset in 16 bytes; another library's: in 256; anything else (the game's code): the address.
+    const auto place = [&](uint64_t pc, bool caller) {
+        Dl_info d{};
+        char b[96];
+        if (!dladdr(reinterpret_cast<void*>(pc), &d) || !d.dli_fbase) {
+            std::snprintf(b, sizeof b, "?%llx", (unsigned long long)(pc & ~63ull));
+        } else if (d.dli_fbase == self.dli_fbase) {
+            std::snprintf(b, sizeof b, "%llx", (unsigned long long)((pc - uint64_t(d.dli_fbase)) & (caller ? ~0ull : ~15ull)));
+        } else {
+            const char* slash = d.dli_fname ? std::strrchr(d.dli_fname, '/') : nullptr;
+            std::snprintf(b, sizeof b, "%.40s:%llx", slash ? slash + 1 : "?", (unsigned long long)((pc - uint64_t(d.dli_fbase)) & ~255ull));
+        }
+        return std::string(b);
+    };
+    struct Use {
+        uint32_t samples = 0, ours = 0, library = 0;
+        std::map<std::string, uint32_t> places, callers;  // callers: of library code, where the time is not in our own
+    };
+    std::map<std::string, Use> uses;  // by name: helpers of one name together
+    for (uint32_t i = 0; i < n; i++) {
+        const ThreadSample& s = g_thread_samples[i];
+        if (s.thread >= threads.size()) continue;
+        Use& u = uses[threads[s.thread].second];
+        const std::string at = place(s.pc, false);
+        const bool library = at.find(':') != std::string::npos, game = at[0] == '?';
+        u.samples++, u.ours += !library && !game, u.library += library, u.places[at]++;
+        if (library && s.lr) u.callers[place(s.lr, true)]++;
+    }
+    std::vector<std::pair<uint32_t, const std::string*>> order;
+    for (const auto& [name, u] : uses) order.push_back({u.samples, &name});
+    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (size_t k = 0; k < order.size() && k < 24 && order[k].first >= 20; k++) {
+        const Use& u = uses[*order[k].second];
+        const auto most = [](const std::map<std::string, uint32_t>& counts, size_t count) {
+            std::vector<std::pair<uint32_t, std::string>> v;
+            for (const auto& [place, c] : counts) v.push_back({c, place});
+            std::sort(v.rbegin(), v.rend());
+            std::string line;
+            for (size_t j = 0; j < v.size() && j < count; j++) line += " " + v[j].second + "=" + std::to_string(v[j].first);
+            return line;
+        };
+        log("thread profile: %s: %u samples (%.0f%% of a core), %u ours, %u libraries, %u the game's:%s", order[k].second->c_str(), u.samples,
+            double(u.samples) * 0.2 / seconds, u.ours, u.library, u.samples - u.ours - u.library, most(u.places, 40).c_str());
+        if (!u.callers.empty()) log("thread profile: %s: callers of library code:%s", order[k].second->c_str(), most(u.callers, 24).c_str());
+    }
 }
 
 uint64_t monotonic_ns() {

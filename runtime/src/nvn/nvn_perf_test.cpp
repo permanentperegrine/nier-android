@@ -4,7 +4,8 @@
 // The log gets each variant's averages over the busy frames after every round, with what each render pass costs the GPU
 // (variants 0 and 1, nvn_gpu_trail.cpp), and after the first round a profile
 // of the replay thread (10 s, variant 1 throughout). Everything here runs on the thread that replays, under the GPU
-// lock. NX_PERF_TEST=2 (its "Power test") turns single parts of a frame down instead, for the battery's power (power_log.cpp);
+// lock. NX_PERF_TEST=2 (its "Power test") changes single parts of a frame instead, for the battery's power (power_log.cpp),
+// and after its first round logs a profile of all threads;
 // 3, its "Flicker test", is nvn_flicker_test.cpp; 4, "General", only lets the player mark moments and changes
 // nothing. The test and the player's own settings can change during play (nvn_live_settings.h): perf_begin_submit takes them.
 #include <algorithm>
@@ -68,15 +69,17 @@ struct PowerStep {
     bool check_all = false;  // kept geometry compared in every frame (NX_KEEP_UPLOADS=1): what comparing costs
     bool trail_off = false;  // no hang diagnosis at all
     int cap = 0;
+    int lookups = -1;  // NX_DIRECT_LOOKUPS
+    int lean = -1;     // NX_LEAN_RESULTS
 };
+// What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md). Now: what was made cheaper, each back to
+// how it was. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
 constexpr PowerStep kPower[] = {
     {"0: the player's settings"},
-    {"1: the 3D resolution at 50%", 5000},
-    {"2: no shadow maps", 0, 0},
-    {"3: the second screen's map 5 times a second", 0, -1, 5},
-    {"4: kept geometry checked in every frame", 0, -1, 0, true},
-    {"5: no hang diagnosis", 0, -1, 0, false, true},
-    {"6: 40 fps limit", 0, -1, 0, false, false, 40},
+    {"1: compute results copied as before build 89", 0, -1, 0, false, false, 0, -1, 0},
+    {"2: shaders with rows read float by float, as in build 88", 0, -1, 0, false, false, 0, 2},
+    {"3: shaders as translated, as before build 88", 0, -1, 0, false, false, 0, 0},
+    {"4: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -212,7 +215,7 @@ int perf_min_scale() {
 
 // The flicker test compares frames pixel by pixel, so it wants one size too.
 bool perf_hold_floor() {
-    if (const PowerStep* p = power(); p && p->scale) return true;
+    if (power()) return true;
     if (test_on() && !power_test()) return false;
     const int hold = live(Live::HoldFps);
     return hold == 2 || (hold && live(Live::Test) == 3);
@@ -225,6 +228,18 @@ bool perf_keep_uploads() {
 bool perf_keep_trusted() {
     if (const PowerStep* p = power(); p && p->check_all) return false;
     return test_on() && !power_test() ? variant(g_variant).trusted : live(Live::KeepUploads) == 2;
+}
+
+int perf_lookups() {
+    const PowerStep* p = power();
+    return p && p->lookups >= 0 ? p->lookups : live(Live::Lookups);
+}
+
+bool perf_compares_lookups() { return power_test(); }
+
+int perf_lean_results() {
+    const PowerStep* p = power();
+    return p && p->lean >= 0 ? p->lean : live(Live::LeanResults);
 }
 
 int perf_skip_hidden() {
@@ -330,6 +345,11 @@ static void step() {
         g_variant = at < count ? at : 2 * count - 1 - at;
         if (at == 0) {
             report();
+            // Of every thread, once, after the first round.
+            if (!g_profiled && power_test() && g_step >= uint64_t(2 * count)) {
+                g_profiled = true, g_profile_until = now + 11'000'000'000ull;
+                std::thread([] { plat::profile_threads_log(10); }).detach();
+            }
             // The profile waits until some of it was busy.
             if (!g_profiled && !power_test() && g_step >= uint64_t(2 * count) && g_sums[1].frames >= 120) {
                 g_profiled = true, g_variant = 1, g_profile_until = now + 12'000'000'000ull;

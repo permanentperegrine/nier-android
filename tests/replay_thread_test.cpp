@@ -205,6 +205,8 @@ void gpu_busy_log(uint64_t) {}
 uint32_t upload_memory_type(uint32_t) { return 0; }
 int perf_skip_hidden() { return 0; }
 bool perf_keep_trusted() { return false; }
+std::atomic<int> g_lean{0};  // NX_LEAN_RESULTS; 9: another every 37 frames
+int perf_lean_results() { return g_lean; }
 bool perf_keep_uploads() { return std::getenv("NX_KEEP_UPLOADS") != nullptr; }
 void gpu_busy_retired(uint32_t, uint32_t, bool, uint64_t) {}
 void gpu_busy_part_begin(uint32_t, uint32_t, VkCommandBuffer) {}
@@ -244,6 +246,10 @@ int g_replay_us = 0, g_game_us = 0;
 std::vector<uint32_t>& g_results = *new std::vector<uint32_t>(kWords);  // guest memory the compute shader works on
 std::vector<uint32_t>& g_vertices = *new std::vector<uint32_t>(kMaxBuffered * kVertexBytes / 4);
 
+// A second range: the compute shader adds 1 to its first words, and the CPU writes another one now and then.
+constexpr uint32_t kSmallWords = 40000, kCounted = 1000, kOften = 700;
+std::vector<uint32_t>& g_mixed = *new std::vector<uint32_t>(kSmallWords);
+
 const uint8_t* bytes(const void* p) { return static_cast<const uint8_t*>(p); }
 
 void replay_frame(uint32_t frame) {
@@ -251,6 +257,8 @@ void replay_frame(uint32_t frame) {
     free_retired_images(frame_completed());
     VkCommandBuffer cb = frame_begin(true);
     dedup_reset(), written_reset();
+    static const int lean = std::getenv("NX_LEAN_RESULTS") ? std::atoi(std::getenv("NX_LEAN_RESULTS")) : 1;
+    g_lean = lean == 9 ? int(frame / 37 % 3) : lean;
     auto* commands = of<Commands>(cb);
     // Its draws count as 100 each; the parts of NX_EARLY_SUBMIT are queued between them.
     frame_early_begin(frame * 600ull);
@@ -263,6 +271,16 @@ void replay_frame(uint32_t frame) {
             if (words[k] != frame) return error("the dispatch's input is not the last frame's result", words[k], frame);
             words[k]++;
         }
+    });
+    const uint32_t at = kCounted + frame / kOften * 7919 % (kSmallWords - kCounted);
+    if (frame % kOften == 0) g_mixed[at] = frame + 1;
+    const Upload m = written_bind(cb, bytes(g_mixed.data()), kSmallWords * 4, kSmallWords * 4);
+    auto* mixed = reinterpret_cast<uint32_t*>(of<FakeBuffer>(m.buffer)->bytes + m.offset);
+    const uint32_t delay = g_lean == 1 ? 8 : 0;  // a trusted range is checked in eight parts
+    commands->push_back([mixed, frame, at, delay] {
+        for (uint32_t k = 0; k < kCounted; k++)
+            if (mixed[k]++ != frame) return error("the second range is not the last frame's result", mixed[k] - 1, frame);
+        if (frame % kOften >= delay && mixed[at] != frame / kOften * kOften + 1) error("a CPU write is missing", mixed[at], frame);
     });
     // Draws over parts of this frame's vertices.
     const uint8_t* pool = bytes(g_vertices.data()) + frame % g_buffered * uint64_t(kVertexBytes);
@@ -332,6 +350,11 @@ int main(int argc, char** argv) {
     const double ms = double(nx::plat::monotonic_ns() - t0) / 1e6 / frames;
     for (uint32_t k = 0; k < kWords; k++)
         if (g_results[k] != frames) { error("the last results", g_results[k], frames); break; }
+    for (uint32_t k = 0; k < kCounted; k++)
+        if (g_mixed[k] != frames) { error("the second range's last results", g_mixed[k], frames); break; }
+    for (uint32_t f = 0; f < frames; f += kOften)
+        if (const uint32_t k = kCounted + f / kOften * 7919 % (kSmallWords - kCounted); g_mixed[k] != f + 1) error("a CPU write was lost", g_mixed[k], f + 1);
+    if (std::getenv("TEST_LOG")) written_log();
     std::printf("%s: %u frames with the replay %s, %.2f ms per frame\n", g_errors ? "FAILED" : "ok", frames,
                 worker_on() ? "on its own thread" : "in the game's thread", ms);
     std::fflush(stdout);

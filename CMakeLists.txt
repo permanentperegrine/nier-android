@@ -62,6 +62,9 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(spirv_lookup_test tests/spirv_lookup_test.cpp runtime/src/nvn/nvn_spirv_lookup.cpp)
     target_include_directories(spirv_lookup_test PRIVATE runtime/src/nvn)
     add_test(NAME spirv_lookup COMMAND spirv_lookup_test)
+    add_executable(lean_results_test tests/lean_results_test.cpp)
+    target_include_directories(lean_results_test PRIVATE runtime/src)
+    add_test(NAME lean_results COMMAND lean_results_test)
     add_executable(skip_bounds_test tests/skip_bounds_test.cpp)
     target_include_directories(skip_bounds_test PRIVATE runtime/src)
     add_test(NAME skip_bounds COMMAND skip_bounds_test)
@@ -111,6 +114,14 @@ if(NX_TESTS AND NOT ANDROID)
             set_tests_properties(replay_thread_${on} PROPERTIES
                                  ENVIRONMENT "NX_REPLAY_THREAD=${on};NX_COPY_THREADS=2;NX_RESULTS_CACHED=1")
         endforeach()
+        foreach(lean 0 2 9)  # 1 is what the others run with
+            add_test(NAME replay_thread_lean_${lean} COMMAND replay_thread_test 1500)
+            set_tests_properties(replay_thread_lean_${lean} PROPERTIES
+                                 ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_RESULTS_CACHED=1;NX_LEAN_RESULTS=${lean}")
+        endforeach()
+        add_test(NAME replay_thread_lean_1 COMMAND replay_thread_test 2200)
+        set_tests_properties(replay_thread_lean_1 PROPERTIES
+                             ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_RESULTS_CACHED=1;NX_LEAN_RESULTS=1")
         add_test(NAME replay_thread_early COMMAND replay_thread_test 300 600 300 600 2)
         set_tests_properties(replay_thread_early PROPERTIES
                              ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_PIPELINED=2;NX_EARLY_SUBMIT=2;NX_KEEP_UPLOADS=1")

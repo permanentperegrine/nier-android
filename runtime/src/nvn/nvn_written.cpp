@@ -24,6 +24,7 @@
 #include "nvn_draw_state.h"
 #include "nvn_index_ahead.h"
 #include "nvn_index_range.h"
+#include "nvn_lean_results.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -105,7 +106,8 @@ std::vector<It> overlapping(const uint8_t* p, uint64_t size) {
 // about 2 ms a frame for NieR's 2.35 MB on the Thor. So regions get host-cached memory of their own where the device has
 // some that needs no invalidation, handed out in a circle and free again once the submit that used it retired. When it is
 // full or missing: the upload ring, as before. NX_RESULTS_CACHED=0: always the ring; 1: also off Android.
-constexpr uint64_t kResultsBytes = 32ull << 20;
+// With NX_LEAN_RESULTS the next submit's copies are in here too (written_carry), instead of in the arena.
+constexpr uint64_t kResultsBytes = 64ull << 20;
 VkBuffer g_results = VK_NULL_HANDLE;
 uint8_t* g_results_ptr = nullptr;
 struct ResultsUse {
@@ -159,7 +161,9 @@ bool results_make() {
     return ok;
 }
 
-bool results_alloc(uint64_t bytes, Upload& out) {
+// `ahead`: for the next submit's use. Its serial is known when that one ends (written_carry); until then: kNotYet.
+constexpr uint64_t kNotYet = UINT64_MAX;
+bool results_alloc(uint64_t bytes, Upload& out, bool ahead = false) {
     if (!results_make()) return false;
     const uint64_t done = frame_completed();
     while (!g_results_uses.empty() && g_results_uses.front().serial <= done) g_results_uses.pop_front();
@@ -180,7 +184,7 @@ bool results_alloc(uint64_t bytes, Upload& out) {
         g_results_full++;
         return false;
     }
-    g_results_uses.push_back({start, start + bytes, frame_recording_serial()});
+    g_results_uses.push_back({start, start + bytes, ahead ? kNotYet : frame_recording_serial()});
     out = {g_results, start, g_results_ptr + start};
     return true;
 }
@@ -258,10 +262,15 @@ It containing(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, 
 struct Carry {
     uint64_t size = 0;
     uint64_t offset = 0;  // in the arena
+    Upload up;            // NX_LEAN_RESULTS: the next submit's region, already filled (`cap` bytes); else null
+    uint64_t cap = 0;
     std::shared_ptr<std::vector<uint8_t>> expect;
     std::shared_ptr<WriteBackLink> link;  // the region's write-back's (also in its WriteBack)
 };
 Span g_carry_span;
+std::map<const uint8_t*, ResultsCheck> g_checks;  // by range start, NX_LEAN_RESULTS
+uint64_t g_carry_round = 0;  // written_carry calls
+uint64_t g_direct = 0;  // carried without the arena, for written_log
 std::map<const uint8_t*, Carry> g_carries;  // the last deferred submit's, by range start
 VkBuffer g_arena = VK_NULL_HANDLE;
 VkDeviceMemory g_arena_memory = VK_NULL_HANDLE;
@@ -336,45 +345,65 @@ bool arena_alloc(uint64_t bytes, uint64_t& at) {
 // A region of this submit for a carried range covering [p, p + size), made from the carry on the GPU; false when it
 // cannot be used (the old path then applies the write-back and waits).
 bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded) {
-    if (g_carries.empty() || !p || !size || !g_arena || !g_carry_span.meets(p, size)) return false;
+    if (g_carries.empty() || !p || !size || !g_carry_span.meets(p, size)) return false;
     WriteBackGuard guard;  // from finding the result pending to linking this region to it
     auto next = g_carries.upper_bound(p);
     if (next == g_carries.begin()) return false;
-    const auto& [lo, k] = *std::prev(next);
+    const auto found = std::prev(next);
+    const auto& [lo, k] = *found;
     if (p < lo || p + size > lo + k.size) return false;
     if (!overlapping(lo, k.size).empty()) return false;       // meets a region of this submit
     if (!frame_write_back_pending(lo, k.size)) return false;  // the result is in guest memory already
-    if (!k.expect || k.expect->size() < k.size || !copy_same(lo, k.expect->data(), k.size)) {
+    ResultsCheck::Part part{0, k.size};
+    ResultsCheck* check = nullptr;
+    if (perf_lean_results() == 1) {
+        if (g_checks.size() > 4096) g_checks.clear();
+        check = &g_checks[lo], part = check->next(k.size, g_carry_round);
+    }
+    if (!k.expect || k.expect->size() < k.size || !copy_same(lo + part.from, k.expect->data() + part.from, part.size)) {
         g_adopt_cpu++;  // the CPU wrote these bytes since: its words must not be lost
+        if (check) check->right = 0;
         return false;
     }
+    if (check) check->right++;
     const uint64_t off = uint64_t(p - lo);
     Region r;
     r.size = k.size;
-    r.cap = std::max(k.size + kTail, off + padded);
-    r.up = alloc_anchored(r.cap, off);
-    std::memset(r.up.ptr + k.size, 0, r.cap - k.size);
+    // The copy made at the end of the last submit, if it can be bound here as it is.
+    const bool direct = k.up.buffer && off + padded <= k.cap && (k.up.offset + off) % bind_align() == 0;
+    if (direct) {
+        r.cap = k.cap, r.up = k.up;
+    } else {
+        r.cap = std::max(k.size + kTail, off + padded);
+        r.up = alloc_anchored(r.cap, off);
+        std::memset(r.up.ptr + k.size, 0, r.cap - k.size);
+    }
     // The GPU's bytes, once the write-back lands: it fills all of this in, and it lands before anything looks here (this
     // region's own write-back comes later, and a merge waits for it in written_bind).
     r.before = snapshot_memory(k.size);
     r.expect = k.expect;
     k.link->before = r.before, k.link->expect = r.expect;
-    draw_end_rendering(cb, 2);
-    VkBufferCopy copy{k.offset, r.up.offset, k.size};
-    p_vkCmdCopyBuffer(cb, g_arena, r.up.buffer, 1, &copy);
-    VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-    p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr,
-                           0, nullptr);
+    if (!direct) {
+        draw_end_rendering(cb, 2);
+        VkBufferCopy copy{k.up.buffer ? k.up.offset : k.offset, r.up.offset, k.size};
+        p_vkCmdCopyBuffer(cb, k.up.buffer ? k.up.buffer : g_arena, r.up.buffer, 1, &copy);
+        VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr,
+                               0, nullptr);
+    }
     dedup_invalidate(lo, k.size);  // copies of these bytes made earlier in the submit are not what it now reads
     g_region_span.add(lo, k.size);
     g_regions.emplace(lo, std::move(r));
     g_adopted++;
+    if (direct) g_carries.erase(found);  // this submit writes to it from here on
     return true;
 }
 
 }  // namespace
+
+bool results_cached(const uint8_t* p) { return g_results_ptr && p >= g_results_ptr && p < g_results_ptr + kResultsBytes; }
 
 Upload results_upload(uint64_t bytes) {
     Upload u;
@@ -752,30 +781,42 @@ void written_carry(VkCommandBuffer cb) {
     const uint64_t serial = frame_recording_serial();
     for (ArenaUse& u : g_arena_uses)
         if (u.producer < serial && u.free_after == UINT64_MAX) u.free_after = serial;
+    for (ResultsUse& u : g_results_uses)
+        if (u.serial == kNotYet) u.serial = serial;
+    g_carry_round++;
     g_carries.clear(), g_carry_span = {};
-    if (g_regions.empty() || !carry_on() || !arena_make()) return;
+    if (g_regions.empty() || !carry_on()) return;
+    const bool lean = perf_lean_results() != 0;
     WriteBackGuard guard;  // reads `before`, which an earlier write-back may fill in
     bool any = false;
     for (auto& [p, r] : g_regions) {
         uint64_t at = 0;
-        if (!r.before || r.before->size() < r.size || !arena_alloc(r.size, at)) {
+        Upload to;
+        const bool known = r.before && r.before->size() >= r.size;
+        if (known && lean && results_alloc(r.cap + kAlign, to, true)) {
+            // Aligned as this submit's copy is: the next one mostly binds it at the same places.
+            const uint64_t shift = (r.up.offset + kAlign - to.offset % kAlign) % kAlign;
+            to.offset += shift, to.ptr += shift;
+            std::memset(to.ptr + r.size, 0, r.cap - r.size);
+            g_direct++;
+        } else if (!known || !arena_make() || !arena_alloc(r.size, at)) {
             g_carry_full++;
             continue;
         }
         if (!any) draw_end_rendering(cb, 2), any = true;
-        VkBufferCopy copy{r.up.offset, at, r.size};
-        p_vkCmdCopyBuffer(cb, r.up.buffer, g_arena, 1, &copy);
+        VkBufferCopy copy{r.up.offset, to.buffer ? to.offset : at, r.size};
+        p_vkCmdCopyBuffer(cb, r.up.buffer, to.buffer ? to.buffer : g_arena, 1, &copy);
         if (!r.expect) r.expect = std::make_shared<std::vector<uint8_t>>(r.before->begin(), r.before->begin() + r.size);
         if (!r.link) r.link = std::make_shared<WriteBackLink>();
         g_carry_span.add(p, r.size);
-        g_carries[p] = Carry{r.size, at, r.expect, r.link};
+        g_carries[p] = Carry{r.size, at, to, r.cap, r.expect, r.link};
         g_carried++, g_carry_bytes += r.size;
     }
     if (!any) return;
-    // What the next submit reads from the arena (later in submission order) waits for these copies.
+    // What the next submit does with these copies (later in submission order) waits for them.
     VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
+    mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0, nullptr,
                            0, nullptr);
 }
@@ -789,14 +830,14 @@ void written_log() {
             (unsigned long long)g_indirect);
     if (g_carried + g_adopted + g_adopt_cpu)
         log("nvn: carried compute results: %llu ranges (%.1f MB), %llu adopted by the next submit, %llu refused (CPU "
-            "writes), %llu not carried (arena full)", (unsigned long long)g_carried, double(g_carry_bytes) / 1e6,
-            (unsigned long long)g_adopted, (unsigned long long)g_adopt_cpu, (unsigned long long)g_carry_full);
+            "writes), %llu not carried (arena full), %llu without the arena", (unsigned long long)g_carried, double(g_carry_bytes) / 1e6,
+            (unsigned long long)g_adopted, (unsigned long long)g_adopt_cpu, (unsigned long long)g_carry_full, (unsigned long long)g_direct);
     if (g_results_full)
         log("nvn: %llu compute ranges in the upload ring: the host-cached memory was full",
             (unsigned long long)g_results_full);
     g_results_full = 0;
     g_shared = g_merged = g_composed = g_indirect = 0;
-    g_carried = g_carry_bytes = g_adopted = g_adopt_cpu = g_carry_full = 0;
+    g_direct = g_carried = g_carry_bytes = g_adopted = g_adopt_cpu = g_carry_full = 0;
 }
 
 }  // namespace nx::nvn::replay
@@ -829,6 +870,15 @@ void apply_write_back(const WriteBack& w) {
         std::memcpy(w.to, w.from, w.size);
         if (next_before) std::memcpy(next_before->data(), w.to, w.size);
         if (next_expect) std::memcpy(next_expect->data(), w.to, w.size);
+        g_wb_ns += plat::monotonic_ns() - t0;
+        return;
+    }
+    // NX_LEAN_RESULTS: nothing is copied but what changed. `before` becomes the GPU's bytes on the way, and is then what
+    // the next submit's region wants as its own. Only from cached memory: see below.
+    if (perf_lean_results() && replay::results_cached(w.from)) {
+        const uint64_t changed = apply_results(w.from, w.before->data(), w.to, next_expect ? next_expect->data() : nullptr, w.size);
+        if (next_before) std::swap(*w.before, *w.next->before);
+        g_wb_changed += changed;
         g_wb_ns += plat::monotonic_ns() - t0;
         return;
     }

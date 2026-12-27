@@ -484,6 +484,9 @@ int perf_skip_hidden();          // NX_SKIP_HIDDEN: 0, 1, or 2 with the shadow m
 bool perf_clears_v2();           // NX_CLEARS_V2 (nvn_clears.cpp)
 bool perf_trail_off();           // no hang diagnosis for now (nvn_gpu_trail.cpp)
 bool perf_keep_trusted();        // NX_KEEP_UPLOADS=2
+int perf_lookups();              // NX_DIRECT_LOOKUPS: 0 the shaders as translated, 1 all of it, 2 without shared rows
+bool perf_compares_lookups();     // the power test: every pipeline is made for all of them
+int perf_lean_results();         // NX_LEAN_RESULTS: 0 off, 1 on, 2 with every byte checked in every submit (nvn_written.cpp)
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
 void worker_finish();
 // guest NVNtexture* of a window texture; crop: the part shown (x, y, w, h; w 0: all), scaled to the window.

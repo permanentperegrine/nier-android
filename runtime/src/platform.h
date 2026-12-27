@@ -37,6 +37,8 @@ int64_t current_thread_id();  // the host OS thread id
 // (tools/android_profile_report.py --log). stack_lo, stack_hi: the thread's own stack (thread_stack, on that thread).
 void profile_log(int64_t tid, uint64_t stack_lo, uint64_t stack_hi, int seconds);
 void thread_stack(uint64_t& lo, uint64_t& hi);
+// Every thread of the process instead, only where each is and who called it (no stack is read: guest threads have their own).
+void profile_threads_log(int seconds);
 // Samples the given threads (thread CPU time, 1 kHz) for `seconds`: host pc, a few host frames and the guest lr
 // (read through guest_lr[k], the thread's x30). Writes one line per sample to `path`:
 //   <tid> <guest lr> <module>:<offset> [<module>:<offset> ...]   (host pc first, then callers)

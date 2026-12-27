@@ -86,21 +86,25 @@ VkShaderStageFlags stage_bit(ShaderStage s) {
                                         : VK_SHADER_STAGE_COMPUTE_BIT;
 }
 
+// How the shaders of the modules made now are written: what is on, unless the replay thread is making them for later.
+int g_way_ahead = -1;
+int shader_way() { return g_way_ahead >= 0 ? g_way_ahead : perf_lookups(); }
+
 // `kinds`: per vertex input location, 0 float or the integer kind of its attribute format (vertex_int_kind).
 // `unwritten`: fragment input locations the vertex stage does not write (default_unwritten_inputs).
 VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, uint32_t unwritten = 0) {
-    static std::map<std::tuple<const ShaderInfo*, std::string, uint32_t>, VkShaderModule> cache;
+    static std::map<std::tuple<const ShaderInfo*, std::string, uint32_t, int>, VkShaderModule> cache;
     // The integer-vertex-input patch (skinned models' bone indices; without it Metal refuses every character's
     // pipeline, DEBUG.md #25/#26). NX_INT_ATTRIBS=0 turns it off.
     static const char* int_env = std::getenv("NX_INT_ATTRIBS");
     static const bool off = int_env && int_env[0] == '0';
     std::string k = kinds && !off ? std::string(reinterpret_cast<const char*>(kinds), 16) : std::string(16, '\0');
-    auto& m = cache[{s, k, unwritten}];
+    auto& m = cache[{s, k, unwritten, shader_way()}];
     if (!m) {
         const uint64_t module_t0 = plat::monotonic_ns();
         bool is_patched = false;
         const uint8_t* int_kinds = k != std::string(16, '\0') ? reinterpret_cast<const uint8_t*>(k.data()) : nullptr;
-        std::vector<uint32_t> code = patched_spirv(s, int_kinds, unwritten, &is_patched);
+        std::vector<uint32_t> code = patched_spirv(s, int_kinds, unwritten, &is_patched, shader_way());
         if (s->stage == ShaderStage::Vertex && uw_on()) {  // NX_ULTRAWIDE: gl_Position.x * spec constant 0
             std::vector<uint32_t> scaled;
             if (patch_x_scale(code, scaled)) code.swap(scaled);
@@ -515,19 +519,33 @@ std::string serialize_build(const PipeBuild& b) {
 }
 
 // Replay-thread state: pipelines by canonical key, and compiles in flight.
-std::unordered_map<PKey, VkPipeline, ByteKeyHash> g_canon;
-std::unordered_map<PKey, std::shared_ptr<PipeTask>, ByteKeyHash> g_inflight;
+// Once for each way of writing the shaders (perf_lookups), which the player and the power test change while the game runs.
+constexpr int kWays = 3;
+std::unordered_map<PKey, VkPipeline, ByteKeyHash> g_canons[kWays];
+std::unordered_map<PKey, std::shared_ptr<PipeTask>, ByteKeyHash> g_inflights[kWays];
+std::vector<const PKey*> g_made;  // the keys of all of them, as they came; one may be in it once for each way
 size_t g_prewarm_inflight = 0;
 
+void made(int way, const PKey& key, VkPipeline p) {
+    if (const auto [it, first] = g_canons[way].emplace(key, p); first) g_made.push_back(&it->first);
+}
+
+size_t inflight() {
+    size_t n = 0;
+    for (const auto& m : g_inflights) n += m.size();
+    return n;
+}
+
 void adopt_finished() {
-    for (auto it = g_inflight.begin(); it != g_inflight.end();) {
-        if (it->second->state.load() == 2) {
-            g_canon.emplace(it->first, it->second->pipeline);
-            it = g_inflight.erase(it);
-        } else {
-            ++it;
+    for (int way = 0; way < kWays; way++)
+        for (auto it = g_inflights[way].begin(); it != g_inflights[way].end();) {
+            if (it->second->state.load() == 2) {
+                made(way, it->first, it->second->pipeline);
+                it = g_inflights[way].erase(it);
+            } else {
+                ++it;
+            }
         }
-    }
 }
 
 PKey bytes_of(const PipelineKey& k) {
@@ -548,6 +566,9 @@ bool async_skip() {
 
 // The pipeline for a canonical key: built, in flight (waited for, or null under async_skip), or compiled now.
 VkPipeline pipeline_for(const PipelineKey& canon, const ProgramLayout& layout, bool* pending) {
+    const int way = perf_lookups();
+    auto &g_canon = g_canons[way];
+    auto &g_inflight = g_inflights[way];
     PKey ck = bytes_of(canon);
     if (auto it = g_canon.find(ck); it != g_canon.end()) {
         note_pipeline_alias();
@@ -561,7 +582,7 @@ VkPipeline pipeline_for(const PipelineKey& canon, const ProgramLayout& layout, b
             t->wait();
             note_pipeline_waited(plat::monotonic_ns() - t0);
         }
-        g_canon.emplace(ck, t->pipeline);
+        made(way, ck, t->pipeline);
         g_inflight.erase(ck);
         return t->pipeline;
     }
@@ -575,7 +596,7 @@ VkPipeline pipeline_for(const PipelineKey& canon, const ProgramLayout& layout, b
         return *pending = true, VK_NULL_HANDLE;
     }
     VkPipeline p = compile(*build);
-    g_canon.emplace(ck, p);
+    made(way, ck, p);
     return p;
 }
 
@@ -584,8 +605,12 @@ VkPipeline pipeline_for(const PipelineKey& canon, const ProgramLayout& layout, b
 VkPipeline graphics_pipeline(const PipelineKey& key, const ProgramLayout& layout) {
     // By the key's bytes, as before, but hashed (nvn_pipeline.h) instead of a ~700-byte std::string built and
     // compared down a tree per draw; and the last entry first: consecutive draws mostly share their state.
-    static std::unordered_map<PKey, VkPipeline, ByteKeyHash> cache;
+    static std::unordered_map<PKey, VkPipeline, ByteKeyHash> caches[kWays];
     static const std::pair<const PKey, VkPipeline>* last = nullptr;  // entries are never erased
+    static int last_way = 0;
+    const int way = perf_lookups();
+    auto& cache = caches[way];
+    if (way != last_way) last = nullptr, last_way = way;
     if (last && std::memcmp(&key, last->first.b, sizeof key) == 0) return last->second;
     PKey k = bytes_of(key);
     if (auto it = cache.find(k); it != cache.end()) return (last = &*it)->second;
@@ -621,16 +646,44 @@ VkPipeline graphics_pipeline(const PipelineKey& key, const ProgramLayout& layout
     return (last = &*cache.emplace(k, p).first)->second;
 }
 
+// On a worker.
+static void make_ahead(int way, const PipelineKey& key) {
+    std::vector<const ShaderInfo*> stages{key.vs};
+    if (key.fs) stages.push_back(key.fs);
+    auto t = std::make_shared<PipeTask>();
+    g_way_ahead = way;
+    t->build = prepare_graphics_pipeline(key, program_layout(stages));
+    g_way_ahead = -1;
+    g_inflights[way].emplace(bytes_of(key), t);
+    enqueue(t);
+}
+
+// The power test goes from one way of writing the shaders to another: what one of them has drawn with is made for the
+// others too, a few in each submit, instead of all of it with the first frame that needs it.
+static void make_other_ways() {
+    static size_t cursors[kWays] = {};
+    const uint64_t t0 = plat::monotonic_ns();
+    for (int way = 0; way < kWays; way++)
+        for (size_t& at = cursors[way]; at < g_made.size() && inflight() < 32 && plat::monotonic_ns() - t0 < 1000000; at++) {
+            const PKey& k = *g_made[at];
+            if (g_canons[way].count(k) || g_inflights[way].count(k)) continue;
+            PipelineKey key;
+            std::memcpy(&key, k.b, sizeof key);
+            if (key.vs) make_ahead(way, key);
+        }
+}
+
 // Once per submit (replay thread): collect finished compiles, and start the pipelines of earlier sessions
 // (pipelines_*.keys) whose shaders the game has loaded by now.
 void pipeline_warm_step() {
     adopt_finished();
-    g_prewarm_inflight = g_inflight.size();
+    g_prewarm_inflight = inflight();
     static const bool on = [] {
         const char* e = std::getenv("NX_PIPE_PREWARM");
         return !(e && e[0] == '0') && pool().threads > 0;
     }();
     if (!on) return;
+    if (perf_compares_lookups()) make_other_ways();
     static size_t cursor = 0;
     static bool loaded = false;
     static std::vector<WarmRec> recs;
@@ -658,18 +711,14 @@ void pipeline_warm_step() {
         PipelineKey key = r.key;
         key.vs = vs, key.fs = fs;
         PKey ck = bytes_of(key);
-        if (g_canon.count(ck) || g_inflight.count(ck)) continue;
-        std::vector<const ShaderInfo*> stages{vs};
-        if (fs) stages.push_back(fs);
-        auto t = std::make_shared<PipeTask>();
-        t->build = prepare_graphics_pipeline(key, program_layout(stages));
-        g_inflight.emplace(ck, t);
-        enqueue(t);
+        const int way = perf_lookups();
+        if (g_canons[way].count(ck) || g_inflights[way].count(ck)) continue;
+        make_ahead(way, key);
         g_prewarm_inflight++;
         note_pipeline_prewarmed();
     }
     // Count the ones that finished (adopt_finished erased them from g_inflight): recompute the in-flight count.
-    g_prewarm_inflight = g_inflight.size();
+    g_prewarm_inflight = inflight();
 }
 
 
@@ -1159,8 +1208,8 @@ VkImageView sampled_view(VkCommandBuffer cb, uint64_t texture, const ImageShape&
 }
 
 VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgramLayout& layout) {
-    static std::map<std::pair<const ShaderInfo*, VkPipelineLayout>, VkPipeline> cache;
-    auto& p = cache[{cs, layout.layout}];
+    static std::map<std::tuple<const ShaderInfo*, VkPipelineLayout, int>, VkPipeline> cache;
+    auto& p = cache[{cs, layout.layout, shader_way()}];
     if (!p) {
         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};

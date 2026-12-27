@@ -136,6 +136,7 @@ Upload written_bind(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_
 bool written_read(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, Upload& out);
 // `bytes` the GPU writes and the CPU reads back once the submit is done: host-cached memory, else upload memory.
 Upload results_upload(uint64_t bytes);
+bool results_cached(const uint8_t* p);  // in that memory
 Upload read_upload(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align);  // or dedup
 bool written_overlaps(const uint8_t* p, uint64_t size);
 // A draw's storage binding over a written region (it may write the copy): counted as written_bind calls are, so a

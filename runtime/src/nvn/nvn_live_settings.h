@@ -25,6 +25,8 @@ enum class Live : int {
     HideMinimap,  // NX_HIDE_MINIMAP
     ShowFps,      // NX_SHOW_FPS
     Upscale,      // NX_UPSCALE
+    Lookups,      // NX_DIRECT_LOOKUPS
+    LeanResults,  // NX_LEAN_RESULTS
     kCount
 };
 

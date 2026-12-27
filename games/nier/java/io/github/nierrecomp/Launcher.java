@@ -545,6 +545,10 @@ public class Launcher extends Activity {
                 "Direct lookups in the shaders", new String[] {"0", "1"},
                 new String[] {"Desactivadas (para comparar)", "Activadas (normal; misma imagen, menos trabajo para la GPU)"},
                 new String[] {"Off (to compare)", "On (normal; same picture, less work for the GPU)"}, 1));
+        options.add(new Option("NX_LEAN_RESULTS", "Copiar las listas de luces una sola vez",
+                "Copy the light lists only once", new String[] {"0", "1"},
+                new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos copias en memoria)"},
+                new String[] {"Off (to compare)", "On (normal; same picture, fewer copies in memory)"}, 1));
         options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
                 "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1", "2"},
                 new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)",
@@ -556,11 +560,11 @@ public class Launcher extends Activity {
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
         options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2", "3", "4"},
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
-                        "Consumo (baja una parte de la imagen cada 12 s y mide el consumo; quieto y sin cargador)",
+                        "Consumo (desactiva una mejora distinta cada 12 s y mide el consumo; quieto y sin cargador)",
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)",
                         "General (no cambia ni mide nada; para marcar momentos en el registro)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
-                        "Power (turns one part down every 12 s and measures the watts; stand still, on battery)",
+                        "Power (turns another improvement off every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes and measures nothing; for marking moments in the log)"}, 0));
         return options;

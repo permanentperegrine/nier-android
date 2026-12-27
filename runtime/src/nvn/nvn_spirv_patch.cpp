@@ -618,7 +618,7 @@ uint32_t unwritten_inputs(const ShaderInfo* vs, const ShaderInfo* fs) {
     return mask;
 }
 
-std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, uint32_t unwritten, bool* int_inputs) {
+std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, uint32_t unwritten, bool* int_inputs, int lookups) {
     std::vector<uint32_t> code = s->spirv, next;  // each pass reads `code` and leaves its result in `next`
     if (strip_interlock(code, next)) code.swap(next);
     bool is_int = kinds && patch_int_inputs(code, kinds, next);
@@ -635,18 +635,14 @@ std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, u
         log("nvn/vk: shader %s: inputs %#x not written by the vertex stage%s", s->hash.c_str(), unwritten,
             ok ? " read (0, 0, 0, 1)" : ", left as they are");
     }
-    static const bool direct_lookups = [] {
-        const char* e = std::getenv("NX_DIRECT_LOOKUPS");
-        const bool on = !(e && e[0] == '0');
-        log("nvn/vk: direct lookups in the shaders: %s", on ? "on" : "off");
-        return on;
-    }();
-    if (direct_lookups) {
-        uint32_t left = 0;
+    if (lookups) {  // NX_DIRECT_LOOKUPS
+        uint32_t left = 0, shared = 0;
         if (const uint32_t fixed = fix_components(code, next, &left)) {
             code.swap(next);
+            if (lookups == 1 && (shared = share_rows(code, next))) code.swap(next);
             static int logged = 0;
-            if (logged++ < 40) log("nvn/vk: shader %s: %u lookups made direct, %u left", s->hash.c_str(), fixed, left);
+            if (logged++ < 40)
+                log("nvn/vk: shader %s: %u lookups made direct, %u left; %u read with the rest of their row", s->hash.c_str(), fixed, left, shared);
         }
     }
     if (clamp_uniform_indices(code, next, nullptr)) code.swap(next);
