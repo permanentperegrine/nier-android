@@ -6,7 +6,7 @@ The release is one APK, built with `android/build_nier_apk.sh --public`:
 - signed with the release key. The key and its password are **not** in this repository. Android only takes an update that is
   signed with the same key, so losing it means that everyone has to uninstall;
 - without the recordings of the game's code, texts and memory (CMake `NX_PUBLIC`): they must not end up in the logs that
-  players post. The tests stay, behind "Developer options".
+  players post. The tests stay, hidden until the "Debug" category shows them.
 
 It keeps `nx.log`, unlike `--release` (`NX_RELEASE`). That one also changes a few other things, and was never played with
 this fork.

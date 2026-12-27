@@ -70,8 +70,8 @@ import java.util.Map;
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu). Off by default
  *   speed settings  several of these at once, as on the AYN Thor that this was measured on (THOR)
- *   developer options  DEVELOPER=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default in the
- *               build for others (Release), and then no performance test runs
+ *   debug  DEBUG_TOOLS=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default, and
+ *               then no performance test runs
  *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
  *               A swipe from the right edge of the screen opens that menu either way
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
@@ -173,7 +173,7 @@ public class Launcher extends Activity {
                     "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
-            TESTS = new Category("Pruebas y registros", "Tests and logs", "DEVELOPER", "NX_PERF_TEST", "NX_GPU_TRAIL_SPLIT");
+            TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_GPU_TRAIL_SPLIT");
     static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, TESTS};
 
     final List<Option> options = new ArrayList<>();
@@ -639,21 +639,19 @@ public class Launcher extends Activity {
                         "Power (turns another improvement off every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes nothing; marking a moment records what the threads do for 20 s)"}, 0));
-        options.add(new Option(DEVELOPER, "Opciones de desarrollador", "Developer options", new String[] {"0", "1"},
-                new String[] {"Ocultas", "Visibles (pruebas, y ajustes para buscar fallos)"},
-                new String[] {"Hidden", "Shown (tests, and settings for finding faults)"}, Release.PUBLIC ? 0 : 1));
+        options.add(new Option(DEVELOPER, "Mostrar las pruebas de rendimiento y los ajustes para comparar", "Show performance tests and settings to compare",
+                new String[] {"0", "1"}, new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
         return options;
     }
 
-    static final String DEVELOPER = "DEVELOPER", TEST = "NX_PERF_TEST";
-    // Shown only with the developer options: the tests, and what gives the same picture either way or was not worth it.
+    static final String DEVELOPER = "DEBUG_TOOLS", TEST = "NX_PERF_TEST";
+    // Shown only when the debug category says so (DEBUG_TOOLS): the tests, and what gives the same picture either way or was not worth it.
     static final List<String> FOR_DEVELOPERS = java.util.Arrays.asList(TEST, "NX_COPY_THREADS", "NX_PASS_TRIM", "NX_CLEARS_V2", "NX_IMAGE_STORAGE",
             "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_STILL_LIGHT", "NX_QUICK_WAKE", "NX_LEAN_RESULTS");
 
-    /** Whether the developer options are shown, by config.txt's lines. */
+    /** Whether those are shown, by config.txt's lines. */
     static boolean developer(Map<String, String> config) {
-        String v = config.get(DEVELOPER);
-        return v == null ? !Release.PUBLIC : v.equals("1");
+        return "1".equals(config.get(DEVELOPER));
     }
 
     private final Map<Option, View> rows = new LinkedHashMap<>();
@@ -710,6 +708,13 @@ public class Launcher extends Activity {
     }
 
     private void startGame() {
+        // Hidden, no test runs that was left on before; also when this launcher is skipped.
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        if (!developer(now) && !"0".equals(now.get(TEST)) && now.containsKey(TEST)) {
+            now.put(TEST, "0");
+            writeConfig(file, now);
+        }
         prefs().edit().putBoolean("starting", true).commit();  // on the disk before anything can go wrong
         startActivity(new Intent(this, GameActivity.class));
     }

@@ -18,7 +18,7 @@ import java.util.Map;
  * place in view that a test is for: the performance test, one tap for each and only for this session (the next start has the
  * launcher's again), and the export of the logs. The launcher's settings unfold below, in its categories,
  * one of them open at a time; those that do not change at once (runtime nvn_live_settings.h) say so. They go into config.txt as from the launcher.
- * Without the launcher's developer options there are no tests here. The game goes on meanwhile.
+ * The tests are there only when the debug category shows them (Launcher.DEVELOPER). The game goes on meanwhile.
  */
 final class GameMenu extends ScrollView {
     private static final int PAPER = SecondScreen.Panel.PAPER, BAR = SecondScreen.Panel.BAR, INK = SecondScreen.Panel.INK;
@@ -30,7 +30,7 @@ final class GameMenu extends ScrollView {
             "NX_LEAN_RESULTS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS",
             "NX_STILL_LIGHT", "NX_QUICK_WAKE");
     // Not a setting of its own (Launcher.setFastest), and one with a place of its own here.
-    private static final List<String> LEFT_OUT = java.util.Arrays.asList("SPEED_SETTINGS", TEST, Launcher.DEVELOPER);
+    private static final List<String> LEFT_OUT = java.util.Arrays.asList("SPEED_SETTINGS", TEST);
     private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
@@ -227,7 +227,8 @@ final class GameMenu extends ScrollView {
         final TextView value = text(t(o.labelsEs[o.pick], o.labelsEn[o.pick]), 2.8f, INK);
         value.setTypeface(Typeface.DEFAULT_BOLD);
         both.addView(value);
-        if (!live) both.addView(text(t("Cambia con el próximo inicio del juego", "Changes with the next start of the game"), 2.4f, INK));
+        final boolean shows = o.key.equals(Launcher.DEVELOPER);  // only what is in this menu
+        if (!live && !shows) both.addView(text(t("Cambia con el próximo inicio del juego", "Changes with the next start of the game"), 2.4f, INK));
         LinearLayout.LayoutParams p = wideRow();
         p.topMargin = unit;
         list.addView(both, p);
@@ -237,6 +238,16 @@ final class GameMenu extends ScrollView {
                 String before = o.values[o.pick];
                 o.pick = (o.pick + 1) % o.values.length;
                 String says = t(o.labelsEs[o.pick], o.labelsEn[o.pick]);
+                if (shows) {
+                    if (!keep(o)) {
+                        value.setText(says + " " + t("(no se pudo guardar)", "(could not be saved)"));
+                        return;
+                    }
+                    if (o.pick == 0 && Live.testMode() > 0) Live.set(TEST, "0");  // none goes on that nobody could see
+                    fill();
+                    if (o.pick == 1) scrollTo(0, 0);  // to the tests
+                    return;
+                }
                 boolean waits = !live || Live.set(o.key, o.values[o.pick]) != Live.NOW;
                 if (!keep(o)) says += " " + t("(no se pudo guardar)", "(could not be saved)");
                 // The runtime notes what changes at once.
@@ -252,6 +263,7 @@ final class GameMenu extends ScrollView {
         Map<String, String> config = Launcher.readConfig(file());
         if (config.isEmpty()) return false;  // not readable: nothing is to be lost
         config.put(o.key, o.values[o.pick]);
+        if (o.key.equals(Launcher.DEVELOPER) && o.pick == 0) config.put(TEST, "0");
         if (o.key.equals("RESOLUTION") || o.key.equals("GRAPHICS")) Launcher.derive(config);
         return Launcher.writeConfig(file(), config);
     }

@@ -62,7 +62,8 @@ final class Lang {
         put("Controls", "Commandes", "Steuerung", "Comandi", "Controles", "操作", "조작", "操作", "操作");
         put("Second screen", "Second écran", "Zweiter Bildschirm", "Secondo schermo", "Segunda tela", "2画面目", "보조 화면", "第二屏幕", "第二螢幕");
         put("Advanced performance", "Performances avancées", "Erweiterte Leistung", "Prestazioni avanzate", "Desempenho avançado", "高度なパフォーマンス", "고급 성능", "高级性能", "進階效能");
-        put("Tests and logs", "Tests et journaux", "Tests und Protokolle", "Test e registri", "Testes e registros", "テストとログ", "테스트 및 로그", "测试与日志", "測試與記錄");
+        put("Debug", "Débogage", "Fehlersuche", "Debug", "Depuração", "デバッグ", "디버그", "调试", "偵錯");
+        put("Show performance tests and settings to compare", "Afficher les tests de performances et les réglages à comparer", "Leistungstests und Einstellungen zum Vergleichen anzeigen", "Mostra test delle prestazioni e impostazioni da confrontare", "Mostrar testes de desempenho e ajustes para comparar", "性能テストと比較用の設定を表示", "성능 테스트 및 비교용 설정 표시", "显示性能测试和对比用设置", "顯示效能測試和比較用設定");
         put("Saves and mods", "Sauvegardes et mods", "Spielstände und Mods", "Salvataggi e mod", "Saves e mods", "セーブデータとMod", "저장 데이터 및 모드", "存档与模组", "存檔與模組");
         put("Changes with the next start of the game", "Prend effet au prochain démarrage du jeu", "Gilt ab dem nächsten Start des Spiels", "Cambia dal prossimo avvio del gioco", "Muda no próximo início do jogo", "次回のゲーム起動時に反映", "다음 게임 시작부터 적용", "下次启动游戏时生效", "下次啟動遊戲時生效");
         // Options
