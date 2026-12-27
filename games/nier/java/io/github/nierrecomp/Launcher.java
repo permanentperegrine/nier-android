@@ -647,7 +647,7 @@ public class Launcher extends Activity {
 
     static final String DEVELOPER = "DEVELOPER", TEST = "NX_PERF_TEST";
     // Shown only with the developer options: the tests, and what gives the same picture either way or was not worth it.
-    static final List<String> FOR_DEVELOPERS = java.util.Arrays.asList(TEST, "NX_COPY_THREADS", "NX_PASS_TRIM", "NX_CLEARS_V2",
+    static final List<String> FOR_DEVELOPERS = java.util.Arrays.asList(TEST, "NX_COPY_THREADS", "NX_PASS_TRIM", "NX_CLEARS_V2", "NX_IMAGE_STORAGE",
             "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_STILL_LIGHT", "NX_QUICK_WAKE", "NX_LEAN_RESULTS");
 
     /** Whether the developer options are shown, by config.txt's lines. */
