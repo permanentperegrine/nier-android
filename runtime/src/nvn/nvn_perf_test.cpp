@@ -311,11 +311,12 @@ int perf_test_mode() { return live(Live::Test); }
 
 // For a mark of the player's (games/nier/live.cpp), from any thread: what was on before `at` and until now, a line each.
 static void profile_threads(int seconds);
+static std::atomic<bool> g_log_passes{false};  // the general test: the passes' times since the last mark, by the replay's thread
 void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
     uint32_t w = 0, h = 0;
     gpu_busy_scene_size(w, h);
     log("%s: %s test; the 3D scene at %ux%u; the player's settings: %s", prefix, kTests[live(Live::Test)], w, h, live_text().c_str());
-    if (live(Live::Test) == 4) profile_threads(20);  // the general test: the player says when, such as in a fight
+    if (live(Live::Test) == 4) g_log_passes = true, profile_threads(20);  // the general test: the player says when, such as in a fight
     if (!test_on()) return;
     const uint64_t now = plat::monotonic_ns();
     const auto seconds = [&](uint64_t t) { return (double(t) - double(at)) / 1e9; };
@@ -323,7 +324,7 @@ void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
         log("%s: %+.1f to %+.1f s: %s test, %s", prefix, seconds(s.from), seconds(s.to), power_test() ? "power" : "speed",
             step_name(s.setting));
 }
-bool perf_time_passes() { return test_on() && !power_test() && g_variant == 2 && counted(); }
+bool perf_time_passes() { return live(Live::Test) == 4 || test_on() && !power_test() && g_variant == 2 && counted(); }
 
 static void step();
 
@@ -355,6 +356,7 @@ static void take_changes() {
         g_variant = 0, g_step = g_step_from = g_step_frames = g_last_begin = g_profile_until = 0;
         g_busy = g_profiled = false;
         g_history.clear();
+        gpu_trail_clear_times();
         plat::perf_hint_share(100);
         flicker_restart();
     }
@@ -362,6 +364,7 @@ static void take_changes() {
 
 void perf_begin_submit() {
     take_changes();
+    if (g_log_passes.exchange(false)) gpu_trail_log_times(), gpu_trail_clear_times();
     if (test_on()) step(), g_history.note(g_variant, plat::monotonic_ns());
     hle_short_calls(perf_lean_calls());
     kernel_quick_wake(perf_quick_wake());

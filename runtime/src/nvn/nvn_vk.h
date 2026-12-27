@@ -420,6 +420,7 @@ void gpu_trail_report();
 // Once the slot's fences passed: how long each pass took, for the performance test (nvn_perf_test.cpp).
 void gpu_trail_retired(uint32_t slot);
 void gpu_trail_log_times();
+void gpu_trail_clear_times();
 void gpu_busy_part_begin(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_part_end(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t replay_ns);

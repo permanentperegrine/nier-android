@@ -204,7 +204,7 @@ void gpu_trail_retired(uint32_t slot) {
     if (slot >= kSlots || !g_trails[slot].timed) return;
     Trail& t = g_trails[slot];
     t.timed = false;
-    if (t.marks.size() < 2 || t.draws.size() < 600) return;  // busy frames only, as in the test's averages
+    if (t.marks.size() < 2 || t.draws.size() < (perf_test_on() ? 600 : 200)) return;  // as in the test's averages: busy frames only, in the general one all of play
     std::vector<uint64_t> r(t.marks.size());
     if (p_vkGetQueryPoolResults(vk_device(), t.pool, 0, uint32_t(r.size()), r.size() * 8, r.data(), 8,
                                 VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
@@ -220,6 +220,10 @@ void gpu_trail_retired(uint32_t slot) {
         PassTime& p = times.passes[t.marks[k].what() + (most ? ", fs " + most->hash : "")];
         p.ticks += r[k + 1] > r[k] ? r[k + 1] - r[k] : 0, p.passes++, p.draws += to - from;
     }
+}
+
+void gpu_trail_clear_times() {
+    for (Times& t : g_times) t = {};
 }
 
 void gpu_trail_log_times() {
