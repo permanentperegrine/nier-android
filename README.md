@@ -140,11 +140,12 @@ How it was done: [THOR-2612.md](docs/nvn/android-perf/THOR-2612.md).
 
 ## What to expect
 
-One person has played this, on one AYN Thor Max, through the prologue, the City Ruins and the desert, up to the entrance of the amusement park. Later parts of the
+One person has played this, on one AYN Thor Max, through the prologue, the City Ruins, the desert and the amusement park, up to Pascal's village. Later parts of the
 game, other devices and other versions of the game are untested.
 
 - **Versions:** update 1.0.3 of the US and the Asian release. They have the same program; it was played with the Asian one.
   With another region's the game may run, but the companion screen may not be able to change anything.
+- **The big objective marker** on the companion map can disappear and come back as the map turns or you get close to it.
 - **Switching between pods** was never tried with more than one pod.
 - **"AYN Thor and similar"** includes experimental settings. If something looks wrong or the game hangs, go back to "Normal".
 - The companion screen's own words are in English. The names of items, quests and weapons are in the game's language.
