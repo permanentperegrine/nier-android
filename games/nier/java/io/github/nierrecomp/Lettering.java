@@ -66,6 +66,11 @@ final class Lettering {
                 line(p, x, -5, 113, 40, 0, 85, 113);
                 line(p, x, 12, 67, 68, 67);
                 return 80;
+            case 'D':
+                line(p, x, 28, t, 0, t, 0, b, 28, b);
+                p.cubicTo(x + 54, b, x + 68, 78, x + 68, 50);
+                p.cubicTo(x + 68, 22, x + 54, t, x + 28, t);
+                return 68;
             case 'E':
                 line(p, x, 60, t, 0, t, 0, b, 60, b);
                 line(p, x, 0, 48, 55, 48);

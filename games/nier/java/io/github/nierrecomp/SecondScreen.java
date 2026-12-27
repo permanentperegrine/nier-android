@@ -27,6 +27,7 @@ final class SecondScreen extends Presentation {
     private Logo logo;
     private Grid grid;
     private Marker marker;
+    private boolean shortcut;  // the touch began on one of the buttons beside the map
     Runnable whenBack;  // Back, should it come here and not to the game's window; null: it does nothing
 
     SecondScreen(Context context, Display display) { super(context, display, THEME); }
@@ -92,8 +93,9 @@ final class SecondScreen extends Presentation {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         // During a performance test, a finger held anywhere, whatever is shown, marks the moment in the log. The rest
-        // of that touch is no tap.
-        if (marker.touch(e)) {
+        // of that touch is no tap. Not on the buttons beside the map, where holding means something else.
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) shortcut = panel.onShortcuts(e.getX(), e.getY());
+        if (!shortcut && marker.touch(e)) {
             if (!marker.ended) {
                 marker.ended = true;
                 MotionEvent end = MotionEvent.obtain(e);
@@ -520,6 +522,7 @@ final class SecondScreen extends Presentation {
 
         void pick(int k) {
             tab = k;
+            closeShortcut();
             chosen = null;
             slot = -1;
             pod = null;
@@ -530,6 +533,7 @@ final class SecondScreen extends Presentation {
         /** Ends what the fingers were at: they no longer reach the panel. */
         void letGo() {
             chosen = null;
+            closeShortcut();
             span = 0;
             pinched = dragging = true;
             invalidate();
@@ -559,6 +563,7 @@ final class SecondScreen extends Presentation {
             float u = u(), room = tabRight(0) - tabLeft(0) - 4.6f * u;
             names = u > 0 && room > 0 ? new Lettering(TABS, 2.6f * u, room, 11, 36) : null;
             titles = u > 0 ? new Lettering(TABS, 6.6f * u, getWidth() - 8 * u, 11, 50) : null;
+            shortcutNames = u > 0 ? new Lettering(SHORTCUTS, 2.2f * u, (SHORTCUT - 5) * u, 11, 36) : null;
         }
 
         private float listTop() { return 35 * u(); }
@@ -718,6 +723,7 @@ final class SecondScreen extends Presentation {
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             float x = e.getX(), y = e.getY();
+            if (tab == 0 && touchShortcuts(e)) return true;
             if (tab == 0 && pinch(e)) return true;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -922,7 +928,10 @@ final class SecondScreen extends Presentation {
             String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
             if (s.isEmpty() && tab == 3 && canChange()) s = slot < 0 ? "Tap a slot to change it" : "Now tap a weapon";
             if (s.isEmpty() && tab == 4 && skillList == 0 && canChange() && live.pods.size() > 1) s = pod == null ? "Tap a pod to change it" : "Now tap a program";
-            if (tab == 0) label(c, s);
+            if (tab == 0) {
+                label(c, s);
+                shortcuts(c);
+            }
             else c.drawText(s, w - 4 * u - text.measureText(s), 28 * u, text);
         }
 
@@ -943,9 +952,9 @@ final class SecondScreen extends Presentation {
             }
         }
 
-        // The map in a frame like the game's, over the whole width.
+        // The map in a frame like the game's, with the buttons on its right.
         private void map(Canvas c) {
-            float u = u(), left = 6 * u, top = 19 * u, right = getWidth() - left, bottom = getHeight() - 10 * u;
+            float u = u(), left = 6 * u, top = 19 * u, right = shortcutLeft() - 3.6f * u, bottom = getHeight() - 10 * u;
             place.set(left, top, right, bottom);
             Live.OwnMap.Quad[] quads = own.frame;
             android.graphics.Bitmap picture = own.seen ? null : minimap.picture;
@@ -1003,6 +1012,399 @@ final class SecondScreen extends Presentation {
                 float x = k % 2 == 0 ? left - m : right + m, y = k < 2 ? top - m : bottom + m;
                 c.drawRect(x - s, y - s, x + s, y + s, fill);
             }
+        }
+
+        // The buttons beside the map. A tap uses the item, or takes the other weapon set or the pod's next program; holding one
+        // opens a list over the map, to choose from. A swipe on the pod's goes to the next pod.
+        static final String[] SHORTCUTS = {"POD", "WEAPON", "ITEM"};
+        static final int POD = 0, WEAPON = 1, ITEM = 2;
+        private static final float SHORTCUT = 20;  // their width
+        private static final float LIST = 50, LIST_ROW = 8.6f, SET_ROW = 17;
+        private static final long HOLD = 450;     // ms
+        private static final long AGAIN = 500;    // ms in which a second tap does not use another item
+        private static final long ANSWER = 1500;  // ms that the game may take to show what was asked for
+        private Lettering shortcutNames;
+        private int pressed = -1;    // the button under the finger, -1: none
+        private int opened = -1;     // the button whose list is open, -1: none
+        private boolean ours;        // the touch began on the buttons or the list: nothing of it is for the map
+        private boolean held;        // it has opened a list
+        private float listScroll;
+        private long used = -AGAIN;  // when the last item was
+        private String aimed;        // the number of the pod that the button is for, null: the first
+        // What was asked for and is not in the state yet, so that a quick second tap goes on from there; null: nothing.
+        private String askedSet, askedProgram, askedPod;
+        private long askedSetAt, askedProgramAt;
+
+        private float shortcutLeft() { return getWidth() - (4 + SHORTCUT) * u(); }
+
+        private float shortcutTop(int k) { return 17.4f * u() + k * (shortcutHeight() + 2 * u()); }
+
+        private float shortcutHeight() { return (getHeight() - 25.8f * u() - 4 * u()) / SHORTCUTS.length; }
+
+        private int shortcutAt(float x, float y) {
+            if (x < shortcutLeft() || x >= getWidth() - 4 * u()) return -1;
+            for (int k = 0; k < SHORTCUTS.length; k++) if (y >= shortcutTop(k) && y < shortcutTop(k) + shortcutHeight()) return k;
+            return -1;
+        }
+
+        private android.graphics.RectF listPlace() {
+            float right = shortcutLeft() - 3.6f * u();
+            return new android.graphics.RectF(Math.max(4.4f * u(), right - LIST * u()), shortcutTop(0), right, getHeight() - 8.4f * u());
+        }
+
+        /** Whether a touch there is for the buttons or their list. */
+        boolean onShortcuts(float x, float y) {
+            return tab == 0 && (shortcutAt(x, y) >= 0 || opened >= 0 && y >= tabLine());
+        }
+
+        private final Runnable hold = new Runnable() {
+            @Override
+            public void run() {
+                if (pressed < 0) return;
+                held = true;
+                open(pressed);
+                pressed = -1;
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            }
+        };
+
+        private void open(int k) {
+            opened = k;
+            listScroll = 0;
+            invalidate();
+        }
+
+        private void closeShortcut() {
+            removeCallbacks(hold);
+            pressed = opened = -1;
+            invalidate();
+        }
+
+        /** Whether the touch is for the buttons or their list. */
+        private boolean touchShortcuts(MotionEvent e) {
+            float x = e.getX(), y = e.getY();
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                ours = onShortcuts(x, y);
+                held = dragging = pinched = false;
+                downX = lastX = x;
+                downY = lastY = y;
+                if (ours) {
+                    tapped = -1000;  // not the first half of a double tap on the map
+                    pressed = shortcutAt(x, y);
+                    if (pressed >= 0) postDelayed(hold, HOLD);
+                    invalidate();
+                }
+                return ours;
+            }
+            if (!ours) return false;
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (Math.hypot(x - downX, y - downY) > 2 * u()) dragging = true;
+                if (pressed == POD && live.pods.size() > 1 && Math.abs(x - downX) > 3 * u() && Math.abs(x - downX) > Math.abs(y - downY)) {
+                    removeCallbacks(hold);
+                    pressed = -1;
+                    held = true;
+                    swipePod(x < downX ? 1 : -1);
+                } else if (pressed >= 0 && shortcutAt(x, y) != pressed) {  // slid off it
+                    removeCallbacks(hold);
+                    pressed = -1;
+                    held = true;
+                    invalidate();
+                } else if (dragging && !held && opened >= 0 && listPlace().contains(downX, downY)) {
+                    listScroll = Math.max(0, Math.min(listScrollMost(), listScroll + lastY - y));
+                    invalidate();
+                }
+                lastY = y;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(hold);
+                int k = pressed;
+                pressed = -1;
+                invalidate();
+                if (action == MotionEvent.ACTION_CANCEL || held) return true;
+                if (k >= 0 && opened >= 0) open(k == opened ? -1 : k);
+                else if (k >= 0) tapShortcut(k);
+                else if (!dragging && listPlace().contains(downX, downY)) tapList(y);
+                else if (!dragging) open(-1);
+            }
+            return true;
+        }
+
+        private void tapShortcut(int k) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (k == ITEM) {
+                String[] item = shortcutItem();
+                if (item == null || item[1].equals("0")) {
+                    open(ITEM);
+                } else if (item[4].equals("1") && now - used >= AGAIN) {
+                    used = now;
+                    Live.useItem(Integer.parseInt(item[3]));
+                }
+            } else if (k == WEAPON) {
+                if (canChange()) takeSet(setInUse() == 0 ? 1 : 0);
+            } else {
+                String[] program = nextProgram();
+                if (program != null) takeProgram(program[2]);
+                else open(POD);
+            }
+        }
+
+        private void takeSet(int k) {
+            Live.useSet(k);
+            askedSet = String.valueOf(k);
+            askedSetAt = android.os.SystemClock.uptimeMillis();
+            postInvalidateDelayed(ANSWER);  // back to what the game has, should it have refused
+        }
+
+        private void takeProgram(String id) {
+            String[] p = aimedPod();
+            if (p == null || !canChange()) return;
+            Live.useProgram(Integer.parseInt(p[2]), Integer.parseInt(id));
+            askedProgram = id;
+            askedPod = p[2];
+            askedProgramAt = android.os.SystemClock.uptimeMillis();
+            postInvalidateDelayed(ANSWER);
+        }
+
+        /** The items that can be on the button. */
+        private java.util.List<String[]> usableItems() {
+            java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
+            for (String[] item : live.items) if (Integer.parseInt(item[2]) <= 2) out.add(item);
+            return out;
+        }
+
+        /** The item on the button, with a count of "0" when the chosen one is used up; until one is chosen the first; null: none. */
+        private String[] shortcutItem() {
+            java.util.List<String[]> items = usableItems();
+            String id = kept.getString("shortcut_item", null);
+            if (id == null) return items.isEmpty() ? null : items.get(0);
+            for (String[] item : items) if (item[3].equals(id)) return item;
+            return new String[] {kept.getString("shortcut_item_name", "Item " + id), "0", "0", id, "0"};
+        }
+
+        /** 0 or 1, -1: neither. */
+        private int setInUse() {
+            for (int k = 0; k < live.sets.size(); k++) {
+                if (!live.sets.get(k)[2].equals("1")) continue;
+                if (askedSet != null && android.os.SystemClock.uptimeMillis() - askedSetAt < ANSWER) return Integer.parseInt(askedSet);
+                return k;
+            }
+            return -1;
+        }
+
+        /** The pod that the button gives another program: the game does not tell which one is out. */
+        private String[] aimedPod() {
+            for (String[] p : live.pods) if (p[2].equals(aimed)) return p;
+            return live.pods.isEmpty() ? null : live.pods.get(0);
+        }
+
+        /** The next pod on the button, or the one before. */
+        private void swipePod(int by) {
+            int n = live.pods.size();
+            aimed = live.pods.get((live.pods.indexOf(aimedPod()) + by + n) % n)[2];
+            invalidate();
+        }
+
+        private String programOf(String[] p) {
+            boolean waits = askedProgram != null && p[2].equals(askedPod) && android.os.SystemClock.uptimeMillis() - askedProgramAt < ANSWER;
+            return waits ? askedProgram : p[1];
+        }
+
+        /** The one after the pod's own in the list, without those that other pods have; null: there is no other. */
+        private String[] nextProgram() {
+            String[] p = aimedPod();
+            if (p == null) return null;
+            int n = live.programs.size(), at = -1;
+            for (int k = 0; k < n; k++) if (live.programs.get(k)[2].equals(programOf(p))) at = k;
+            for (int k = 1; k <= n; k++) {
+                String[] program = live.programs.get((at + k + n) % n);
+                if (!program[2].equals(programOf(p)) && otherPod(program[2], p) == null) return program;
+            }
+            return null;
+        }
+
+        /** The name of another pod than p that has the program, null: none has. */
+        private String otherPod(String program, String[] p) {
+            for (String[] other : live.pods) if (other != p && programOf(other).equals(program)) return other[0];
+            return null;
+        }
+
+        private float listRow() { return (opened == WEAPON ? SET_ROW : LIST_ROW) * u(); }
+
+        private float listRowsTop() { return listPlace().top + 9.6f * u(); }
+
+        private float listRowsBottom() { return listPlace().bottom - 6.5f * u(); }
+
+        private int listPods() { return opened == POD && live.pods.size() > 1 ? live.pods.size() : 0; }
+
+        private int listRows() {
+            return opened == ITEM ? usableItems().size() : opened == WEAPON ? live.sets.size() : listPods() + live.programs.size();
+        }
+
+        private float listScrollMost() { return Math.max(0, listRows() * listRow() + listGap() - (listRowsBottom() - listRowsTop())); }
+
+        private float listGap() { return listPods() > 0 ? 2.5f * u() : 0; }  // between the pods and the programs
+
+        private float listRowTop(int k) { return listRowsTop() - listScroll + k * listRow() + (k >= listPods() ? listGap() : 0); }
+
+        private void tapList(float y) {
+            if (y < listRowsTop() || y >= listRowsBottom()) return;
+            int row = -1;
+            for (int k = 0; k < listRows(); k++) if (y >= listRowTop(k) && y < listRowTop(k) + listRow()) row = k;
+            if (row < 0) return;
+            if (opened == ITEM) {
+                String[] item = usableItems().get(row);
+                kept.edit().putString("shortcut_item", item[3]).putString("shortcut_item_name", item[0]).apply();
+            } else if (opened == WEAPON) {
+                if (canChange() && row != setInUse()) takeSet(row);
+            } else if (row < listPods()) {
+                aimed = live.pods.get(row)[2];
+                invalidate();
+                return;  // now its program
+            } else {
+                takeProgram(live.programs.get(row - listPods())[2]);
+            }
+            open(-1);
+        }
+
+        private void shortcuts(Canvas c) {
+            float u = u(), left = shortcutLeft(), right = left + SHORTCUT * u, mid = (left + right) / 2, high = shortcutHeight();
+            String[] item = shortcutItem(), p = aimedPod();
+            int set = setInUse();
+            for (int k = 0; k < SHORTCUTS.length; k++) {
+                boolean on = k == pressed || k == opened;
+                boolean any = k == ITEM ? item != null && !item[1].equals("0") : k == WEAPON ? !live.sets.isEmpty() : p != null;
+                float top = shortcutTop(k), middle = top + high / 2;
+                int colour = on ? PAPER : any ? INK : faint(INK);
+                back(c, left, top, right, top + high, on);
+                fill.setColor(colour);
+                c.drawRect(left + 1.2f * u, top + 1.3f * u, left + 3.5f * u, top + 3.6f * u, fill);
+                if (shortcutNames != null) {
+                    c.save();
+                    c.translate(left + 4.4f * u, top + 2.45f * u + shortcutNames.height / 2);
+                    c.drawPath(shortcutNames.words[k], fill);
+                    c.restore();
+                }
+                sign(c, k, mid, middle - 2.6f * u, colour);
+                if (k == ITEM) {
+                    word(c, item == null ? "No items" : item[0], mid, middle + 4.9f * u, 2.6f, colour);
+                    if (item != null) word(c, item[1] + " left", mid, middle + 9.2f * u, 2.8f, colour);
+                } else if (k == WEAPON && any) {
+                    word(c, set < 0 ? "-" : "Set " + (set + 1), mid, middle + 3.9f * u, 3.2f, colour);
+                    for (int j = 0; j < 2 && set >= 0; j++) {
+                        String id = live.sets.get(set)[j];
+                        if (!id.equals("-")) word(c, weaponName(id), mid, middle + (7.2f + 2.7f * j) * u, 2.2f, colour);
+                    }
+                } else if (k == POD && any) {
+                    word(c, programName(programOf(p)), mid, middle + 4.9f * u, 2.6f, colour);
+                    word(c, p[0], mid, middle + 9.2f * u, 2.8f, colour);
+                    // A swipe goes to the others: a square for each pod.
+                    int n = live.pods.size();
+                    for (int j = 0; j < n && n > 1; j++) {
+                        fill.setColor(live.pods.get(j) == p ? colour : faint(colour));
+                        float x = right - (1.2f + 2 * (n - j) - 0.8f) * u;
+                        c.drawRect(x, top + 1.9f * u, x + 1.2f * u, top + 3.1f * u, fill);
+                    }
+                }
+            }
+            text.setTextSize(4 * u);
+            text.setColor(INK);
+            if (opened >= 0) list(c);
+        }
+
+        /** In the middle of a button, `size` in hundredths of the screen or as much smaller as it needs. */
+        private void word(Canvas c, String s, float mid, float y, float size, int colour) {
+            float u = u();
+            text.setColor(colour);
+            text.setTextSize(size * u);
+            text.setTextSize(size * u * Math.min(1, (SHORTCUT - 1.6f) * u / Math.max(1, text.measureText(s))));
+            c.drawText(s, mid - text.measureText(s) / 2, y, text);
+        }
+
+        /** The buttons' pictures: a pod, two swords and a bottle. x, y: the middle. */
+        private void sign(Canvas c, int kind, float x, float y, int colour) {
+            float s = 0.064f * u();
+            android.graphics.Path p = new android.graphics.Path();
+            if (kind == ITEM) {
+                strokes(p, -16, -46, 16, -46);
+                strokes(p, -11, -46, -11, -22, -34, 6, -34, 44, 34, 44, 34, 6, 11, -22, 11, -46);
+                strokes(p, 0, 0, 0, 34);
+                strokes(p, -17, 17, 17, 17);
+            } else if (kind == WEAPON) {
+                for (int side = -1; side <= 1; side += 2) {
+                    strokes(p, -42 * side, -44, 42 * side, 42);
+                    strokes(p, 8 * side, 36, 36 * side, 8);
+                }
+            } else {
+                p.addRect(-26, -40, 26, 6, android.graphics.Path.Direction.CW);
+                strokes(p, -10, -24, 10, -24);
+                for (int side = -1; side <= 1; side += 2) {
+                    strokes(p, 26 * side, -20, 44 * side, -20, 44 * side, 14, 34 * side, 30);
+                    strokes(p, 12 * side, 6, 12 * side, 22);
+                }
+            }
+            c.save();
+            c.translate(x, y);
+            c.scale(s, s);
+            line.setColor(colour);
+            line.setStrokeWidth(7);
+            c.drawPath(p, line);
+            c.restore();
+        }
+
+        private static void strokes(android.graphics.Path p, float... points) {
+            p.moveTo(points[0], points[1]);
+            for (int k = 2; k < points.length; k += 2) p.lineTo(points[k], points[k + 1]);
+        }
+
+        /** The open button's list, over the right part of the map. */
+        private void list(Canvas c) {
+            float u = u();
+            android.graphics.RectF at = listPlace();
+            fill.setColor(PAPER);
+            c.drawRect(at, fill);
+            line.setColor(INK);
+            line.setStrokeWidth(0.4f * u);
+            c.drawRect(at, line);
+            float left = at.left + 2 * u, right = at.right - 2 * u;
+            String[] titles = {"Pod program", "Weapon set", "Item on this button"};
+            String[] help = {listPods() > 0 ? "Tap a pod, then its program" : "Tap one to switch to it", "Tap one to switch to it", "Tap one to put it on the button"};
+            String[] none = {"No programs yet.", "No weapons yet.", "No items to use."};
+            text.setTextSize(3.6f * u);
+            c.drawText(titles[opened], left, at.top + 6 * u, text);
+            line.setStrokeWidth(0.3f * u);
+            c.drawLine(left, at.top + 7.6f * u, right, at.top + 7.6f * u, line);
+            text.setTextSize(2.7f * u);
+            c.drawText(listRows() == 0 ? none[opened] : help[opened], left, at.bottom - 2.4f * u, text);
+            text.setTextSize(4 * u);
+            listScroll = Math.max(0, Math.min(listScrollMost(), listScroll));
+            c.save();
+            c.clipRect(at.left, listRowsTop() - u, at.right, listRowsBottom());
+            String[] item = shortcutItem(), pod = aimedPod();
+            for (int k = 0; k < listRows(); k++) {
+                float y = listRowTop(k);
+                if (y + listRow() < listRowsTop() || y > listRowsBottom()) continue;
+                if (opened == ITEM) {
+                    String[] i = usableItems().get(k);
+                    bar(c, left, right, y, i[3].equals(item[3]), i[0], i[1]);
+                } else if (opened == WEAPON) {
+                    boolean on = k == setInUse();
+                    bar(c, left, right, y, on, "Weapon Set " + (k + 1), on ? "IN USE" : "");
+                    text.setTextSize(3.2f * u);
+                    for (int j = 0; j < 2; j++) {
+                        String id = live.sets.get(k)[j];
+                        if (!id.equals("-")) c.drawText(weaponName(id), left + 6 * u, y + (11 + 4 * j) * u, text);
+                    }
+                    text.setTextSize(4 * u);
+                } else if (k < listPods()) {
+                    String[] p = live.pods.get(k);
+                    bar(c, left, right, y, p == pod, p[0], programName(programOf(p)));
+                } else {
+                    String[] program = live.programs.get(k - listPods());
+                    String other = pod == null ? null : otherPod(program[2], pod);
+                    bar(c, left, right, y, pod != null && program[2].equals(programOf(pod)), program[0], other != null ? other : "Lv. " + program[1]);
+                }
+            }
+            c.restore();
         }
 
         /** How much of the way from the middle to an icon, atX, atY from it, is in view, all of the icon: 1 when its own place is. */
