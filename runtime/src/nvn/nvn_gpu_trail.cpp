@@ -166,6 +166,7 @@ void gpu_trail_mark(VkCommandBuffer cb, const TrailPass& pass) {
 }
 
 bool gpu_trail_active() { return g_now != nullptr; }
+bool gpu_trail_timed() { return g_now && g_now->timed; }
 
 void gpu_trail_draw(const TrailDraw& d) {
     if (!g_now) return;

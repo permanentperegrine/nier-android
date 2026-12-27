@@ -321,7 +321,7 @@ void draw_elements(CPU& c, int32_t base_vertex, int32_t base_instance, int32_t i
     cmd.i[1] = base_vertex, cmd.i[2] = base_instance, cmd.i[3] = instances;
     record(c.x[0], cmd);
     dropouts_draw(c, cmd.a[0], uint32_t(cmd.i[0]));
-    static const bool callers = std::getenv("NX_TRACE_INDIRECT_CALLERS") != nullptr;
+    static constinit EnvSwitch callers("NX_TRACE_INDIRECT_CALLERS");
     if (callers) g_direct_counts[cmd.a[0]] = cmd.i[0];
 }
 

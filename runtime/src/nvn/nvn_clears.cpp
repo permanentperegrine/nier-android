@@ -262,7 +262,18 @@ void clears_flush_reason(int why) { g_flush_reason = why; }
 static void flush_entry(VkCommandBuffer cb, Pending e) {
     g_flush_why[std::clamp(g_flush_reason, 0, 15)]++;
     g_alone++;
-    if (transfer_clears() && clears_transfer(cb, e)) return;
+    if (gpu_trail_timed()) {
+        GpuImage* imgs[9];
+        cleared_images(e, imgs);
+        std::string what = "clears alone:";
+        for (uint32_t k = 0; k < 9; k++)
+            if (imgs[k]) what += " " + std::to_string(imgs[k]->width) + "x" + std::to_string(imgs[k]->height) + " format " + std::to_string(int(imgs[k]->format));
+        gpu_trail_mark(cb, what);
+    }
+    if (transfer_clears() && clears_transfer(cb, e)) {
+        if (gpu_trail_timed()) gpu_trail_mark(cb, "outside passes (uploads, copies, waits)");
+        return;
+    }
     std::vector<Pending> rest;
     rest.swap(g_list);
     g_list.push_back(e);   // the pass below takes this one alone

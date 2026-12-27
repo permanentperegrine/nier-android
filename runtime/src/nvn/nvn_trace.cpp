@@ -192,10 +192,8 @@ uint64_t real_proc_slow(CPU& c, const char* name) {
     return real;
 }
 
-ObjectsLock& objects_lock() {
-    static ObjectsLock m;
-    return m;
-}
+static ObjectsLock g_objects_lock;  // not in the function: see EnvSwitch
+ObjectsLock& objects_lock() { return g_objects_lock; }
 
 std::vector<std::pair<uint64_t, std::unique_ptr<Object>>>& deferred_objects() {  // (epoch when retired, object)
     static std::vector<std::pair<uint64_t, std::unique_ptr<Object>>> v;

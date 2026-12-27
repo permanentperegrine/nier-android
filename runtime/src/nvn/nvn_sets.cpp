@@ -761,6 +761,7 @@ void sets_prefetch(const std::vector<const ShaderInfo*>& shaders) {
 
 // Texture bindings of a program's stages and their handles, into g_textures. kNeedBreak: one needs a transfer or a
 // layout change (so no render pass may be open while the sets are built); kSampledPending: one has a pending clear.
+// kStorageImage: there are storage images (not looked at here).
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
     DrawTextures& t = g_textures;
     if (draw_slow(kSlowScratch))
@@ -771,7 +772,7 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
     for (const ShaderInfo* s : shaders)
         for (const DescriptorBinding& b : s->refl.bindings) {
             if (b.set == 2) t.bindings.push_back({s, &b});
-            if (b.set == 3) out |= kNeedBreak;  // storage images change layout
+            if (b.set == 3) out |= kNeedBreak | kStorageImage;  // storage images change layout
         }
     t.handles.assign(t.bindings.size(), 0);
     t.resolved.assign(t.bindings.size(), ResolvedTexture{});

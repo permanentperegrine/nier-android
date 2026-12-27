@@ -40,8 +40,9 @@ void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth
     const Cmd* const last = list.cmds.data() + list.cmds.size();
     // All of a list was written by another core. The commands first, both cache lines of each: reading one here for its
     // blob was itself the miss (4% of the replay thread in a desert fight). Then, nearer, the decoded state it carries
-    // (vertex layouts, uniform updates).
-    constexpr ptrdiff_t kCmdsAhead = 12, kBlobsAhead = 5;
+    // (vertex layouts, uniform updates): where it lies, then the bytes. Many commands only set a few words, so the distances are long
+    // (build 100 had 12 and 5, and still waited for a third of what it had before).
+    constexpr ptrdiff_t kCmdsAhead = 28, kPlacesAhead = 16, kBlobsAhead = 8;
     const auto fetch = [](const Cmd* c) {
         const char* const p = reinterpret_cast<const char*>(c);
         for (size_t at = 0; at < sizeof(Cmd); at += 64) __builtin_prefetch(p + at);
@@ -50,6 +51,8 @@ void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth
     for (const Cmd* c = list.cmds.data(); c < last && c < list.cmds.data() + kCmdsAhead; c++) fetch(c);
     for (const Cmd& c : list.cmds) {
         if (last - &c > kCmdsAhead) fetch(&c + kCmdsAhead);
+        if (last - &c > kPlacesAhead)
+            if (const Cmd& ahead = (&c)[kPlacesAhead]; ahead.blob < list.blobs.size()) list.blobs.prefetch_place(ahead.blob);
         if (last - &c > kBlobsAhead)
             if (const Cmd& ahead = (&c)[kBlobsAhead]; ahead.blob < list.blobs.size())
                 __builtin_prefetch(list.blobs[ahead.blob].data());

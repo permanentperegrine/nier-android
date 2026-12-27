@@ -76,10 +76,14 @@ struct Entry {
     Slot slot;
     uint64_t asked = 0, until = 0;        // submits (g_submits): the last that asked, and in the ring until this one
     uint64_t bound = 0, bound_before = 0;  // serials of the last submits that read the slot
-    const Entry* next = nullptr;          // asked for after this one last time; to prefetch, never read through
+    // The one asked for after this one the last time. Only while its age is g_age: entries are erased.
+    Entry* next = nullptr;
+    uint64_t age = 0;
+    Key key{};
 };
 std::unordered_map<Key, Entry, KeyHash>& g_entries = *new std::unordered_map<Key, Entry, KeyHash>;
-Entry* g_last = nullptr;  // the last one asked for; none once entries are dropped
+Entry* g_last = nullptr;  // the last one asked for; none once entries are erased
+uint64_t g_age = 1;
 std::vector<std::pair<Key, Entry*>> g_checked;  // this submit's; a map's entries stay where they are
 
 struct Block {
@@ -208,14 +212,18 @@ bool kept_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t alig
     if (g_upload_kind != kUploadVertex && g_upload_kind != kUploadIndex) return false;
     static const bool hooked = (copy_on_difference(repair), true);
     (void)hooked;
-    Entry& e = g_entries[{p, size}];
-    // Submits ask for much the same buffers in the same order, a draw or so apart: time to fetch the next one's entry.
-    if (g_last) g_last->next = &e;
-    g_last = &e;
-    if (const char* next = reinterpret_cast<const char*>(e.next)) {
-        __builtin_prefetch(next - sizeof(Key), 1), __builtin_prefetch(next + 48, 1);
-        __builtin_prefetch(next + sizeof(Entry) - 1, 1);
+    // Submits ask for much the same buffers in the same order, a draw or so apart: the one that followed the last one the last
+    // time needs no search (the table's nodes were a cache miss each, 3% of the replay thread), and is in the cache by now.
+    const Key key{p, size};
+    Entry* found = g_last && g_last->age == g_age && g_last->next->key == key ? g_last->next : nullptr;
+    if (!found) {
+        found = &g_entries[key], found->key = key;
+        if (g_last) g_last->next = found, g_last->age = g_age;
     }
+    Entry& e = *found;
+    g_last = &e;
+    if (e.age == g_age)
+        for (size_t at = 0; at < sizeof(Entry); at += 64) __builtin_prefetch(reinterpret_cast<const char*>(e.next) + at, 1);
     // Asked for again in one submit: the guest wrote it in between. Earlier draws read the slot as it was.
     if (e.asked == g_submits) return false;
     const bool drawn_before = e.asked + 1 == g_submits;
@@ -277,7 +285,7 @@ void kept_begin_submit() {
     });
     if (g_submits % (g_full ? 16 : 64)) return;
     const uint64_t stale = g_full ? kStaleWhenFull : kStale;
-    g_full = false, g_last = nullptr;
+    g_full = false, g_last = nullptr, g_age++;
     std::erase_if(g_entries, [&](auto& it) {
         Entry& e = it.second;
         if (e.asked + stale >= g_submits || g_submits < e.until) return false;

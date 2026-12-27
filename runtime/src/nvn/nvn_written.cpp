@@ -396,7 +396,7 @@ bool adopt(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t padded)
     k.link->before = r.before, k.link->expect = r.expect;
     r.from_last = k.link;
     if (!direct) {
-        draw_end_rendering(cb, 2);
+        pass_end_for_buffers(cb, 2);
         VkBufferCopy copy{k.up.buffer ? k.up.offset : k.offset, r.up.offset, k.size};
         p_vkCmdCopyBuffer(cb, k.up.buffer ? k.up.buffer : g_arena, r.up.buffer, 1, &copy);
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -487,7 +487,7 @@ bool written_read(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t 
     }
     // Partly written, or not bindable in place: a copy of its own, the written parts copied in on the GPU. This is
     // what the range holds at this point of the submit (later dispatches do not change it).
-    draw_end_rendering(cb, 2);
+    pass_end_for_buffers(cb, 2);
     out = upload_alloc(std::max(padded, size), std::max<uint64_t>(align, 16));
     // Only the bytes no region covers come from the guest: deferred write-backs over the rest need not land first
     // (their region copies replace them below). NieR's particle buffers: a wait for the last frame's GPU on every
@@ -545,7 +545,7 @@ void written_clear_buffer(VkCommandBuffer cb, const uint8_t* p, uint64_t size, u
     std::vector<It> regs;
     if (overlapping(p, size).empty()) written_adopt(cb, p, size);  // the last submit's result, on the GPU
     if (region_parts(p, size, regs) && size % 4 == 0) {  // a dispatch wrote it: clear the copy, in command order
-        draw_end_rendering(cb, 2);
+        pass_end_for_buffers(cb, 2);
         for (It it : regs) {
             const uint8_t* lo = std::max(it->first, p);
             const uint8_t* hi = std::min(it->first + it->second.size, p + size);
@@ -586,7 +586,7 @@ void written_copy_buffer(VkCommandBuffer cb, const uint8_t* src, const uint8_t* 
     Upload from;
     if (!written_read(cb, src, size, size, 4, from)) from = dedup_upload(src, size, size, 4);
     Upload to = written_bind(cb, dst, size, size);
-    draw_end_rendering(cb, 2);
+    pass_end_for_buffers(cb, 2);
     VkBufferCopy copy{from.offset, to.offset, size};
     p_vkCmdCopyBuffer(cb, from.buffer, to.buffer, 1, &copy);
     VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -831,7 +831,7 @@ void written_carry(VkCommandBuffer cb) {
             g_carry_full++;
             continue;
         }
-        if (!any) draw_end_rendering(cb, 2), any = true;
+        if (!any) pass_end_for_buffers(cb, 2), any = true;
         VkBufferCopy copy{r.up.offset, to.buffer ? to.offset : at, r.size};
         p_vkCmdCopyBuffer(cb, r.up.buffer, to.buffer ? to.buffer : g_arena, 1, &copy);
         if (!r.expect) r.expect = std::make_shared<std::vector<uint8_t>>(r.before->begin(), r.before->begin() + r.size);

@@ -180,7 +180,7 @@ struct DrawTextures {
     std::vector<ResolvedTexture> resolved;
 };
 extern DrawTextures g_textures;  // filled by gather_textures, read by build_sets and the traces of the same draw
-enum : uint32_t { kNeedBreak = 1, kSampledPending = 2 };
+enum : uint32_t { kNeedBreak = 1, kSampledPending = 2, kStorageImage = 4 };
 void sets_prefetch(const std::vector<const ShaderInfo*>& shaders);  // before gather_textures
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders);
 // Other contents for one uniform block and one sampled texture of the next build_sets (nvn_ui_quads.cpp).
