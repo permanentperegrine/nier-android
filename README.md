@@ -16,6 +16,12 @@ of BelmanteGu's runtime ([credits](#credits-and-license)). The fork adds the com
 NieR:Automata is © SQUARE ENIX. This is an unofficial fan project, not affiliated with or endorsed by SQUARE ENIX,
 PlatinumGames, Virtuos or Nintendo.
 
+<p align="center"><img src="docs/images/amusement-park.jpg" width="640" alt="The amusement park on the main screen; the live map with buttons for pod, weapon set and item on the second screen"></p>
+
+| City Ruins | Desert | Items |
+|---|---|---|
+| ![City Ruins with the live map and its objective areas](docs/images/city-ruins.jpg) | ![Desert with the live map](docs/images/desert.jpg) | ![Fishing, with the list of items on the second screen](docs/images/items.jpg) |
+
 ## The companion screen
 
 - **Map:** the game's own map, live, and it stays when the game's minimap fades. Pinch to zoom, drag to look around, double
@@ -134,7 +140,7 @@ How it was done: [THOR-2612.md](docs/nvn/android-perf/THOR-2612.md).
 
 ## What to expect
 
-One person has played this, on one AYN Thor Max, through the prologue, the City Ruins and the desert. Later parts of the
+One person has played this, on one AYN Thor Max, through the prologue, the City Ruins and the desert, up to the entrance of the amusement park. Later parts of the
 game, other devices and other versions of the game are untested.
 
 - **Versions:** update 1.0.3 of the US and the Asian release. They have the same program; it was played with the Asian one.
