@@ -335,7 +335,7 @@ uint32_t dyn_init(VkDynamicState (&d)[8]) {
                                  VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_DEPTH_BIAS,
                                  VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE};
     std::memcpy(d, v, sizeof v);
-    return skip_hidden_possible() ? 8 : 7;  // NX_SKIP_HIDDEN
+    return depth_write_dynamic() ? 8 : 7;  // NX_SKIP_HIDDEN
 }
 
 // Everything vkCreateGraphicsPipelines reads, owned (the create info points into this object), so that the compile

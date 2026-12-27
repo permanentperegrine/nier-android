@@ -536,6 +536,16 @@ bool is_adreno_8xx() {
     while (*p && !(*p >= '0' && *p <= '9')) p++;
     return *p == '8';
 }
+bool is_qualcomm_driver() {
+    static const bool v = [] {
+        VkPhysicalDeviceDriverProperties d{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+        VkPhysicalDeviceProperties2 p{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        p.pNext = &d;
+        p_vkGetPhysicalDeviceProperties2(g_physical, &p);
+        return d.driverID == VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
+    }();
+    return v;
+}
 bool gpu_is_integrated() { return g_integrated; }
 bool gpu_require_subgroup32() { return g_require_sg32; }
 

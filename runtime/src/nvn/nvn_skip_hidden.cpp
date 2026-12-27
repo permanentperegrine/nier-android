@@ -239,6 +239,16 @@ uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of) {
 bool skip_hidden_possible() {
     return !render_pass_objects();
 }
+bool depth_write_dynamic() {
+    static const bool v = [] {
+        if (!skip_hidden_possible()) return false;
+        const char* e = std::getenv("NX_DEPTH_WRITE");
+        const bool dynamic = e && (e[0] == 'd' || e[0] == 'p') ? e[0] == 'd' : !is_qualcomm_driver();
+        log("nvn/vk: depth writes %s", dynamic ? "set for each draw" : "fixed in the pipelines");
+        return dynamic;
+    }();
+    return v;
+}
 
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     static bool was = false;

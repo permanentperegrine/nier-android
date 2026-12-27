@@ -127,7 +127,7 @@ void set_dynamic(VkCommandBuffer cb, const VkViewport& vp, const VkRect2D& sc) {
     if (differs(!same_bytes(b.scissor, sc))) p_vkCmdSetScissor(cb, 0, 1, &sc), b.scissor = sc;
     if (differs(std::memcmp(b.blend, s.blend_color, sizeof b.blend) != 0))
         p_vkCmdSetBlendConstants(cb, s.blend_color), std::memcpy(b.blend, s.blend_color, sizeof b.blend);
-    if (static const bool on = skip_hidden_possible(); on) {  // NX_SKIP_HIDDEN
+    if (depth_write_dynamic()) {  // NX_SKIP_HIDDEN
         const bool write = s.depth.depth_write && !skip_unseen();
         if (differs(b.depth_write != write)) p_vkCmdSetDepthWriteEnable(cb, write), b.depth_write = write;
     }
@@ -981,6 +981,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     std::copy_n(g_state.streams.begin(), key.stream_count, key.streams);
     std::copy_n(g_state.blend, 8, key.blend);
     key.color = g_state.color, key.mask = g_state.mask, key.depth = g_state.depth, key.polygon = g_state.polygon;
+    if (skip_unseen() && !depth_write_dynamic()) key.depth.depth_write = 0;  // NX_SKIP_HIDDEN: drawn for its test only
     // NX_HUD_KEEP_ALPHA=1 (P5R by default, games/p5r/game.cpp): draws into the HUD/menu targets (RGBA8, 1280 wide or
     // more, depth tested) with plain alpha blending leave the target's alpha alone. P5R builds alpha on purpose with
     // its own states (alpha-only masks, MIN/MAX/REVERSE_SUBTRACT; the panels' drop shadows), sets it to 0 under the

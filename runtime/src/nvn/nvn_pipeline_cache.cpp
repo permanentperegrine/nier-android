@@ -5,6 +5,7 @@
 // NX_PIPELINE_CACHE=0: no cache (bisecting, or to measure first-run stutter).
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #include <atomic>
@@ -50,6 +51,13 @@ VkPipelineCache pipeline_cache() {
         plat::fseek64(f, 0, SEEK_SET);
         if (n > 0) data.resize(size_t(n)), data.resize(std::fread(data.data(), 1, data.size(), f));
         std::fclose(f);
+    }
+    // Another driver's for the same GPU (a custom one was chosen, or taken out again): drivers should refuse it themselves, but
+    // its size also kept this driver's own, smaller one from being saved.
+    const size_t uuid_at = 16;  // VkPipelineCacheHeaderVersionOne
+    if (!data.empty() && (data.size() < uuid_at + VK_UUID_SIZE || std::memcmp(data.data() + uuid_at, p.pipelineCacheUUID, VK_UUID_SIZE))) {
+        log("nvn/vk: pipeline cache of another driver left aside");
+        data.clear();
     }
     VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
     ci.initialDataSize = data.size();

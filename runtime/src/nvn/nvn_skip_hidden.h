@@ -22,9 +22,12 @@ struct SkipDraw {
 bool skip_hidden_on();
 bool skip_shadows_on();  // the shadow maps as well
 uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of);
-// Whether it can be turned on: pipelines then leave depth writes to set_dynamic. The same for the whole session, as they are
-// made once. Core in Vulkan 1.3, which the devices without render pass objects have.
-bool skip_hidden_possible();
+bool skip_hidden_possible();  // whether it can be turned on
+// How a draw that is only tested writes no depth. True: pipelines leave depth writes to set_dynamic (core in Vulkan 1.3, which the
+// devices without render pass objects have). False: it has a pipeline of its own. The same for the whole session, as they are made once.
+// False on Qualcomm's own driver: with every pipeline's depth writes dynamic (build 1.0.0-rc2, Adreno 740, driver 802a4035), leaves
+// and grass left black blocks in what is behind them. NX_DEPTH_WRITE=pipeline or dynamic chooses.
+bool depth_write_dynamic();
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial);  // no pass open
 bool skip_draw(const SkipDraw& d);                            // true: leave it out
 bool skip_unseen();                                           // it is drawn for its test only: no depth is to be written
