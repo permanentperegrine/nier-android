@@ -1312,6 +1312,9 @@ final class SecondScreen extends Presentation {
                 } else if (k == POD && any) {
                     word(c, programName(programOf(p)), mid, middle + 4.9f * u, 2.6f, colour);
                     word(c, p[0], mid, middle + 9.2f * u, 2.8f, colour);
+                    // As in the game's own box for the pods, with a single one too.
+                    arrow(c, left + 1.3f * u, middle - 2.6f * u, 1, colour);
+                    arrow(c, right - 1.3f * u, middle - 2.6f * u, -1, colour);
                     // A swipe goes to the others: a square for each pod.
                     int n = live.pods.size();
                     for (int j = 0; j < n && n > 1; j++) {
@@ -1333,6 +1336,22 @@ final class SecondScreen extends Presentation {
             text.setTextSize(size * u);
             text.setTextSize(size * u * Math.min(1, (SHORTCUT - 1.6f) * u / Math.max(1, text.measureText(s))));
             c.drawText(s, mid - text.measureText(s) / 2, y, text);
+        }
+
+        /** The game's sign for more to a side: a notched arrowhead with a square behind it. x, y: its tip; back: 1 if the rest is to the right, -1 to the left. */
+        private void arrow(Canvas c, float x, float y, int back, int colour) {
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(0, 0);
+            for (float[] to : new float[][]{{11, -16.5f}, {13, -16.5f}, {13, -3}, {9, -3}, {9, 3}, {13, 3}, {13, 16.5f}, {11, 16.5f}}) p.lineTo(to[0], to[1]);
+            p.close();
+            p.addRect(17, -3.3f, 23.6f, 3.3f, android.graphics.Path.Direction.CW);
+            float s = 0.11f * u();
+            c.save();
+            c.translate(x, y);
+            c.scale(s * back, s);
+            fill.setColor(colour);
+            c.drawPath(p, fill);
+            c.restore();
         }
 
         /** The buttons' pictures: a pod, two swords and a bottle. x, y: the middle. */
