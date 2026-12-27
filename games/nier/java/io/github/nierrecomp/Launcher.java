@@ -559,8 +559,8 @@ public class Launcher extends Activity {
                 new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
         options.add(new Option("NX_QUICK_WAKE", "Despertar los hilos del juego en menos pasos",
                 "Wake the game's threads in fewer steps", new String[] {"0", "1"},
-                new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos trabajo para el procesador)"},
-                new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
+                new String[] {"Desactivado", "Activado (no ahorró nada al medirlo)"},
+                new String[] {"Off", "On (saved nothing when measured)"}, 0));
         options.add(new Option("NX_LEAN_RESULTS", "Copiar las listas de luces una sola vez",
                 "Copy the light lists only once", new String[] {"0", "1"},
                 new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos copias en memoria)"},
@@ -578,11 +578,11 @@ public class Launcher extends Activity {
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
                         "Consumo (desactiva una mejora distinta cada 12 s y mide el consumo; quieto y sin cargador)",
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)",
-                        "General (no cambia ni mide nada; para marcar momentos en el registro)"},
+                        "General (no cambia nada; marcar un momento graba 20 s de lo que hacen los hilos)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
                         "Power (turns another improvement off every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
-                        "General (changes and measures nothing; for marking moments in the log)"}, 0));
+                        "General (changes nothing; marking a moment records what the threads do for 20 s)"}, 0));
         return options;
     }
 

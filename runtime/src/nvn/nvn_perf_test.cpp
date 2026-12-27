@@ -81,8 +81,7 @@ struct PowerStep {
 constexpr PowerStep kPower[] = {
     {"0: the player's settings"},
     {"1: the light lists to memory in every frame, as before build 97", 0, -1, 0, false, false, 0, -1, 3},
-    {"2: the game's threads woken as before build 97", 0, -1, 0, false, false, 0, -1, -1, -1, -1, -1, 0},
-    {"3: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0, 0, 0, 0, 0},
+    {"2: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0, 0, 0, 0, 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -311,10 +310,12 @@ bool perf_test_on() { return test_on(); }
 int perf_test_mode() { return live(Live::Test); }
 
 // For a mark of the player's (games/nier/live.cpp), from any thread: what was on before `at` and until now, a line each.
+static void profile_threads(int seconds);
 void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
     uint32_t w = 0, h = 0;
     gpu_busy_scene_size(w, h);
     log("%s: %s test; the 3D scene at %ux%u; the player's settings: %s", prefix, kTests[live(Live::Test)], w, h, live_text().c_str());
+    if (live(Live::Test) == 4) profile_threads(20);  // the general test: the player says when, such as in a fight
     if (!test_on()) return;
     const uint64_t now = plat::monotonic_ns();
     const auto seconds = [&](uint64_t t) { return (double(t) - double(at)) / 1e9; };
@@ -325,6 +326,20 @@ void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
 bool perf_time_passes() { return test_on() && !power_test() && g_variant == 2 && counted(); }
 
 static void step();
+
+// What every thread does, for so many seconds, into the log. One at a time.
+static void profile_threads(int seconds) {
+    static std::atomic<bool> busy{false};
+    if (busy.exchange(true)) {
+        log("thread profile: one is running already");
+        return;
+    }
+    log("thread profile: from now on for %d s, frame %llu", seconds, (unsigned long long)g_frame.load());
+    std::thread([=] {
+        plat::profile_threads_log(seconds);
+        busy = false;
+    }).detach();
+}
 
 // What the player changed in the game's menu since the last submit. Each goes into the log, whose exported part starts with
 // the marks and these (LogMarks.java). A test starts from nothing, and one that ends says what it has.
@@ -373,7 +388,7 @@ static void step() {
             // Of every thread, once, after the first round.
             if (!g_profiled && power_test() && g_step >= uint64_t(2 * count)) {
                 g_profiled = true, g_profile_until = now + 23'000'000'000ull;
-                std::thread([] { plat::profile_threads_log(20); }).detach();
+                profile_threads(20);
             }
             // The profile waits until some of it was busy.
             if (!g_profiled && !power_test() && g_step >= uint64_t(2 * count) && g_sums[1].frames >= 120) {

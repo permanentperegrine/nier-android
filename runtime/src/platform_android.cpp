@@ -507,17 +507,21 @@ void profile_threads_log(int seconds) {
     std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     for (size_t k = 0; k < order.size() && k < 24 && order[k].first >= 20; k++) {
         const Use& u = uses[*order[k].second];
-        const auto most = [](const std::map<std::string, uint32_t>& counts, size_t count) {
+        const auto most = [](const std::map<std::string, uint32_t>& counts, size_t from, size_t count) {
             std::vector<std::pair<uint32_t, std::string>> v;
             for (const auto& [place, c] : counts) v.push_back({c, place});
             std::sort(v.rbegin(), v.rend());
             std::string line;
-            for (size_t j = 0; j < v.size() && j < count; j++) line += " " + v[j].second + "=" + std::to_string(v[j].first);
+            for (size_t j = from; j < v.size() && j < from + count; j++) line += " " + v[j].second + "=" + std::to_string(v[j].first);
             return line;
         };
         log("thread profile: %s: %u samples (%.0f%% of a core), %u ours, %u libraries, %u the game's:%s", order[k].second->c_str(), u.samples,
-            double(u.samples) * 0.4 / seconds, u.ours, u.library, u.samples - u.ours - u.library, most(u.places, 40).c_str());
-        if (!u.callers.empty()) log("thread profile: %s: callers of library code:%s", order[k].second->c_str(), most(u.callers, 24).c_str());
+            double(u.samples) * 0.4 / seconds, u.ours, u.library, u.samples - u.ours - u.library, most(u.places, 0, 40).c_str());
+        // The replay limits the frame rate where there is much to draw: more of its places.
+        if (*order[k].second == "nvn replay")
+            for (size_t from = 40; from < 800 && from < u.places.size(); from += 80)
+                log("thread profile: nvn replay, more:%s", most(u.places, from, 80).c_str());
+        if (!u.callers.empty()) log("thread profile: %s: callers of library code:%s", order[k].second->c_str(), most(u.callers, 0, 24).c_str());
     }
     // The game's own code, with who called it, into a file of its own.
     std::vector<GuestSample> game;
