@@ -16,9 +16,9 @@ final class Importer {
     /** The same look as text for the player: the titles, what could not be read, the files. */
     static native String report(int fd, String name, String keysPath, String titleKeysPath);
 
-    /** Blocking (updateFd -1: the update is in the base file): 0 when the game and its shaders are ready in dataDir, else see error(). */
+    /** Blocking (updateFd -1: the update is in the base file; romfsDir: where the RomFS goes, "" for dataDir/extract/romfs): 0 when the game and its shaders are ready in dataDir, else see error(). */
     static native int run(int baseFd, String baseName, int updateFd, String updateName, String keysPath,
-                          String titleKeysPath, String dataDir, String workDir, int jobs);
+                          String titleKeysPath, String dataDir, String romfsDir, String workDir, int jobs);
 
     /** Blocking: an NSZ written as an NSP to path. 0, 1 on an error, 2 written but not identical to the original (error()). */
     static native int toNsp(int fd, String name, String path);

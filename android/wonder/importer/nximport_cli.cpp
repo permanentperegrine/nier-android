@@ -1,7 +1,7 @@
 // PC test harness of the on-device importer: the same code the APK runs, fed with files from the command line.
 //   nximport --inspect <prod.keys> [title.keys] <x.nsp|x.xci> ...    what they hold
 //   nximport --to-nsp <x.nsp> <x.nsz>                                an NSZ as the NSP it was made from
-//   nximport --out <data folder> [--title 010015100B514000] [--verify] [--exefs] <prod.keys> [title.keys] <x.nsp|x.xci> ...
+//   nximport --out <data folder> [--romfs <folder>] [--title 010015100B514000] [--verify] [--exefs] <prod.keys> [title.keys] <x.nsp|x.xci> ...
 // Prints progress and log lines (never key values).
 #include <fcntl.h>
 #include <unistd.h>
@@ -25,6 +25,8 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "--out" && i + 1 < argc) {
             opt.out_dir = argv[++i];
+        } else if (a == "--romfs" && i + 1 < argc) {
+            opt.romfs_dir = argv[++i];
         } else if (a == "--title" && i + 1 < argc) {
             opt.title_id = strtoull(argv[++i], nullptr, 16);
         } else if (a == "--exefs") {
@@ -64,7 +66,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (opt.out_dir.empty()) {
-        fprintf(stderr, "usage: nximport --out <dir> [--title <id>] [--verify] [--exefs] <prod.keys> [title.keys] <nsp|xci>...\n");
+        fprintf(stderr, "usage: nximport --out <dir> [--romfs <dir>] [--title <id>] [--verify] [--exefs] <prod.keys> [title.keys] <nsp|xci>...\n");
         return 2;
     }
     auto t0 = std::chrono::steady_clock::now();

@@ -1132,6 +1132,13 @@ bool prefer(const Nca& a, const Nca& b, bool& clash) {
 
 // ---- output ----
 
+// Where an output is: the RomFS may have a folder of its own.
+std::string place(const Options& opt, const std::string& rel) {
+    static const std::string kRomfs = "extract/romfs/";
+    if (!opt.romfs_dir.empty() && rel.compare(0, kRomfs.size(), kRomfs) == 0) return opt.romfs_dir + "/" + rel.substr(kRomfs.size());
+    return opt.out_dir + "/" + rel;
+}
+
 void mkdirs(const std::string& path) {
     std::string cur;
     size_t pos = 0;
@@ -1317,7 +1324,7 @@ int verify_outputs(Run& run, const std::string& out, std::string& error) {
     for (const E& e : list) {
         run.pr.item = e.rel;
         run.report();
-        std::string p = out + "/" + e.rel;
+        std::string p = place(run.opt, e.rel);
         int fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
         uint32_t crc = 0;
         uint64_t got = 0;
@@ -1550,7 +1557,7 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
     journal.open(root + "/.import/journal.tsv", reset);
     auto done_ok = [&](const std::string& rel, uint64_t size) {
         auto it = journal.done.find(rel);
-        return it != journal.done.end() && it->second.first == size && file_size(root + "/" + rel) == size;
+        return it != journal.done.end() && it->second.first == size && file_size(place(opt, rel)) == size;
     };
 
     if (!patch && base_romfs >= 0 && base->sec[base_romfs].is_sparse())
@@ -1562,14 +1569,16 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
     {
         std::vector<NczStorage*> solid;
         uint64_t total = 0;
-        const std::string tmp = root + "/.import/unpacked";
+        const std::string big = opt.romfs_dir.empty() ? root : opt.romfs_dir;  // the storage with the room
+        const std::string tmp = opt.romfs_dir.empty() ? root + "/.import/unpacked" : opt.romfs_dir.substr(0, opt.romfs_dir.rfind('/')) + "/unpacked";
+        if (!opt.romfs_dir.empty()) mkdirs(opt.romfs_dir);
         for (int i = 0; i < 2; i++) unlink((tmp + std::to_string(i)).c_str());  // left by an import that was killed
         for (Nca* n : {base, patch})
             if (n)
                 if (auto* z = static_cast<NczStorage*>(n->unpacked.get()); z && !z->blocks) solid.push_back(z), total += z->size;
         if (!solid.empty()) {
             // A first import also needs room for the game itself, about the size of its NCA: said now, not after unpacking.
-            check_space(root, total + (reset ? base->file->size : 0));
+            check_space(big, total + (reset ? base->file->size : 0));
             run.pr = {"unpack", 0, total, ""};
             uint64_t before = 0;
             for (size_t i = 0; i < solid.size(); i++) {
@@ -1703,9 +1712,12 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
     }
     run.log("romfs: %zu files, %zu folders, %.2f GB (%.2f GB still to write)", list.size(), dir_list.size(), double(total) / 1e9,
             double(remaining) / 1e9);
-    check_space(root, remaining);
-    mkdirs(root + "/extract/romfs");
-    for (auto& dname : dir_list) mkdirs(root + "/extract/romfs/" + dname);
+    // Last, and any old one away first: a folder with this file is complete (GameFiles.java).
+    std::stable_partition(list.begin(), list.end(), [](const RomfsFile& f) { return f.path != "data000.cpk"; });
+    if (remaining) unlink(place(opt, "extract/romfs/data000.cpk").c_str());
+    mkdirs(place(opt, "extract/romfs/"));
+    check_space(place(opt, "extract/romfs/"), remaining);
+    for (auto& dname : dir_list) mkdirs(place(opt, "extract/romfs/" + dname));
     run.pr = {"romfs", 0, total, ""};
     run.report(true);
     std::vector<uint8_t> buf(kChunk);
@@ -1717,7 +1729,7 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
             run.report();
             continue;
         }
-        Writer w(root + "/" + rel);
+        Writer w(place(opt, rel));
         for (uint64_t pos = 0; pos < f.size;) {
             size_t m = size_t(std::min<uint64_t>(buf.size(), f.size - pos));
             rom->read(data_off + f.off + pos, buf.data(), m);

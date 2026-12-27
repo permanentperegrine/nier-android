@@ -47,6 +47,7 @@
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
 #include "platform.h"
+#include "romfs_dir.h"
 #include "steady.h"
 #include "store_trap.h"
 
@@ -335,7 +336,7 @@ void report_files(Report& r) {
     for (int k = 0; k < 40; k++) {
         char name[16];
         std::snprintf(name, sizeof name, "data%03d.cpk", k);
-        const std::string path = plat::data_root() + "/extract/romfs/" + name;
+        const std::string path = romfs_dir() + "/" + name;
         if (FILE* f = plat::fopen_utf8(path, "rb")) std::fclose(f);
         else continue;
         std::string error;
@@ -860,7 +861,7 @@ void read_logo() {
         std::lock_guard lk(g_logo_lock);
         if (!g_logo.ink.empty()) return;
     }
-    LogoPicture logo = logo_from_files(plat::data_root() + "/extract/romfs", [](const std::string& s) { log("live: logo: %s", s.c_str()); });
+    LogoPicture logo = logo_from_files(romfs_dir(), [](const std::string& s) { log("live: logo: %s", s.c_str()); });
     if (logo.ink.empty()) return;
     std::lock_guard lk(g_logo_lock);
     if (g_logo.ink.empty()) g_logo = std::move(logo), g_logo_until = 0;

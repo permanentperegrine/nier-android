@@ -7,6 +7,7 @@
 # VERSION_SUFFIX: after the version's name, which the exported logs hold ("-test33").
 # --public: the build for others (public_release.sh: its own name, app ID and version; CMake NX_PUBLIC, Release.java). It is
 #   signed with KEYSTORE's key, whose password is the first line of KEYSTORE_PASS (a file); never with the debug key.
+# BESIDE=1 (with --public): a test version that installs beside the released one (public_release.sh).
 # Usage: android/build_nier_apk.sh [--release] [--public]     -> private/nier/apk_nce/nier.apk (--public: apk_public/)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"

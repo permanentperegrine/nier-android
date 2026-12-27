@@ -4,8 +4,9 @@
 //      to be update 1.0.3 (main's build ID)
 //   2. the shaders out of extract/romfs/data000.cpk (nier_shaders.cpp)
 //   3. translated to SPIR-V (libspirvharness.so: NieR's shader translator built with NativeAOT) into <data>/spirv
-//   Importer.run(baseFd, baseName, updateFd, updateName, keysPath, titleKeysPath, dataDir, workDir, jobs) -> 0, or an
+//   Importer.run(baseFd, baseName, updateFd, updateName, keysPath, titleKeysPath, dataDir, romfsDir, workDir, jobs) -> 0, or an
 //   error (Importer.error())
+//   (romfsDir: where the RomFS goes instead of <data>/extract/romfs, "" for there)
 //   (updateFd -1: the update is in the base game's file)
 //   Importer.inspect(fd, name, keysPath, titleKeysPath) -> {base, update, update's version or -1, right update, title,
 //   signs of an update that could not be read}, null on
@@ -101,7 +102,8 @@ bool right_update(const nxi::Contents& c) {
 }
 
 int run(int base_fd, const std::string& base_name, int update_fd, const std::string& update_name, const std::string& keys,
-        const std::string& title_keys, const std::string& data_dir, const std::string& work_dir, int jobs) {
+        const std::string& title_keys, const std::string& data_dir, const std::string& romfs_dir, const std::string& work_dir,
+        int jobs) {
     g_phase = 1, g_done = 0, g_total = 0, g_cancel = false;
     set_error("");
     // 1. the game with its update, written where the NCE build reads it
@@ -133,6 +135,7 @@ int run(int base_fd, const std::string& base_name, int update_fd, const std::str
     }
     nxi::Options opt;
     opt.out_dir = data_dir;
+    opt.romfs_dir = romfs_dir;
     opt.title_id = 0;  // accept any regional base/update pair (010056B015FE8000 US/EU/JP, 0100B8E016F76000 Asia)
     opt.keep_exefs = true;
     opt.cancel = &g_cancel;
@@ -153,7 +156,7 @@ int run(int base_fd, const std::string& base_name, int update_fd, const std::str
     remove_tree(work_dir);
     mkdir(work_dir.c_str(), 0700);
     const std::string extracted = work_dir + "/shaders";
-    long blocks = nier::extract_shaders(data_dir + "/extract/romfs/data000.cpk", extracted,
+    long blocks = nier::extract_shaders((romfs_dir.empty() ? data_dir + "/extract/romfs" : romfs_dir) + "/data000.cpk", extracted,
                                         [](int d, int t) { g_done = d, g_total = t; }, err);
     if (blocks < 0) return fail(err);
     // 3. translated (the harness counts its own progress)
@@ -191,10 +194,10 @@ extern "C" {
 
 JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclass, jint base_fd, jstring base_name,
                                                               jint update_fd, jstring update_name, jstring keys,
-                                                              jstring title_keys, jstring data_dir, jstring work_dir,
-                                                              jint jobs) {
+                                                              jstring title_keys, jstring data_dir, jstring romfs_dir,
+                                                              jstring work_dir, jint jobs) {
     return run(base_fd, jstr(env, base_name), update_fd, jstr(env, update_name), jstr(env, keys), jstr(env, title_keys),
-               jstr(env, data_dir), jstr(env, work_dir), jobs);
+               jstr(env, data_dir), jstr(env, romfs_dir), jstr(env, work_dir), jobs);
 }
 
 JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_toNsp(JNIEnv* env, jclass, jint fd, jstring name, jstring path) {

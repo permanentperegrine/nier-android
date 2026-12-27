@@ -192,7 +192,7 @@ def main():
     tool = os.path.abspath(sys.argv[1])
     words = [rng.randbytes(40) for _ in range(500)]
     files = [("a.bin", b"".join(rng.choice(words) for _ in range(100_000))),  # compresses
-             ("b.bin", rng.randbytes(3_000_001)), ("empty.bin", b""), ("c.txt", b"hello")]
+             ("b.bin", rng.randbytes(3_000_001)), ("empty.bin", b""), ("c.txt", b"hello"), ("data000.cpk", rng.randbytes(70_000)), ("z.bin", b"last by name")]
     nca, secs = make_nca(files)
     # As an update's patch section: many pieces, each with its own counter; and one that is not encrypted.
     s0, (off, size, _, key, upper) = secs
@@ -229,6 +229,27 @@ def main():
                            "late-solid": make_ncz(nca, late), "late-blocks": make_ncz(nca, late, 16)}.items():
             rc, got, log, left = run(name + ".nsz", pfs0([("x.ncz", blob)]))
             check(rc == 0 and got == want and not left, f"NSZ ({name}) writes the same files", log)
+        # The RomFS in a folder of its own (an SD card), data000.cpk last: a folder that has it is complete.
+        for name, blob in (("card.nsp", pfs0([("x.nca", nca)])), ("card.nsz", pfs0([("x.ncz", make_ncz(nca, secs))]))):
+            open(f"{tmp}/{name}", "wb").write(blob)
+            out, card = f"{tmp}/{name}.out", f"{tmp}/{name}.card/extract/romfs"
+
+            def to_card(*more):
+                r = subprocess.run([tool, "--out", out, "--romfs", card, "--exefs", *more, tmp + "/prod.keys", tmp + "/title.keys",
+                                    f"{tmp}/{name}"], capture_output=True, text=True, errors="replace")
+                got = {**tree(out), **{"extract/romfs/" + k: v for k, v in tree(card).items()}}
+                return r.returncode == 0 and got == want and os.listdir(os.path.dirname(card)) == ["romfs"], r.stderr
+
+            ok, log = to_card()
+            check(ok and not os.path.exists(out + "/extract"), f"the RomFS on a card, the rest in the data folder ({name})", log)
+            times = {f: os.stat(f"{card}/{f}").st_mtime_ns for f in os.listdir(card)}
+            journal = open(out + "/.import/journal.tsv").read().split()
+            check(journal[-1] == "extract/romfs/data000.cpk" and len(times) == len(files), "data000.cpk is written last")
+            check(to_card("--verify")[0], "the check finds it on the card")
+            os.remove(card + "/b.bin")
+            ok, log = to_card()
+            check(ok and os.stat(card + "/a.bin").st_mtime_ns == times["a.bin"], "a missing file is written again, the others are kept", log)
+
         ncz = make_ncz(nca, secs)
         rc, _, log, left = run("cut.nsz", pfs0([("x.ncz", ncz[:-200_000])]))
         check(rc != 0 and not left and "truncated" in log, "a truncated solid NSZ is refused and leaves nothing behind", log)

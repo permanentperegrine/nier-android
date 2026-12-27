@@ -44,12 +44,37 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     };
     private android.app.Dialog menu;  // the settings, on the game's own screen
 
+    private File romfs;  // the game's files, on internal storage or a card
+
+    // The game cannot go on without its files, and would only crash: the launcher says what happened.
+    private final android.content.BroadcastReceiver cardGone = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, android.content.Intent i) {
+            if (android.content.Intent.ACTION_MEDIA_MOUNTED.equals(i.getAction()) || i.getData() == null || i.getData().getPath() == null) return;
+            if (romfs.getPath().startsWith(i.getData().getPath() + "/")) toLauncher(true);
+        }
+    };
+
+    /** Ends the game's process and opens the launcher. */
+    private void toLauncher(boolean lost) {
+        Log.w(TAG, lost ? "the card with the game was taken out" : "the card with the game is not there");
+        GameStorage.prefs(this).edit().putBoolean("starting", false).putBoolean(GameStorage.LOST, lost).commit();
+        startActivity(new android.content.Intent(this, Launcher.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
     @Override
     protected void onCreate(Bundle state) {
+        romfs = GameStorage.romfs(this);
+        final boolean card = !romfs.equals(GameStorage.internal());
+        if (card && !GameFiles.ready(romfs)) toLauncher(false);  // Android can open this screen again without the launcher
         java.util.Map<String, String> config = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt"));
         backMenu = !"0".equals(config.get("NX_BACK_MENU"));
         try {
             android.system.Os.setenv("NX_BACK_MENU", backMenu ? "1" : "0", true);  // the runtime then leaves Back to us
+            if (card) android.system.Os.setenv("NX_ROMFS_DIR", romfs.getPath(), true);  // romfs_dir.h
+            else android.system.Os.unsetenv("NX_ROMFS_DIR");
             android.system.Os.setenv("NX_EDGE_MENU", "1", true);  // and tells a swipe from the right edge (onEdgeSwipe)
             // Its default goes by the GPU; a line in config.txt counts more. Without one: started past the launcher after an update.
             if (!config.containsKey("NX_UPSCALE")) android.system.Os.setenv("NX_UPSCALE", Launcher.adreno() ? "3" : "0", true);
@@ -58,6 +83,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         }
         super.onCreate(state);
         alive = true;
+        if (card) registerReceiver(cardGone, GameStorage.changes());
         Live.load();
         keepRightEdge();
         if ("0".equals(config.get("NX_SECOND_SCREEN"))) return;
@@ -91,6 +117,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     @Override
     protected void onDestroy() {
         alive = false;
+        if (!romfs.equals(GameStorage.internal())) unregisterReceiver(cardGone);
         close();
         super.onDestroy();
     }
