@@ -98,6 +98,7 @@ void tick_hook(CPU& c) {
         c.v[0].f32[0] = 1.0f;
         said = uint32_t(run(c, g_use, manager, id));
         after = count_of(manager, id);
+        if (said) show_heal(c, run(c, g_player), id);
     }
     c.x[0] = result;
     log("live: item %u used from the panel: %u before, %u after, returned %u", id, before, after, said);
