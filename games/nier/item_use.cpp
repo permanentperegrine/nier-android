@@ -73,6 +73,9 @@ void tick_hook(CPU& c) {
             if (logged++ < 60) log("live: %s from frame %llu", there ? "someone to play" : "nobody to play", (unsigned long long)frame);
         }
     }
+    const uint64_t returned = c.x[0];
+    play_sounds(c);
+    c.x[0] = returned;
     if (!g_waiting.load(std::memory_order_relaxed)) return;
     uint32_t id;
     Work work;

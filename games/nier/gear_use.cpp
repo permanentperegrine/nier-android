@@ -74,6 +74,10 @@ constexpr uint64_t kSoundOf = 0xfe4271, kSoundsFrom = 0x23b710;  // for each ite
 constexpr uint32_t kBody = 0x1e5c, kHealEffect = 0x19f, kHealItems = 4;
 bool g_heal = false;
 
+constexpr uint64_t kMenuSound = 0x8c5ca0, kSoundNames[kSounds] = {0xfb7cf8, 0xfc908e};
+uint64_t g_sounds_base = 0;                // 0: not known, no sounds
+std::atomic<uint32_t> g_sounds_wanted{0};  // a bit for each
+
 void show_weapons(CPU& c, uint64_t player) {
     run(c, g_base + kNewWeapons, player);
     if (!ld<uint32_t>(ld<uint64_t>(g_base + kBusyHands))) run(c, ld<uint64_t>(ld<uint64_t>(player) + kTakeWeapons), player);
@@ -133,7 +137,20 @@ void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word) 
     g_heal = g_base && heal_code_known(word);
     if (g_base && pod_code_known(word)) g_buttons_read = hook_function(base + kButtonsRead, buttons_hook);
     log("live: another pod %s from the panel", g_buttons_read ? "can be taken" : "cannot be taken");
+    if (sounds_code_known(word)) g_sounds_base = base;
+    else log("live: no menu sounds for the panel");
     if (!g_heal) log("live: healing items are used from the panel without their light");
+}
+
+void request_sound(Sound s) {
+    if (g_sounds_base && s < kSounds) g_sounds_wanted.fetch_or(1u << s, std::memory_order_relaxed);
+}
+
+void play_sounds(CPU& c) {
+    if (!g_sounds_wanted.load(std::memory_order_relaxed)) return;
+    const uint32_t wanted = g_sounds_wanted.exchange(0, std::memory_order_relaxed);
+    for (uint32_t k = 0; k < kSounds; k++)
+        if (wanted >> k & 1) run(c, g_sounds_base + kMenuSound, g_sounds_base + kSoundNames[k]);
 }
 
 void show_heal(CPU& c, uint64_t player, uint32_t item) {

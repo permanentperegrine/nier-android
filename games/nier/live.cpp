@@ -1433,6 +1433,11 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_change(JNIEnv*,
     nier::use::request_change({nier::use::Change::What(what), uint32_t(set), uint32_t(slot), uint32_t(id)});
 }
 
+// Has the game play a sound of its menu: Sound of gear_use.h.
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_sound(JNIEnv*, jclass, jint sound) {
+    nier::use::request_sound(nier::use::Sound(sound));
+}
+
 // Whether the game is paused or has a menu open. From any thread, often.
 extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_paused(JNIEnv*, jclass) {
     return nier::use::paused() ? JNI_TRUE : JNI_FALSE;

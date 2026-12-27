@@ -826,10 +826,15 @@ final class SecondScreen extends Presentation {
 
         private void tap(float x, float y) {
             if (y < tabLine()) {
-                for (int k = 0; k < TABS.length; k++) if (x >= tabLeft(k) && x < tabLeft(k + 1)) pick(k);
+                for (int k = 0; k < TABS.length; k++) {
+                    if (x < tabLeft(k) || x >= tabLeft(k + 1)) continue;
+                    if (k != tab) Live.soundMove();
+                    pick(k);
+                }
             } else if (tab == 2 && live.money != null && y >= 30 * u() && y < 38.5f * u()) {
                 for (int k = 0; k <= kinds(); k++)
                     if (x >= kindLeft(k) && x < kindLeft(k + 1)) {
+                        if (kind != k - 1) Live.soundConfirm();
                         kind = k - 1;
                         chosen = null;
                         scroll = 0;
@@ -839,6 +844,7 @@ final class SecondScreen extends Presentation {
             } else if (tab == 1 && !live.quests.isEmpty() && y >= 30 * u() && y < 38.5f * u()) {
                 for (int k = 0; k < QUESTS.length; k++)
                     if (x >= listLeft(k) && x < listLeft(k + 1) && hasQuests(k)) {
+                        if (questList != k) Live.soundConfirm();
                         questList = k;
                         scroll = 0;
                         fillQuests();
@@ -848,6 +854,7 @@ final class SecondScreen extends Presentation {
                 float at = y - itemsTop() + scroll;
                 for (QuestRow row : quests) {
                     if (at < row.top || at >= row.top + row.height) continue;
+                    if (row.number != null) Live.soundConfirm();
                     for (String[] q : live.quests)
                         if (q[3].equals(row.number) && !turned.remove(q[3] + "/" + q[2])) turned.add(q[3] + "/" + q[2]);
                     break;
@@ -858,6 +865,7 @@ final class SecondScreen extends Presentation {
                 int k = (int) ((y - itemsTop() + scroll) / (ROW * u()));
                 String[] row = k >= 0 && k < rows.size() ? rows.get(k) : null;
                 String id = row != null && row.length > 4 && row[4].equals("1") ? row[3] : null;
+                if (id != null) Live.soundConfirm();
                 if (id != null && id.equals(chosen)) {
                     Live.useItem(Integer.parseInt(id));
                     chosen = null;
@@ -871,10 +879,14 @@ final class SecondScreen extends Presentation {
                 java.util.List<String[]> rows = skillRows();
                 float at = y - itemsTop() + scroll;
                 if (skillList == 0) tapPrograms(at);
-                else if (at < ROW * u() && !rows.isEmpty() && rows.get(0).length == 1) Live.useChips(skillList - 1);
+                else if (at < ROW * u() && !rows.isEmpty() && rows.get(0).length == 1) {
+                    Live.soundConfirm();
+                    Live.useChips(skillList - 1);
+                }
             } else if (tab == 4 && live.loadout >= 0 && y >= 30 * u() && y < 38.5f * u()) {
                 for (int k = 0; k < SKILLS.length; k++)
                     if (x >= skillLeft(k) && x < skillLeft(k + 1)) {
+                        if (skillList != k) Live.soundConfirm();
                         skillList = k;
                         pod = null;
                         scroll = 0;
@@ -1106,6 +1118,7 @@ final class SecondScreen extends Presentation {
             public void run() {
                 if (pressed < 0) return;
                 held = true;
+                Live.soundConfirm();
                 open(pressed);
                 pressed = -1;
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -1165,7 +1178,10 @@ final class SecondScreen extends Presentation {
                 pressed = -1;
                 invalidate();
                 if (action == MotionEvent.ACTION_CANCEL || held) return true;
-                if (k >= 0 && opened >= 0) open(k == opened ? -1 : k);
+                if (k >= 0 && opened >= 0) {
+                    Live.soundConfirm();
+                    open(k == opened ? -1 : k);
+                }
                 else if (k >= 0) tapShortcut(k);
                 else if (!dragging && listPlace().contains(downX, downY)) tapList(y);
                 else if (!dragging) open(-1);
@@ -1178,15 +1194,20 @@ final class SecondScreen extends Presentation {
             if (k == ITEM) {
                 String[] item = shortcutItem();
                 if (item == null || item[1].equals("0")) {
+                    Live.soundConfirm();
                     open(ITEM);
                 } else if (item[4].equals("1") && now - used >= AGAIN) {
                     used = now;
+                    Live.soundConfirm();
                     Live.useItem(Integer.parseInt(item[3]));
                 }
             } else if (k == WEAPON) {
-                if (canChange()) takeSet(setInUse() == 0 ? 1 : 0);
+                if (!canChange()) return;
+                Live.soundConfirm();
+                takeSet(setInUse() == 0 ? 1 : 0);
             } else {
                 String[] program = nextProgram();
+                if (program == null || canChange()) Live.soundConfirm();
                 if (program != null) takeProgram(program[2]);
                 else open(POD);
             }
@@ -1311,6 +1332,7 @@ final class SecondScreen extends Presentation {
             int row = -1;
             for (int k = 0; k < listRows(); k++) if (y >= listRowTop(k) && y < listRowTop(k) + listRow()) row = k;
             if (row < 0) return;
+            if (opened == ITEM || canChange()) Live.soundConfirm();
             if (opened == ITEM) {
                 String[] item = usableItems().get(row);
                 kept.edit().putString("shortcut_item", item[3]).putString("shortcut_item_name", item[0]).apply();
@@ -1694,17 +1716,22 @@ final class SecondScreen extends Presentation {
             float u = u();
             int k = x < getWidth() / 2f ? 0 : 1;
             if (y >= 30 * u && y < 38.4f * u) {
-                if (!live.sets.get(k)[2].equals("1")) Live.useSet(k);
+                if (!live.sets.get(k)[2].equals("1")) {
+                    Live.soundConfirm();
+                    Live.useSet(k);
+                }
                 slot = -1;
             } else if (y >= 39 * u && y < (39 + 2 * ROW) * u) {
                 int j = y < (39.4f + ROW) * u ? 0 : 1;
                 if (live.sets.get(k)[j].equals("-")) return;
+                Live.soundConfirm();
                 slot = slot == 2 * k + j ? -1 : 2 * k + j;
                 scroll = 0;
             } else if (slot >= 0 && y >= weaponsTop() && y < listBottom()) {
                 java.util.List<String[]> rows = weaponRows();
                 int row = (int) ((y - weaponsTop() + scroll) / (ROW * u));
                 if (row >= rows.size()) return;
+                Live.soundConfirm();
                 Live.equip(slot / 2, slot % 2, Integer.parseInt(rows.get(row)[2]));
                 slot = -1;
                 scroll = 0;
@@ -1717,9 +1744,11 @@ final class SecondScreen extends Presentation {
             if (!canChange()) return;
             float row = ROW * u(), below = y - podRows() * row - programsDown();
             if (y < podRows() * row) {
+                Live.soundConfirm();
                 String tapped = live.pods.get((int) (y / row))[2];
                 pod = tapped.equals(pod) ? null : tapped;
             } else if (below >= 0 && below < live.programs.size() * row && podToFill() != null) {
+                Live.soundConfirm();
                 Live.useProgram(Integer.parseInt(podToFill()), Integer.parseInt(live.programs.get((int) (below / row))[2]));
                 pod = null;
             }

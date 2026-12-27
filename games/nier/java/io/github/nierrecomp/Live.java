@@ -29,6 +29,8 @@ final class Live {
 
     private static native void change(int what, int set, int slot, int id);
 
+    private static native void sound(int sound);
+
     private static native boolean paused();
 
     private static native boolean scene();
@@ -134,6 +136,12 @@ final class Live {
 
     /** Has the player take another of the pods (0 to 2). */
     static void usePod(int pod) { if (loaded) change(4, pod, 0, 0); }
+
+    /** Has the game play its menu's sound for going to another entry. */
+    static void soundMove() { if (loaded) sound(0); }
+
+    /** The same for choosing one. */
+    static void soundConfirm() { if (loaded) sound(1); }
 
     /** Whether a held finger marks moments: only while one of the performance tests is on. */
     static boolean canMark() { return loaded && marking(); }

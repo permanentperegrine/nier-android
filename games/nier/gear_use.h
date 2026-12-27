@@ -48,6 +48,11 @@ void watch_pods(nx::CPU& c);              // for that, on the game's thread now 
 bool heal_code_known(const std::function<uint32_t(uint64_t)>& word);  // the same for show_heal()
 // The light and the sound with which a healing item (0 to 3) is used in play. The game's use() leaves them to its caller.
 void show_heal(nx::CPU& c, uint64_t player, uint32_t item);
+bool sounds_code_known(const std::function<uint32_t(uint64_t)>& word);  // the same for play_sounds()
+// The sounds of the game's own menu for a tap on the panel, played by the game.
+enum Sound : uint32_t { kMove, kConfirm, kSounds };
+void request_sound(Sound s);    // from any thread
+void play_sounds(nx::CPU& c);   // those asked for, on the game's thread in each frame of play
 bool gear_ready();                        // whether changes can be made
 bool pods_ready();                        // whether another pod can be taken
 void release_pod_button();                // on the game's thread, once a frame
