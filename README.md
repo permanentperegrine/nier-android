@@ -121,6 +121,7 @@ device's own performance mode where it can be read. The test **General** is ther
 |---|---|
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
 | Adreno 740 with the system's driver | **Tested briefly**: a few minutes in the City Ruins, 60 fps, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
+| Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It needed this custom driver |
 | Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Import**, under **Advanced performance**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
 | Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
@@ -140,8 +141,8 @@ How it was done: [THOR-2612.md](docs/nvn/android-perf/THOR-2612.md).
 
 ## What to expect
 
-One person has played this, on one AYN Thor Max, through the prologue, the City Ruins, the desert, the amusement park and Pascal's village, and some way into the story after it. Later parts of the
-game, other devices and other versions of the game are untested.
+One person has played this at length, on one AYN Thor Max, through the prologue, the City Ruins, the desert, the amusement park and Pascal's village, and some way into the story after it. Later parts of the
+game and other versions of the game are untested. Of other devices there is one short report so far, from a player ([Which devices](#which-devices)).
 
 - **Versions:** update 1.0.3 of the US and the Asian release. They have the same program; it was played with the Asian one.
   With another region's the game may run, but the companion screen may not be able to change anything.
