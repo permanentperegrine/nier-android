@@ -121,7 +121,7 @@ device's own performance mode where it can be read. The test **General** is ther
 |---|---|
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
 | Adreno 740 with the system's driver | **Tested briefly**: a few minutes in the City Ruins, 60 fps, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
-| Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It needed this custom driver |
+| Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
 | Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Import**, under **Advanced performance**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
 | Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
@@ -192,7 +192,7 @@ habilidades. Ejecuta de forma nativa **tu propia copia** de NieR:Automata The En
 Es un proyecto de fans no oficial, sin relación con SQUARE ENIX, PlatinumGames, Virtuos ni Nintendo, ni respaldado por ellos.
 
 Es un fork de [nier-android](https://github.com/Brandon04Gonzalez/nier-android), de Brandon04Gonzalez, que hizo el port y ya
-no lo mantiene. Solo se ha probado en una AYN Thor Max.
+no lo mantiene. Solo se ha probado a fondo en una AYN Thor Max; un jugador informa de que también funciona en un Poco X6 5G (Adreno 710).
 
 **No hace falta PC.**
 
