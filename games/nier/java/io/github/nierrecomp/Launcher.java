@@ -545,6 +545,10 @@ public class Launcher extends Activity {
                 "Direct lookups in the shaders", new String[] {"0", "1"},
                 new String[] {"Desactivadas (para comparar)", "Activadas (normal; misma imagen, menos trabajo para la GPU)"},
                 new String[] {"Off (to compare)", "On (normal; same picture, less work for the GPU)"}, 1));
+        options.add(new Option("NX_LEAN_RECORDING", "Grabar los comandos con menos trabajo",
+                "Record commands with less work", new String[] {"0", "1"},
+                new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos trabajo para el procesador)"},
+                new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
         options.add(new Option("NX_LEAN_RESULTS", "Copiar las listas de luces una sola vez",
                 "Copy the light lists only once", new String[] {"0", "1"},
                 new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos copias en memoria)"},

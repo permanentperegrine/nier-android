@@ -1127,8 +1127,10 @@ GpuImage* ensure_contents(VkCommandBuffer cb, uint64_t texture) {
     Texture* t = get<Texture>(texture);
     GpuImage* img = t ? image_of(texture) : nullptr;
     if (!img) return nullptr;
-    bool dirty = t->dirty.exchange(false);
-    uint64_t dirty_lo = t->dirty_lo.exchange(UINT64_MAX), dirty_hi = t->dirty_hi.exchange(0);
+    // Asked for every texture of every draw, and nearly never so: looked at before it is taken (mark_dirty sets it last).
+    bool dirty = t->dirty.load() && t->dirty.exchange(false);
+    uint64_t dirty_lo = 0, dirty_hi = 0;
+    if (dirty) dirty_lo = t->dirty_lo.exchange(UINT64_MAX), dirty_hi = t->dirty_hi.exchange(0);
     if (dirty_hi <= dirty_lo) dirty_lo = 0, dirty_hi = UINT64_MAX;  // marked without a range: all of it
     static const bool reupload = std::getenv("NX_TEXELS_REUPLOAD") != nullptr;  // bisecting: the old way
     bool upload = !img->rendered && (!img->uploaded || (dirty && (!img->texels || reupload)));

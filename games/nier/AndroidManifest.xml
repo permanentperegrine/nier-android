@@ -22,11 +22,13 @@
         android:requestLegacyExternalStorage="true"
         android:hasCode="true"
         android:extractNativeLibs="true"
-        android:debuggable="true"
+        android:debuggable="false"
         android:isGame="true"
         android:appCategory="game"
         android:largeHeap="true"
         android:theme="@style/Fullscreen">
+        <!-- Not debuggable: Android then runs the framework's code interpreted and checks every JNI call. Profilers still may. -->
+        <profileable android:shell="true" />
         <!-- Home screen: data check, options (config.txt), saves, mods, then the game. -->
         <activity
             android:name=".Launcher"

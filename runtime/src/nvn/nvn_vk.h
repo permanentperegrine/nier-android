@@ -399,6 +399,11 @@ void gpu_trail_device(VkDevice device, PFN_vkGetDeviceFaultInfoEXT fault_info); 
 void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb);
 bool gpu_trail_active();
 void gpu_trail_mark(VkCommandBuffer cb, const std::string& what);  // outside render passes
+struct TrailPass {
+    uint32_t width = 0, height = 0, colours = 0;
+    int format = 0, depth = 0;
+};
+void gpu_trail_mark(VkCommandBuffer cb, const TrailPass& pass);  // its text is made when it is printed
 struct TrailDraw {
     const struct ShaderInfo *vs, *fs;
     uint32_t count, instances;

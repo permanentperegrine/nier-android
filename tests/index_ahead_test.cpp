@@ -76,8 +76,10 @@ int main() {
                 uint8_t* p = memory.data() + (c.a[0] - g_pool.gpu);
                 if (rng() % 16 == 0) {
                     uint8_t* at = memory.data() + rng() % 300 * 16384;
-                    index_ahead_wrote(at, 256);
-                    std::memset(at, int(rng()), 256);
+                    // Now and then a large one, which is kept as a range.
+                    const size_t size = rng() % 6 ? 256 : std::min<size_t>(size_t(rng() % 100 + 60) * 4096, size_t(memory.data() + memory.size() - at));
+                    index_ahead_wrote(at, size);
+                    std::memset(at, int(rng()), size);
                 }
                 if (rng() % 8 == 0) for (volatile int w = 0; w < 3000; w = w + 1) {
                     }

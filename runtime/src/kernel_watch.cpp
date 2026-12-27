@@ -158,12 +158,13 @@ static void dump_threads() {
 }
 
 static void stall_sampler(void*) {
+    plat::set_thread_name("nx stalls");
     static const char* dump_env = std::getenv("NX_THREAD_DUMP_AT");
     uint64_t dump_at = dump_env ? plat::monotonic_ns() + uint64_t(std::atof(dump_env) * 1e9) : 0;
     uint64_t last_frame = 0, since = plat::monotonic_ns();
     std::map<std::tuple<uint64_t, uint64_t, const char*>, uint32_t> hits;  // (thread id, guest lr, HLE) -> samples
     for (;;) {
-        plat::sleep_ns(5'000'000);
+        plat::sleep_ns(plat::monotonic_ns() - since < 30'000'000 ? 25'000'000 : 5'000'000);  // often only once a frame is late
         uint64_t f = g_frame, now = plat::monotonic_ns();
         if (dump_at && now >= dump_at) dump_threads(), dump_at = 0;
         if (f != last_frame || plat::window_minimized()) {

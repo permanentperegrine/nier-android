@@ -23,11 +23,42 @@ namespace nx::nvn {
 
 std::shared_ptr<CmdList> peek_list(uint64_t handle);
 
+void state_tables_log();  // nvn_state.cpp
+
 namespace {
+
+// Lists whose last user is done, with their memory. NieR records one list of ~27,000 commands (3.5 MB) per frame, which
+// grew from nothing each time: every doubling copied it, in memory fresh from the system. NX_LEAN_RECORDING=0: as before.
+constexpr size_t kSpare = 4;
+std::mutex& g_spare_lock = *new std::mutex;
+std::vector<CmdList*>& g_spare = *new std::vector<CmdList*>;
+
+void list_done(CmdList* l) {
+    if (l->cmds.capacity() >= 256 && perf_lean_recording()) {
+        l->cmds.clear(), l->blobs.clear(), l->calls.clear();
+        l->handle = l->epoch = 0, l->skinned = l->own_dispatches = 0, l->scanned_size = SIZE_MAX;
+        std::lock_guard lk(g_spare_lock);
+        if (g_spare.size() < kSpare) return g_spare.push_back(l);
+    }
+    delete l;
+}
+
+std::shared_ptr<CmdList> new_list() {
+    CmdList* l = nullptr;
+    {
+        std::lock_guard lk(g_spare_lock);
+        if (!g_spare.empty()) l = g_spare.back(), g_spare.pop_back();
+    }
+    return {l ? l : new CmdList, list_done};
+}
 
 struct CommandBuffer : Object {
     std::mutex lock;
-    std::shared_ptr<CmdList> recording = std::make_shared<CmdList>();
+    std::shared_ptr<CmdList> recording;  // null: nothing recorded yet
+    CmdList& list() {
+        if (!recording) recording = new_list();
+        return *recording;
+    }
     // The memory the game hands over (AddCommandMemory / AddControlMemory) and what recording "uses" of it. Engines
     // look at the used amounts right after EndRecording (a list that used nothing is dropped, never submitted) and
     // at the free ones (to add memory in time), so usage grows with the commands recorded, survives EndRecording
@@ -167,7 +198,7 @@ void CommandBufferFinalize(CPU& c) { destroy(c.x[0]); }
 void CommandBufferBeginRecording(CPU& c) {
     if (auto* cb = get<CommandBuffer>(c.x[0])) {
         std::lock_guard lk(cb->lock);
-        cb->recording = std::make_shared<CmdList>();
+        cb->recording.reset();
     }
 }
 
@@ -198,7 +229,7 @@ void memory_query(CPU& c) {
     }
     std::lock_guard lk(cb->lock);
     uint64_t size = Command ? cb->command_size : cb->control_size;
-    uint64_t u = used(size, Command ? cb->command_base : cb->control_base, cb->recording->cmds.size(),
+    uint64_t u = used(size, Command ? cb->command_base : cb->control_base, cb->list().cmds.size(),
                       Command ? kCommandBytes : kControlBytes);
     c.x[0] = What == 0 ? u : What == 1 ? size : size - u;
 }
@@ -216,12 +247,12 @@ bool skinned_program(uint64_t program) {
 }
 
 void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
-    std::shared_ptr<CmdList> list = std::make_shared<CmdList>();
+    std::shared_ptr<CmdList> list;
     uint64_t start = 0, end = 0, pool = 0;
     const uint64_t cb_guest = c.x[0];
     if (auto* cb = get<CommandBuffer>(c.x[0])) {
         std::lock_guard lk(cb->lock);
-        size_t n = cb->recording->cmds.size() + 1;  // + the end of the list, so even an empty one used something
+        size_t n = cb->list().cmds.size() + 1;  // + the end of the list, so even an empty one used something
         start = cb->command_memory + cb->command_base;
         pool = cb->command_pool;
         cb->command_base = used(cb->command_size, cb->command_base, n, kCommandBytes);
@@ -229,6 +260,8 @@ void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
         cb->control_base = used(cb->control_size, cb->control_base, n, kControlBytes);
         list.swap(cb->recording);
     }
+    if (!list) list = new_list();
+    list->scanned_size = list->cmds.size();
     list->epoch = current_epoch();
     g_ends++;
     g_end_cmds += list->cmds.size();
@@ -246,7 +279,7 @@ void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
                 (unsigned long long)h, (unsigned long long)c.x[0], list->skinned, draws, calls, list->cmds.size());
     }
     if ((g_ends & 4095) == 0)
-        log("nvn: %llu lists ended (%llu commands), %llu CallCommands, %llu records into unknown command buffers%s",
+        state_tables_log(), log("nvn: %llu lists ended (%llu commands), %llu CallCommands, %llu records into unknown command buffers%s",
             (unsigned long long)g_ends.load(), (unsigned long long)g_end_cmds.load(), (unsigned long long)g_calls.load(),
             (unsigned long long)g_no_cb.load(),
             skin_lists_on() ? (" ; skinned lists " + std::to_string(g_skin_lists.load()) + " recorded, " +
@@ -393,18 +426,21 @@ void CallCommands(CPU& c) {
 
 }  // namespace
 
-void record(uint64_t guest, Cmd cmd, const void* blob, size_t size) {
+void record(uint64_t guest, const Cmd& cmd, const void* blob, size_t size) {
     auto* cb = get<CommandBuffer>(guest);
     if (!cb) {
         g_no_cb++;
         return;
     }
     std::lock_guard lk(cb->lock);
+    CmdList& l = cb->list();
+    l.cmds.push_back(cmd);
     if (blob) {
-        cmd.blob = uint32_t(cb->recording->blobs.size());
-        cb->recording->blobs.add(blob, size);
+        l.cmds.back().blob = uint32_t(l.blobs.size());
+        l.blobs.add(blob, size);
     }
-    cb->recording->cmds.push_back(cmd);
+    if (cmd.op == Cmd::DispatchCompute) l.own_dispatches++;
+    else if (cmd.op == Cmd::CallList) l.calls.push_back(cmd.a[0]);
 }
 
 // A handle's list for the traces, without marking it used (which would keep it from being dropped).

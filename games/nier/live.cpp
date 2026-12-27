@@ -894,10 +894,20 @@ void watch_state(bool known) {
         w.push_back({0x12c2810, 0}), w.push_back({0x12bc390, 0}), w.push_back({0x12b5d18, 8}), w.push_back({0x12c4f48, 0});
         return w;
     }();
+    // Each pointer once, and the frame's flags in one go: this comes 20 times a second.
+    uint32_t slot = 0, flags[0x120 / 4];
+    uint64_t to = 0;
+    bool whole = false;
     for (Word& w : words) {
-        uint64_t to = 0;
         uint32_t v = 0;
-        if (!read_memory(main_module()->base + w.slot, &to, sizeof to) || !to || !read_memory(to + w.offset, &v, sizeof v)) continue;
+        if (w.slot != slot) {
+            slot = w.slot;
+            if (!read_memory(main_module()->base + slot, &to, sizeof to)) to = 0;
+            whole = to && slot == 0x12b5ba0 && read_memory(to, flags, sizeof flags);
+        }
+        if (!to) continue;
+        if (whole) v = flags[w.offset / 4];
+        else if (!read_memory(to + w.offset, &v, sizeof v)) continue;
         const uint32_t changed = w.read ? (v ^ w.last) & ~w.noisy : 0;
         for (int b = 0; b < 32; b++)
             if (changed >> b & 1 && ++w.turns[b] >= 40) w.noisy |= 1u << b;

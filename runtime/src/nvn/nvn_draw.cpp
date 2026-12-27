@@ -340,10 +340,7 @@ void begin_rendering(VkCommandBuffer cb, const Targets& t, uint32_t needs = kPas
         if (dimg->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) ri.pStencilAttachment = &stencil;
     }
     if (gpu_trail_active()) {
-        char what[96];
-        std::snprintf(what, sizeof what, "pass %ux%u, %u colours (format %d), depth format %d", extent.width, extent.height,
-                      t.color_count, t.color_count ? int(formats[0]) : 0, dimg ? int(dimg->format) : 0);
-        gpu_trail_mark(cb, what);
+        gpu_trail_mark(cb, TrailPass{extent.width, extent.height, t.color_count, t.color_count ? int(formats[0]) : 0, dimg ? int(dimg->format) : 0});
     }
     g_render_pass = render_pass_objects();
     if (g_render_pass)

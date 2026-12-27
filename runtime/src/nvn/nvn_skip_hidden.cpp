@@ -260,12 +260,14 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     if (g_submit % kForgotten == 0) g_meshes.erase_if([](const Mesh& m) { return m.submit + kForgotten < g_submit; });
     for (Slot& s : g_slots) {
         if (s.waiting) continue;
+        uint32_t used = uint32_t(s.tests.size());  // the others are reset since the last time
         if (!s.pool) {
             VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             qi.queryType = VK_QUERY_TYPE_OCCLUSION, qi.queryCount = kQueries;
             if (p_vkCreateQueryPool(vk_device(), &qi, nullptr, &s.pool) != VK_SUCCESS) return;
+            used = kQueries;
         }
-        p_vkCmdResetQueryPool(cb, s.pool, 0, kQueries);
+        if (used) p_vkCmdResetQueryPool(cb, s.pool, 0, used);
         s.tests.clear(), s.serial = serial, s.waiting = true;
         g_slot = &s;
         return;

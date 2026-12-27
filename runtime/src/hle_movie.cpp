@@ -536,14 +536,17 @@ void DecoderGetOutputFormat(CPU& c) {
 // frames in, at ~15 fps until then). This guest thread drains every started codec every 2 ms and signals the event.
 void movie_pump_thread(CPU& c) {
     log("movie: pump thread running");
+    bool playing = false;  // none: a look now and then is enough, as nothing comes out of a codec before its first input
     for (;;) {
-        plat::sleep_ns(2'000'000);
+        plat::sleep_ns(playing ? 2'000'000 : 20'000'000);
+        playing = false;
         std::vector<uint64_t> events;
         bool dump = false;
         {
             std::lock_guard lk(g_lock);
             const uint64_t now = plat::monotonic_ns();
             for (auto& [id, d] : g_decoders) {
+                playing |= d->started;
                 if (d->started && d->codec && pump(*d, 0)) events.push_back(d->events[kOutputAvailable]);
                 if (!d->started) continue;
                 // NX_MOVIE_DUMP=<n>: the first n times a playing film gets no input for a second, where every guest

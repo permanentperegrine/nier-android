@@ -396,6 +396,7 @@ public:
         bytes_.insert(bytes_.end(), b, b + size);
         at_.push_back({from, size});
     }
+    void clear() { bytes_.clear(), at_.clear(); }  // keeps the memory
 
 private:
     std::vector<uint8_t> bytes_;
@@ -408,8 +409,8 @@ struct CmdList {
     uint64_t handle = 0;     // its NVNcommandHandle
     uint64_t epoch = 0;      // the texture epoch when its recording ended (nvn_incarnation.cpp): what its draws name
     uint32_t skinned = 0;    // NX_TRACE_SKINLISTS: binds of skinned programs (a vertex input at location 6) in it
-    // count_dispatches' scan of cmds (nvn_frames.cpp, replay thread only): its own DispatchCompute commands and the
-    // handles it calls, valid while cmds has scanned_size entries.
+    // Its own DispatchCompute commands and the handles it calls, valid while cmds has scanned_size entries: noted while
+    // recording (nvn_cmd.cpp), else count_dispatches' scan (nvn_frames.cpp, replay thread only).
     size_t scanned_size = SIZE_MAX;
     uint32_t own_dispatches = 0;
     std::vector<uint64_t> calls;
@@ -421,27 +422,34 @@ void skin_list_replayed(const CmdList& list, int depth);
 // Decoded state objects (values are NVN enums, see nvn_state.cpp).
 struct VertexAttrib {
     uint32_t format = 0, offset = 0, stream = 0;
+    bool operator==(const VertexAttrib&) const = default;
 };
 struct VertexStream {
     uint32_t stride = 0, divisor = 0;
+    bool operator==(const VertexStream&) const = default;
 };
 struct BlendTarget {
     uint32_t target = 0, src_rgb = 0, dst_rgb = 0, src_a = 0, dst_a = 0, eq_rgb = 0, eq_a = 0;
+    bool operator==(const BlendTarget&) const = default;
 };
 struct ColorStateInfo {
     uint8_t blend_enable[8] = {};
     uint32_t alpha_test = 0, logic_op = 0;
+    bool operator==(const ColorStateInfo&) const = default;
 };
 struct ChannelMaskInfo {
     uint8_t mask[8] = {};  // bit 0 r, 1 g, 2 b, 3 a
+    bool operator==(const ChannelMaskInfo&) const = default;
 };
 struct DepthStencilInfo {
     uint8_t depth_test = 0, depth_write = 0, stencil_test = 0;
     uint32_t depth_func = 0;
     uint32_t stencil_func[2] = {}, stencil_fail[2] = {}, depth_fail[2] = {}, depth_pass[2] = {};
+    bool operator==(const DepthStencilInfo&) const = default;
 };
 struct PolygonInfo {
     uint32_t cull = 0, front = 0, mode = 0, offset_enables = 0;
+    bool operator==(const PolygonInfo&) const = default;
 };
 // nvn_raster.cpp: an EQUAL colour pass after a depth pre-pass (tested, not written), drawn with a small depth bias
 // toward the camera (DEBUG.md #60). NX_EQUAL_SLACK=<units> (default 4, 0: off); the slope term is 1 per unit of it.
@@ -457,7 +465,7 @@ std::shared_ptr<CmdList> command_list(uint64_t handle);  // a recorded handle's 
 std::string explain_handle(uint64_t handle);             // why a handle has no list (NX_CMD_DROPS=1: what dropped it)
 void command_memory_released(uint64_t gpu, uint64_t size);  // a pool finalized: the lists recorded in it go
 // Appends to the command buffer (guest NVNcommandBuffer*) being recorded; `blob` is copied into the list.
-void record(uint64_t cmdbuf, Cmd cmd, const void* blob = nullptr, size_t size = 0);
+void record(uint64_t cmdbuf, const Cmd& cmd, const void* blob = nullptr, size_t size = 0);
 
 // ---- the GPU (nvn_vk.cpp) -------------------------------------------------------------------------------------
 
@@ -486,6 +494,7 @@ bool perf_trail_off();           // no hang diagnosis for now (nvn_gpu_trail.cpp
 bool perf_keep_trusted();        // NX_KEEP_UPLOADS=2
 int perf_lookups();              // NX_DIRECT_LOOKUPS: 0 the shaders as translated, 1 all of it, 2 without shared rows
 bool perf_compares_lookups();     // the power test: every pipeline is made for all of them
+bool perf_lean_recording();       // NX_LEAN_RECORDING: command lists reused, states remembered (nvn_cmd.cpp, nvn_state.cpp)
 int perf_lean_results();         // NX_LEAN_RESULTS: 0 off, 1 on, 2 with every byte checked in every submit (nvn_written.cpp)
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call
 void worker_finish();

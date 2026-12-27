@@ -756,6 +756,7 @@ void crash(int sig, siginfo_t* info, void* uc) {
 }
 
 void game_thread(void*) {
+    nx::plat::set_thread_name("game main");  // else it has the name of the thread that started it
     try {
         nx::boot();
     } catch (const nx::LongJmp& j) {

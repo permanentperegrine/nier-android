@@ -57,7 +57,7 @@ struct alignas(64) Front {
 static_assert(sizeof(Front) == 64);
 Front g_front[4096];
 uint64_t g_generation = 1;
-Front& front_of(const uint8_t* p) { return g_front[(uintptr_t(p) >> 4 ^ uintptr_t(p) >> 14) & 4095]; }
+Front& front_of(const uint8_t* p) { return g_front[uint64_t(uintptr_t(p) >> 4) * 0x9E3779B97F4A7C15ull >> 52]; }
 
 // p's entry, through the front.
 Entry* entry_at(const uint8_t* p) {

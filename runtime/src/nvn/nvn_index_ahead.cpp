@@ -58,6 +58,9 @@ bool g_trust = false;
 bool g_open = false;
 constexpr uint32_t kPageBits = 12, kPages = 4096;
 std::bitset<kPages> g_written;  // by a hash of the page: a page counted as written by mistake costs a scan
+// Larger writes, exactly: NieR's light lists alone are 1,300 pages, a third of the set, and half of all ranges met one by mistake.
+constexpr uint64_t kLargePages = 16;
+std::vector<std::pair<uint64_t, uint64_t>> g_large;  // first and last page
 uint64_t g_found = 0, g_missed = 0, g_end_ns = 0;
 std::atomic<uint64_t> g_scanned{0}, g_scan_bytes{0}, g_scan_ns{0}, g_trusted{0};
 
@@ -153,7 +156,7 @@ bool ahead_on() {
 void index_ahead_begin(const std::vector<std::shared_ptr<CmdList>>& lists, bool trust) {
     if (!ahead_on()) return;
     index_ahead_end();
-    g_submit++, g_trust = trust, g_written.reset();
+    g_submit++, g_trust = trust, g_written.reset(), g_large.clear();
     g_lists = lists;
     g_stop.store(false, std::memory_order_relaxed);
     g_busy.store(true, std::memory_order_relaxed);
@@ -182,8 +185,11 @@ bool index_ahead_find(const uint8_t* p, uint32_t count, uint32_t index_bytes, In
         if (s.submit.load(std::memory_order_acquire) != g_submit) break;
         if (s.p != p || s.count != count || s.index_bytes != index_bytes) continue;
         const uint64_t last = (uint64_t(uintptr_t(p)) + uint64_t(count) * index_bytes - 1) >> kPageBits;
+        const uint64_t first = uint64_t(uintptr_t(p)) >> kPageBits;
+        for (const auto& [from, to] : g_large)
+            if (first <= to && last >= from) return s.same = 0, g_missed++, false;
         if (g_written.any())
-            for (uint64_t page = uint64_t(uintptr_t(p)) >> kPageBits; page <= last; page++)
+            for (uint64_t page = first; page <= last; page++)
                 if (g_written[page_slot(page)]) return s.same = 0, g_missed++, false;  // the thread reads `same` in the next submit
         out = s.range;
         g_found++;
@@ -196,6 +202,7 @@ bool index_ahead_find(const uint8_t* p, uint32_t count, uint32_t index_bytes, In
 void index_ahead_wrote(const uint8_t* p, uint64_t size) {
     if (!g_open || !size) return;
     const uint64_t first = uint64_t(uintptr_t(p)) >> kPageBits, last = (uint64_t(uintptr_t(p)) + size - 1) >> kPageBits;
+    if (last - first >= kLargePages && g_large.size() < 32) return void(g_large.push_back({first, last}));
     if (last - first >= kPages) return void(g_written.set());
     for (uint64_t page = first; page <= last; page++) g_written.set(page_slot(page));
 }

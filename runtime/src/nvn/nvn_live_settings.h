@@ -27,6 +27,7 @@ enum class Live : int {
     Upscale,      // NX_UPSCALE
     Lookups,      // NX_DIRECT_LOOKUPS
     LeanResults,  // NX_LEAN_RESULTS
+    LeanRecording,  // NX_LEAN_RECORDING
     kCount
 };
 

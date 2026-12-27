@@ -28,8 +28,15 @@ constexpr uint32_t kSlots = 8, kMarks = 1024;
 
 using Draw = TrailDraw;
 struct Mark {
-    std::string what;
+    std::string text;
     size_t first_draw;
+    TrailPass pass{};  // width 0: `text` says it
+    std::string what() const {
+        if (!pass.width) return text;
+        char b[96];
+        std::snprintf(b, sizeof b, "pass %ux%u, %u colours (format %d), depth format %d", pass.width, pass.height, pass.colours, pass.format, pass.depth);
+        return b;
+    }
 };
 struct Trail {
     VkQueryPool pool = VK_NULL_HANDLE;
@@ -78,7 +85,7 @@ std::string name(const Draw& d) { return name(d.vs) + " " + name(d.fs); }
 
 void log_mark(const Trail& t, size_t k, bool each) {
     const size_t from = t.marks[k].first_draw, to = k + 1 < t.marks.size() ? t.marks[k + 1].first_draw : t.draws.size();
-    log("gpu trail:   mark %zu: %s, %zu draws", k, t.marks[k].what.c_str(), to - from);
+    log("gpu trail:   mark %zu: %s, %zu draws", k, t.marks[k].what().c_str(), to - from);
     std::vector<std::pair<std::string, uint32_t>> seen;  // the pass's shaders, with how many draws
     uint32_t most = 0, most_instances = 0;
     for (size_t i = from; i < to; i++) {
@@ -130,13 +137,15 @@ void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb) {
     if (!trail_on() || slot >= kSlots) return;
     Trail& t = g_trails[slot];
     if (perf_trail_off()) return void(t.timed = false);
+    uint32_t used = uint32_t(t.marks.size());  // the others are reset since the last time
     if (!t.pool) {
         VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
         qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
         qi.queryCount = kMarks;
         if (p_vkCreateQueryPool(vk_device(), &qi, nullptr, &t.pool) != VK_SUCCESS) return;
+        used = kMarks;
     }
-    p_vkCmdResetQueryPool(cb, t.pool, 0, kMarks);
+    if (used) p_vkCmdResetQueryPool(cb, t.pool, 0, used);
     t.order = ++g_order, t.frame = g_frame.load();
     t.marks.clear(), t.draws.clear();
     t.timed = perf_time_passes(), t.trimmed = perf_pass_trim();
@@ -148,6 +157,12 @@ void gpu_trail_mark(VkCommandBuffer cb, const std::string& what) {
     if (!g_now || g_now->marks.size() >= kMarks) return;
     p_vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_now->pool, uint32_t(g_now->marks.size()));
     g_now->marks.push_back({what, g_now->draws.size()});
+}
+
+void gpu_trail_mark(VkCommandBuffer cb, const TrailPass& pass) {
+    if (!g_now || g_now->marks.size() >= kMarks) return;
+    p_vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_now->pool, uint32_t(g_now->marks.size()));
+    g_now->marks.push_back({{}, g_now->draws.size(), pass});
 }
 
 bool gpu_trail_active() { return g_now != nullptr; }
@@ -202,7 +217,7 @@ void gpu_trail_retired(uint32_t slot) {
         const ShaderInfo* most = nullptr;
         for (size_t i = from; i < to; i++)
             if (const ShaderInfo* fs = t.draws[i].fs; ++uses[fs] > (most ? uses[most] : 0)) most = fs;
-        PassTime& p = times.passes[t.marks[k].what + (most ? ", fs " + most->hash : "")];
+        PassTime& p = times.passes[t.marks[k].what() + (most ? ", fs " + most->hash : "")];
         p.ticks += r[k + 1] > r[k] ? r[k + 1] - r[k] : 0, p.passes++, p.draws += to - from;
     }
 }

@@ -11,6 +11,7 @@
 //   DrawElementsBaseVertex(..., baseVertex)         DrawElementsInstanced(..., baseVertex, baseInstance, instances)
 //   DrawArraysInstanced(cmd, mode, first, count, baseInstance, instances)
 // Shader stages are numbered 0 vertex, 1 fragment (the pairs the game binds), 5 compute.
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +24,7 @@
 
 #include "nvn.h"
 #include "nvn_shaders.h"
+#include "nvn_state_table.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -119,45 +121,74 @@ void UpdateUniformBuffer(CPU& c) {  // the data is copied now: the game's buffer
 
 // ---- state objects ------------------------------------------------------------------------------------------------
 
+// What the driver's getters said about the same bytes before, per thread (nvn_state_table.h).
+std::atomic<uint64_t> g_state_hits{0}, g_state_misses{0}, g_state_wrong{0};
+
+template <class T, size_t Bytes, class Decode>
+T decoded(const char* what, uint64_t state, Decode&& decode) {
+    if (!state || !perf_lean_recording()) return decode();
+    thread_local StateTable<T, Bytes> table;  // one per call site: Decode is a type of its own
+    const uint64_t hits = table.hits;
+    const bool wrong = table.wrong;
+    const T v = table.get(reinterpret_cast<const void*>(state), decode);
+    (table.hits != hits ? g_state_hits : g_state_misses).fetch_add(1, std::memory_order_relaxed);
+    if (table.wrong && !wrong) {
+        g_state_wrong++;
+        log("nvn: %s states of the same %zu bytes were decoded differently: asking the driver each time from now on", what, Bytes);
+    }
+    return v;
+}
+
 void BindVertexAttribState(CPU& c) {
     uint32_t n = std::min<uint32_t>(uint32_t(c.x[1]), 32);
-    std::vector<VertexAttrib> v(n);
+    std::array<VertexAttrib, 32> v;
     uint64_t tmp = scratch(c, 16);
     for (uint32_t k = 0; k < n; k++) {
         uint64_t state = c.x[2] + 4 * k;
-        driver(c, "nvnVertexAttribStateGetFormat", {state, tmp, tmp + 8});
-        v[k].format = ld<uint32_t>(tmp);
-        v[k].offset = uint32_t(ld<uint64_t>(tmp + 8));
-        v[k].stream = uint32_t(driver(c, "nvnVertexAttribStateGetStreamIndex", {state}));
+        v[k] = decoded<VertexAttrib, 4>("vertex attribute", state, [&] {
+            VertexAttrib a;
+            driver(c, "nvnVertexAttribStateGetFormat", {state, tmp, tmp + 8});
+            a.format = ld<uint32_t>(tmp);
+            a.offset = uint32_t(ld<uint64_t>(tmp + 8));
+            a.stream = uint32_t(driver(c, "nvnVertexAttribStateGetStreamIndex", {state}));
+            return a;
+        });
     }
-    for (auto& a : v) log_state("attrib", a);
+    for (uint32_t k = 0; k < n; k++) log_state("attrib", v[k]);
     Cmd cmd{Cmd::BindVertexAttribs};
     cmd.n = n;
-    record(c.x[0], cmd, v.data(), v.size() * sizeof(VertexAttrib));
+    record(c.x[0], cmd, v.data(), n * sizeof(VertexAttrib));
 }
 
 void BindVertexStreamState(CPU& c) {
     uint32_t n = std::min<uint32_t>(uint32_t(c.x[1]), 32);
-    std::vector<VertexStream> v(n);
+    std::array<VertexStream, 32> v;
     for (uint32_t k = 0; k < n; k++) {
         uint64_t state = c.x[2] + 8 * k;
-        v[k].stride = uint32_t(driver(c, "nvnVertexStreamStateGetStride", {state}));
-        v[k].divisor = uint32_t(driver(c, "nvnVertexStreamStateGetDivisor", {state}));
+        v[k] = decoded<VertexStream, 8>("vertex stream", state, [&] {
+            VertexStream s;
+            s.stride = uint32_t(driver(c, "nvnVertexStreamStateGetStride", {state}));
+            s.divisor = uint32_t(driver(c, "nvnVertexStreamStateGetDivisor", {state}));
+            return s;
+        });
     }
     Cmd cmd{Cmd::BindVertexStreams};
     cmd.n = n;
-    record(c.x[0], cmd, v.data(), v.size() * sizeof(VertexStream));
+    record(c.x[0], cmd, v.data(), n * sizeof(VertexStream));
 }
 
 void BindBlendState(CPU& c) {
     uint64_t state = c.x[1], tmp = scratch(c, 16);
-    BlendTarget b;
-    b.target = uint32_t(driver(c, "nvnBlendStateGetBlendTarget", {state}));
-    driver(c, "nvnBlendStateGetBlendFunc", {state, tmp, tmp + 4, tmp + 8, tmp + 12});
-    b.src_rgb = ld<uint32_t>(tmp), b.dst_rgb = ld<uint32_t>(tmp + 4);
-    b.src_a = ld<uint32_t>(tmp + 8), b.dst_a = ld<uint32_t>(tmp + 12);
-    driver(c, "nvnBlendStateGetBlendEquation", {state, tmp, tmp + 4});
-    b.eq_rgb = ld<uint32_t>(tmp), b.eq_a = ld<uint32_t>(tmp + 4);
+    const BlendTarget b = decoded<BlendTarget, 8>("blend", state, [&] {
+        BlendTarget b;
+        b.target = uint32_t(driver(c, "nvnBlendStateGetBlendTarget", {state}));
+        driver(c, "nvnBlendStateGetBlendFunc", {state, tmp, tmp + 4, tmp + 8, tmp + 12});
+        b.src_rgb = ld<uint32_t>(tmp), b.dst_rgb = ld<uint32_t>(tmp + 4);
+        b.src_a = ld<uint32_t>(tmp + 8), b.dst_a = ld<uint32_t>(tmp + 12);
+        driver(c, "nvnBlendStateGetBlendEquation", {state, tmp, tmp + 4});
+        b.eq_rgb = ld<uint32_t>(tmp), b.eq_a = ld<uint32_t>(tmp + 4);
+        return b;
+    });
     Cmd cmd{Cmd::BindBlendState};
     log_state("blend", b);
     record(c.x[0], cmd, &b, sizeof b);
@@ -165,10 +196,13 @@ void BindBlendState(CPU& c) {
 
 void BindColorState(CPU& c) {
     uint64_t state = c.x[1];
-    ColorStateInfo s;
-    for (uint32_t k = 0; k < 8; k++) s.blend_enable[k] = uint8_t(driver(c, "nvnColorStateGetBlendEnable", {state, k}) & 1);
-    s.alpha_test = uint32_t(driver(c, "nvnColorStateGetAlphaTest", {state}));
-    s.logic_op = uint32_t(driver(c, "nvnColorStateGetLogicOp", {state}));
+    const ColorStateInfo s = decoded<ColorStateInfo, 4>("color", state, [&] {
+        ColorStateInfo s;
+        for (uint32_t k = 0; k < 8; k++) s.blend_enable[k] = uint8_t(driver(c, "nvnColorStateGetBlendEnable", {state, k}) & 1);
+        s.alpha_test = uint32_t(driver(c, "nvnColorStateGetAlphaTest", {state}));
+        s.logic_op = uint32_t(driver(c, "nvnColorStateGetLogicOp", {state}));
+        return s;
+    });
     Cmd cmd{Cmd::BindColorState};
     log_state("color", s);
     record(c.x[0], cmd, &s, sizeof s);
@@ -176,32 +210,38 @@ void BindColorState(CPU& c) {
 
 void BindChannelMaskState(CPU& c) {
     uint64_t state = c.x[1], tmp = scratch(c, 16);
-    ChannelMaskInfo s;
-    for (uint32_t k = 0; k < 8; k++) {
-        // Four NVNboolean* outputs, one slot of 4 bytes each: slots 1 byte apart overlapped when the driver stores
-        // words, and draws lost channels (the title art came out green only).
-        for (int ch = 0; ch < 4; ch++) st<uint32_t>(tmp + 4 * ch, 0);
-        driver(c, "nvnChannelMaskStateGetChannelMask", {state, k, tmp, tmp + 4, tmp + 8, tmp + 12});
-        s.mask[k] = uint8_t((ld<uint8_t>(tmp) & 1) | (ld<uint8_t>(tmp + 4) & 1) << 1 | (ld<uint8_t>(tmp + 8) & 1) << 2 |
-                            (ld<uint8_t>(tmp + 12) & 1) << 3);
-    }
+    const ChannelMaskInfo s = decoded<ChannelMaskInfo, 4>("channel mask", state, [&] {
+        ChannelMaskInfo s;
+        for (uint32_t k = 0; k < 8; k++) {
+            // Four NVNboolean* outputs, one slot of 4 bytes each: slots 1 byte apart overlapped when the driver stores
+            // words, and draws lost channels (the title art came out green only).
+            for (int ch = 0; ch < 4; ch++) st<uint32_t>(tmp + 4 * ch, 0);
+            driver(c, "nvnChannelMaskStateGetChannelMask", {state, k, tmp, tmp + 4, tmp + 8, tmp + 12});
+            s.mask[k] = uint8_t((ld<uint8_t>(tmp) & 1) | (ld<uint8_t>(tmp + 4) & 1) << 1 | (ld<uint8_t>(tmp + 8) & 1) << 2 |
+                                (ld<uint8_t>(tmp + 12) & 1) << 3);
+        }
+        return s;
+    });
     Cmd cmd{Cmd::BindChannelMaskState};
     record(c.x[0], cmd, &s, sizeof s);
 }
 
 void BindDepthStencilState(CPU& c) {
     uint64_t state = c.x[1], tmp = scratch(c, 16);
-    DepthStencilInfo s;
-    s.depth_test = uint8_t(driver(c, "nvnDepthStencilStateGetDepthTestEnable", {state}) & 1);
-    s.depth_write = uint8_t(driver(c, "nvnDepthStencilStateGetDepthWriteEnable", {state}) & 1);
-    s.depth_func = uint32_t(driver(c, "nvnDepthStencilStateGetDepthFunc", {state}));
-    s.stencil_test = uint8_t(driver(c, "nvnDepthStencilStateGetStencilTestEnable", {state}) & 1);
-    for (uint32_t face = 0; face < 2; face++) {  // NVNface: 1 front, 2 back
-        s.stencil_func[face] = uint32_t(driver(c, "nvnDepthStencilStateGetStencilFunc", {state, face + 1}));
-        driver(c, "nvnDepthStencilStateGetStencilOp", {state, face + 1, tmp, tmp + 4, tmp + 8});
-        s.stencil_fail[face] = ld<uint32_t>(tmp), s.depth_fail[face] = ld<uint32_t>(tmp + 4);
-        s.depth_pass[face] = ld<uint32_t>(tmp + 8);
-    }
+    const DepthStencilInfo s = decoded<DepthStencilInfo, 8>("depth and stencil", state, [&] {
+        DepthStencilInfo s;
+        s.depth_test = uint8_t(driver(c, "nvnDepthStencilStateGetDepthTestEnable", {state}) & 1);
+        s.depth_write = uint8_t(driver(c, "nvnDepthStencilStateGetDepthWriteEnable", {state}) & 1);
+        s.depth_func = uint32_t(driver(c, "nvnDepthStencilStateGetDepthFunc", {state}));
+        s.stencil_test = uint8_t(driver(c, "nvnDepthStencilStateGetStencilTestEnable", {state}) & 1);
+        for (uint32_t face = 0; face < 2; face++) {  // NVNface: 1 front, 2 back
+            s.stencil_func[face] = uint32_t(driver(c, "nvnDepthStencilStateGetStencilFunc", {state, face + 1}));
+            driver(c, "nvnDepthStencilStateGetStencilOp", {state, face + 1, tmp, tmp + 4, tmp + 8});
+            s.stencil_fail[face] = ld<uint32_t>(tmp), s.depth_fail[face] = ld<uint32_t>(tmp + 4);
+            s.depth_pass[face] = ld<uint32_t>(tmp + 8);
+        }
+        return s;
+    });
     Cmd cmd{Cmd::BindDepthStencilState};
     log_state("depth", s);
     record(c.x[0], cmd, &s, sizeof s);
@@ -209,11 +249,14 @@ void BindDepthStencilState(CPU& c) {
 
 void BindPolygonState(CPU& c) {
     uint64_t state = c.x[1];
-    PolygonInfo s;
-    s.cull = uint32_t(driver(c, "nvnPolygonStateGetCullFace", {state}));
-    s.front = uint32_t(driver(c, "nvnPolygonStateGetFrontFace", {state}));
-    s.mode = uint32_t(driver(c, "nvnPolygonStateGetPolygonMode", {state}));
-    s.offset_enables = uint32_t(driver(c, "nvnPolygonStateGetPolygonOffsetEnables", {state}));
+    const PolygonInfo s = decoded<PolygonInfo, 4>("polygon", state, [&] {
+        PolygonInfo s;
+        s.cull = uint32_t(driver(c, "nvnPolygonStateGetCullFace", {state}));
+        s.front = uint32_t(driver(c, "nvnPolygonStateGetFrontFace", {state}));
+        s.mode = uint32_t(driver(c, "nvnPolygonStateGetPolygonMode", {state}));
+        s.offset_enables = uint32_t(driver(c, "nvnPolygonStateGetPolygonOffsetEnables", {state}));
+        return s;
+    });
     Cmd cmd{Cmd::BindPolygonState};
     log_state("polygon", s);
     record(c.x[0], cmd, &s, sizeof s);
@@ -523,5 +566,10 @@ NX_HLE("nvnCommandBufferResetCounter", ResetCounter);
 NX_HLE("nvnCommandBufferSetPrimitiveRestart", SetPrimitiveRestart);
 NX_HLE("nvnDeviceGetTimestampInNanoseconds", GetTimestampInNanoseconds);
 NX_HLE("nvnDeviceGetCurrentTimestampInNanoseconds", GetCurrentTimestampInNanoseconds);  // every replayed command is serialized for now
+
+void state_tables_log() {
+    log("nvn: states bound: %llu known by their bytes, %llu asked of the driver, %llu kinds given up", (unsigned long long)g_state_hits.exchange(0),
+        (unsigned long long)g_state_misses.exchange(0), (unsigned long long)g_state_wrong.load());
+}
 
 }  // namespace nx::nvn
