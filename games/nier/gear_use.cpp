@@ -19,7 +19,7 @@ constexpr uint64_t kData = 0x12b5d10;      // the address of the player's data, 
 constexpr uint64_t kInventory = 0x12bca70; // the address of an object that starts with that of the save's block at 0x3056c
 constexpr uint64_t kBusyHands = 0x12c2f50; // the address of a flag with which the menu leaves out one of the calls
 constexpr uint64_t kNewWeapons = 0x225dac, kWeaponsDone = 0x258b38, kEffects = 0x6610cc, kRefresh = 0x22d764,
-                   kNewPrograms = 0x2598d8, kHasPod = 0x604e30;
+                   kNewPrograms = 0x2598d8, kHasPod = 0x604e30, kTakeSet = 0x2ac2a8;
 constexpr uint64_t kTakeWeapons = 0x2d8;   // in the table of the player's virtual functions
 constexpr uint32_t kSaveStart = 0xc, kSets = 0x386f4, kSetsSize = 20, kLoadout = 0x324b4, kInventoryAt = 0x3056c, kPodPrograms = 0x38734;
 
@@ -103,8 +103,10 @@ bool apply(CPU& c, uint64_t player, const Change& change) {
     }
     if (change.what == Change::kSet) {
         if (change.set > 1 || ld<uint32_t>(player + kSetInUse) > 1) return false;
+        // What the game does between two blows after its own button: it compares the set in use with the one in hand, lets
+        // the weapons of that one vanish and those of the other appear. The menu's way would make them anew, without that.
         st<uint32_t>(player + kSetInUse, change.set);
-        show_weapons(c, player);
+        run(c, g_base + kTakeSet, player);
         return true;
     }
     if (!can_equip(gear, who, change)) return false;
