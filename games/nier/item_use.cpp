@@ -63,6 +63,7 @@ void tick_hook(CPU& c) {
         const uint64_t result = c.x[0], frame = std::max<uint64_t>(g_frame.load(std::memory_order_relaxed), 1);
         const uint64_t player = run(c, g_player);
         g_who.store(player, std::memory_order_relaxed);
+        release_pod_button();
         const bool there = player != 0;
         if (there && frame % 60 == 0) watch_pods(c);
         c.x[0] = result;

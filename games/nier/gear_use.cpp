@@ -6,6 +6,7 @@
 #include <nx/runtime.h>
 
 #include "item_use.h"
+#include "platform.h"
 
 namespace nier::use {
 
@@ -24,6 +25,41 @@ constexpr uint32_t kSaveStart = 0xc, kSets = 0x386f4, kSetsSize = 20, kLoadout =
 
 uint64_t g_base = 0;
 std::atomic<uint32_t> g_pods{0};  // a bit for each that the player has
+
+// Another pod is taken as with the controller: its button is added to those pressed in this frame, right before the game looks
+// at them. So the game decides whether it can be now, and does all that belongs to it. kButtonsRead is a function that the
+// player's work of each frame calls there, and nowhere else in it.
+constexpr uint64_t kButtonsRead = 0x6fc008, kReturn = 0x23d458;
+constexpr uint32_t kPressed = 0x13bc, kPodsShown = 0x1080c;  // in the player's object; the last: the pods to choose from are shown
+constexpr uint64_t kTry = 500'000'000ull;  // ns
+constexpr uint64_t kApart = 15;            // frames between two presses
+uint64_t g_buttons_read = 0;
+std::atomic<uint32_t> g_wanted{3};  // the pod to take, 3: none
+std::atomic<uint64_t> g_until{0}, g_pressed_at{0};
+uint64_t g_held = 0;  // the player's object while a button is added there
+uint32_t g_button = 0;
+
+void buttons_hook(CPU& c) {
+    const uint64_t who = c.x[0], back = c.x[30];
+    call(c, g_buttons_read);
+    const uint32_t wanted = g_wanted.load(std::memory_order_acquire);
+    if (wanted > 2 || back != g_base + kReturn || who != player()) return;
+    const uint32_t out = ld<uint32_t>(who + kPodOut);
+    const bool late = plat::monotonic_ns() > g_until.load(std::memory_order_relaxed);
+    const uint32_t button = pod_button(g_pods.load(std::memory_order_relaxed), out, wanted);
+    if (!button || late) {
+        log("live: pod %u asked for from the panel: pod %u is out", wanted, out);
+        g_wanted.store(3, std::memory_order_relaxed);
+        return;
+    }
+    const uint64_t frame = g_frame.load(std::memory_order_relaxed);
+    if (ld<uint32_t>(who + kPodsShown) || frame < g_pressed_at.load(std::memory_order_relaxed) + kApart) return;
+    const uint32_t pressed = ld<uint32_t>(who + kPressed);
+    if (pressed & button) return;  // the player's own finger
+    st<uint32_t>(who + kPressed, pressed | button);
+    g_held = who, g_button = button;
+    g_pressed_at.store(frame, std::memory_order_relaxed);
+}
 
 void run(CPU& c, uint64_t fn, uint64_t a, uint64_t b = 0) {
     c.x[0] = a, c.x[1] = b;
@@ -45,6 +81,12 @@ bool apply(CPU& c, uint64_t player, const Change& change) {
     }
     const int who = sets_of(ld<uint32_t>(player + kEntityKind));
     if (who < 0) return false;
+    if (change.what == Change::kPod) {
+        if (!g_buttons_read || !has_pod(change.set)) return false;
+        g_until.store(plat::monotonic_ns() + kTry, std::memory_order_relaxed);
+        g_wanted.store(change.set, std::memory_order_release);
+        return true;
+    }
     if (change.what == Change::kLoadout) {
         if (!has_os_chip(gear, change.id)) return false;
         st<uint32_t>(save + kLoadout, change.id);
@@ -78,6 +120,8 @@ bool apply(CPU& c, uint64_t player, const Change& change) {
 void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word) {
     if (gear_code_known(word)) g_base = base;
     log("live: weapons, chip sets and programs %s from the panel", g_base ? "can be changed" : "cannot be changed: the code is not as expected");
+    if (g_base && pod_code_known(word)) g_buttons_read = hook_function(base + kButtonsRead, buttons_hook);
+    log("live: another pod %s from the panel", g_buttons_read ? "can be taken" : "cannot be taken");
 }
 
 bool has_pod(uint32_t pod) { return pod < live::Gear::kPods && g_pods.load(std::memory_order_relaxed) >> pod & 1; }
@@ -93,6 +137,14 @@ void watch_pods(CPU& c) {
 }
 
 bool gear_ready() { return g_base && ready(); }
+
+bool pods_ready() { return gear_ready() && g_buttons_read; }
+
+void release_pod_button() {
+    if (!g_held) return;
+    if (g_held == player()) st<uint32_t>(g_held + kPressed, ld<uint32_t>(g_held + kPressed) & ~g_button);
+    g_held = 0;
+}
 
 void request_change(const Change& change) {
     if (!gear_ready()) return;

@@ -132,6 +132,9 @@ final class Live {
     /** Gives one of the pods (0 to 2) another program. */
     static void useProgram(int pod, int program) { if (loaded) change(3, pod, 0, program); }
 
+    /** Has the player take another of the pods (0 to 2). */
+    static void usePod(int pod) { if (loaded) change(4, pod, 0, 0); }
+
     /** Whether a held finger marks moments: only while one of the performance tests is on. */
     static boolean canMark() { return loaded && marking(); }
 
@@ -420,7 +423,7 @@ final class Live {
         // The light and the heavy weapon's ids, "0": none, "-": 9S has no heavy one; "1" if in use; "1" if it can be changed.
         // Two sets or, with nobody to play, none.
         final List<String[]> sets = new ArrayList<>();
-        final List<String[]> pods = new ArrayList<>();  // the player's: name, its program's id or "0", number (0 to 2)
+        final List<String[]> pods = new ArrayList<>();  // the player's: name, its program's id or "0", number (0 to 2), "1" if it is out and another can be taken
         int loadout = -1;  // the one in use, -1: not known
         String loadouts = "000", fists = "";  // "101": the loadouts that can be taken; the game's name for having no weapon
 
@@ -451,7 +454,7 @@ final class Live {
                 } else if (f[0].equals("set") && f.length > 4) sets.add(new String[] {f[1], f[2], f[3], f[4]});
                 else if (f[0].equals("fists") && f.length > 1) fists = f[1];
                 else if (f[0].equals("pod") && f.length > 3)
-                    pods.add(new String[] {f[3].isEmpty() ? "Pod " + (char) ('A' + Integer.parseInt(f[1])) : f[3], f[2], f[1]});
+                    pods.add(new String[] {f[3].isEmpty() ? "Pod " + (char) ('A' + Integer.parseInt(f[1])) : f[3], f[2], f[1], f.length > 4 ? f[4] : "0"});
                 else if (f[0].equals("weapon") && f.length > 3)
                     weapons.add(new String[] {f[3].isEmpty() ? "Weapon " + f[1] : f[3], f[2], f[1]});
                 else if (f[0].equals("program") && f.length > 3)

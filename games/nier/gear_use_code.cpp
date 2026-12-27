@@ -25,9 +25,20 @@ bool has_os_chip(const live::Gear& gear, uint32_t loadout) {
     return loadout < 3 && std::any_of(gear.chips.begin(), gear.chips.end(), [&](const auto& c) { return c.id == kOsChip && c.in[loadout]; });
 }
 
+namespace {
+
+struct Place { uint64_t from, to, hash; };  // FNV-1a over its instructions
+
+bool as_expected(const std::function<uint32_t(uint64_t)>& word, const Place& p) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint64_t at = p.from; at < p.to; at += 4) h = (h ^ word(at)) * 0x100000001b3ull;
+    return h == p.hash;
+}
+
+}  // namespace
+
 bool gear_code_known(const std::function<uint32_t(uint64_t)>& word) {
-    // Every place that this relies on, with FNV-1a over its instructions.
-    static constexpr struct { uint64_t from, to, hash; } kPlaces[] = {
+    static constexpr Place kPlaces[] = {  // every place that this relies on
         {0x6fd70c, 0x6fd734, 0x01b63ed7cbe87812ull},  // whose sets
         {0x6ffcc0, 0x6ffd14, 0x53a46bd58cbae203ull},  // the menu closes
         {0x700198, 0x7001d0, 0xf2a951836712831eull},  // where the sets are
@@ -45,11 +56,23 @@ bool gear_code_known(const std::function<uint32_t(uint64_t)>& word) {
         {0x2598d8, 0x259a98, 0xf1b599d80107e3b2ull},  // the pods take it up
         {0x604e30, 0x604ec0, 0x21af53883bd3f342ull},  // whether there is that pod
     };
-    return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const auto& p) {
-        uint64_t h = 0xcbf29ce484222325ull;
-        for (uint64_t at = p.from; at < p.to; at += 4) h = (h ^ word(at)) * 0x100000001b3ull;
-        return h == p.hash;
-    });
+    return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const Place& p) { return as_expected(word, p); });
+}
+
+bool pod_code_known(const std::function<uint32_t(uint64_t)>& word) {
+    static constexpr Place kPlaces[] = {
+        {0x23d450, 0x23dce0, 0x9b4006be592b7a74ull},  // the player's buttons for the next pod and the one before
+        {0x2da414, 0x2da448, 0x9fe9a3114fda3265ull},  // a pod's number is that of its program's place
+    };
+    return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const Place& p) { return as_expected(word, p); });
+}
+
+uint32_t pod_button(uint32_t pods, uint32_t out, uint32_t wanted) {
+    constexpr uint32_t kNext = 0x200, kBefore = 0x400;
+    if (out > 2 || wanted > 2 || out == wanted || !(pods >> wanted & 1)) return 0;
+    uint32_t next = (out + 1) % 3;
+    while (!(pods >> next & 1)) next = (next + 1) % 3;  // ends at `wanted` at the latest
+    return next == wanted ? kNext : kBefore;
 }
 
 }  // namespace nier::use

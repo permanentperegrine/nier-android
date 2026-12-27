@@ -15,13 +15,14 @@ struct CPU;
 namespace nier::use {
 
 struct Change {
-    enum What : uint32_t { kSet, kWeapon, kLoadout, kProgram } what;
-    uint32_t set;     // kSet, kWeapon: 0 or 1; kProgram: the pod, 0 to 2
+    enum What : uint32_t { kSet, kWeapon, kLoadout, kProgram, kPod } what;
+    uint32_t set;     // kSet, kWeapon: 0 or 1; kProgram, kPod: the pod, 0 to 2
     uint32_t slot;    // kWeapon: 0 light, 1 heavy
     uint32_t id;      // kWeapon: the weapon, 0: bare fists; kLoadout: 0 to 2; kProgram: the program
 };
 
 constexpr uint32_t kSetInUse = 0x107b8;  // in the object of the one played: the set in hand, 0 or 1; 2: something else is
+constexpr uint32_t kPodOut = 0x10800;    // there too: the pod that is out, 0 to 2
 constexpr uint32_t kEntityKind = 0x5c8;  // there too: 0x10000 2B, 0x10100 A2, 0x10200 9S
 
 // Which record of the sets the game takes for a character (main+6fd710), -1: not one that has them.
@@ -37,9 +38,16 @@ bool has_os_chip(const live::Gear& gear, uint32_t loadout);
 // Whether the game's code for all this is that of update 1.0.3. `word` gives the instruction at an offset of the main module.
 bool gear_code_known(const std::function<uint32_t(uint64_t)>& word);
 
+// The same for taking another pod.
+bool pod_code_known(const std::function<uint32_t(uint64_t)>& word);
+// The button to press for another pod, as in the player's pressed buttons, 0: none. `pods` has a bit for each that there is.
+uint32_t pod_button(uint32_t pods, uint32_t out, uint32_t wanted);
+
 bool has_pod(uint32_t pod);               // as of the last second of play. From any thread; cheap
 void watch_pods(nx::CPU& c);              // for that, on the game's thread now and then
 bool gear_ready();                        // whether changes can be made
+bool pods_ready();                        // whether another pod can be taken
+void release_pod_button();                // on the game's thread, once a frame
 void request_change(const Change& c);     // from any thread; answer() of item_use.h has what became of it, with kGearRequest
 constexpr uint32_t kGearRequest = ~0u;    // in place of an item's number
 

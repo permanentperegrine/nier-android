@@ -78,6 +78,7 @@ Gear g_gear;
 bool g_gear_found = false;
 int g_who = -1;                     // whose sets are in use (Gear::kOthers, kNines), -1: nobody is played
 uint32_t g_set = 0;                 // the one in hand, 0 or 1; 2: something else is
+uint32_t g_pod_out = 3;             // 0 to 2; 3: not known
 std::map<uint32_t, std::string> g_weapon_names, g_program_names, g_chip_names, g_pod_names;  // by name_number(); the pods from 1 on
 
 void status(const char* fmt, ...) {
@@ -237,19 +238,20 @@ void poll_gear() {
     Gear now;
     const bool ok = g_players && read_memory(g_players - 0x30570 + kGearFrom, w.data(), w.size() * 4) &&
                     read_gear([&](uint32_t at) { return w[(at - kGearFrom) / 4]; }, now);
-    uint32_t kind = 0, set = 2;
+    uint32_t kind = 0, set = 2, out = 3;
     const uint64_t player = nier::use::player();
     const int who = player && read_memory(player + nier::use::kEntityKind, &kind, 4) && read_memory(player + nier::use::kSetInUse, &set, 4) ? nier::use::sets_of(kind) : -1;
+    if (who < 0 || !read_memory(player + nier::use::kPodOut, &out, 4) || out > 3) out = 3;
     static int logged = 0;
     std::lock_guard lk(g_lock);
-    if (ok == g_gear_found && now == g_gear && who == g_who && set == g_set) return;
+    if (ok == g_gear_found && now == g_gear && who == g_who && set == g_set && out == g_pod_out) return;
     if (logged++ < 200) {
         const auto& s = now.sets;
-        log("live: gear: %s, %zu weapons, %zu programs, %zu chips, loadout %u, sets %u %u / %u %u, 9S %u %u / %u %u, played %x, set %d", ok ? "read" : "not read",
+        log("live: gear: %s, %zu weapons, %zu programs, %zu chips, loadout %u, sets %u %u / %u %u, 9S %u %u / %u %u, played %x, set %d, pod %u", ok ? "read" : "not read",
             now.weapons.size(), now.programs.size(), now.chips.size(), now.loadout, s[0].weapon[0][0], s[0].weapon[0][1], s[0].weapon[1][0],
-            s[0].weapon[1][1], s[1].weapon[0][0], s[1].weapon[0][1], s[1].weapon[1][0], s[1].weapon[1][1], kind, int(set));
+            s[0].weapon[1][1], s[1].weapon[0][0], s[1].weapon[0][1], s[1].weapon[1][0], s[1].weapon[1][1], kind, int(set), out);
     }
-    g_gear_found = ok, g_gear = std::move(now), g_who = who, g_set = set;
+    g_gear_found = ok, g_gear = std::move(now), g_who = who, g_set = set, g_pod_out = out;
 }
 
 // ---- recordings ----
@@ -1378,7 +1380,7 @@ std::string text_state() {
     for (const Gear::Weapon& w : g_gear.weapons)
         s += "weapon\t" + std::to_string(w.id) + "\t" + std::to_string(w.level) + "\t" + name(g_weapon_names, w.id) + "\n";
     for (uint32_t k = 0; k < Gear::kPods; k++)
-        if (nier::use::has_pod(k)) s += "pod\t" + std::to_string(k) + "\t" + std::to_string(g_gear.pod[k]) + "\t" + name(g_pod_names, k + 1) + "\n";
+        if (nier::use::has_pod(k)) s += "pod\t" + std::to_string(k) + "\t" + std::to_string(g_gear.pod[k]) + "\t" + name(g_pod_names, k + 1) + "\t" + (nier::use::pods_ready() && k == g_pod_out ? "1" : "0") + "\n";
     for (const Gear::Program& p : g_gear.programs)
         s += "program\t" + std::to_string(p.id) + "\t" + std::to_string(p.level) + "\t" + name(g_program_names, p.id) + "\n";
     for (const Gear::Chip& c : g_gear.chips)
@@ -1393,7 +1395,7 @@ std::string text_state() {
 
 // Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind usable),
 // quest (number, QuestState::Kind, name, text), loadout (0 to 2, "101": those that can be taken), set (its light and its heavy
-// weapon, 0: none, -: 9S has no heavy one; "1" if in use; "1" if it can be changed; twice), fists (name), pod (0 to 2, its program or 0, name),
+// weapon, 0: none, -: 9S has no heavy one; "1" if in use; "1" if it can be changed; twice), fists (name), pod (0 to 2, its program or 0, name, "1" if it is out and another can be taken),
 // weapon (id level name), program (id level name), chip (id, cost, "101": the loadouts that have it, name).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {
     static std::once_flag once;

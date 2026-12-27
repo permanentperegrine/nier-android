@@ -1015,7 +1015,7 @@ final class SecondScreen extends Presentation {
         }
 
         // The buttons beside the map. A tap uses the item, or takes the other weapon set or the pod's next program; holding one
-        // opens a list over the map, to choose from. A swipe on the pod's goes to the next pod.
+        // opens a list over the map, to choose from. A swipe on the pod's takes the next pod.
         static final String[] SHORTCUTS = {"POD", "WEAPON", "ITEM"};
         static final int POD = 0, WEAPON = 1, ITEM = 2;
         private static final float SHORTCUT = 20;  // their width
@@ -1030,10 +1030,10 @@ final class SecondScreen extends Presentation {
         private boolean held;        // it has opened a list
         private float listScroll;
         private long used = -AGAIN;  // when the last item was
-        private String aimed;        // the number of the pod that the button is for, null: the first
+        private String aimed;        // the number of the pod that the button is for while the one that is out is not known, null: the first
         // What was asked for and is not in the state yet, so that a quick second tap goes on from there; null: nothing.
-        private String askedSet, askedProgram, askedPod;
-        private long askedSetAt, askedProgramAt;
+        private String askedSet, askedProgram, askedPod, askedOut;
+        private long askedSetAt, askedProgramAt, askedOutAt;
 
         private float shortcutLeft() { return getWidth() - (4 + SHORTCUT) * u(); }
 
@@ -1191,16 +1191,32 @@ final class SecondScreen extends Presentation {
             return -1;
         }
 
-        /** The pod that the button gives another program: the game does not tell which one is out. */
+        /** The pod on the button: the one that is out. */
         private String[] aimedPod() {
-            for (String[] p : live.pods) if (p[2].equals(aimed)) return p;
+            String out = aimed;
+            for (String[] p : live.pods) if (p[3].equals("1")) out = p[2];
+            if (askedOut != null && android.os.SystemClock.uptimeMillis() - askedOutAt < ANSWER) out = askedOut;
+            for (String[] p : live.pods) if (p[2].equals(out)) return p;
             return live.pods.isEmpty() ? null : live.pods.get(0);
         }
 
-        /** The next pod on the button, or the one before. */
+        /** Takes the next pod, or the one before. */
         private void swipePod(int by) {
             int n = live.pods.size();
-            aimed = live.pods.get((live.pods.indexOf(aimedPod()) + by + n) % n)[2];
+            takePod(live.pods.get((live.pods.indexOf(aimedPod()) + by + n) % n)[2]);
+        }
+
+        private void takePod(String number) {
+            boolean known = false;
+            for (String[] p : live.pods) known |= p[3].equals("1");
+            if (known) {
+                Live.usePod(Integer.parseInt(number));
+                askedOut = number;
+                askedOutAt = android.os.SystemClock.uptimeMillis();
+                postInvalidateDelayed(ANSWER);
+            } else {
+                aimed = number;  // only on the button
+            }
             invalidate();
         }
 
@@ -1257,8 +1273,7 @@ final class SecondScreen extends Presentation {
             } else if (opened == WEAPON) {
                 if (canChange() && row != setInUse()) takeSet(row);
             } else if (row < listPods()) {
-                aimed = live.pods.get(row)[2];
-                invalidate();
+                if (live.pods.get(row) != aimedPod()) takePod(live.pods.get(row)[2]);
                 return;  // now its program
             } else {
                 takeProgram(live.programs.get(row - listPods())[2]);
