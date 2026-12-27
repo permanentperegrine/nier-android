@@ -66,6 +66,14 @@ void run(CPU& c, uint64_t fn, uint64_t a, uint64_t b = 0) {
     call(c, fn);
 }
 
+// How the game does it when the player's chip uses such an item (main+23b67c); the calls and their arguments are the same.
+constexpr uint64_t kNewEffect = 0x883438, kEffectAt = 0x8834e8, kEffectOn = 0x8827c0, kEffectAlso = 0x8835ac, kStartEffect = 0x882120,
+                   kObject = 0x571088;
+constexpr uint64_t kAsksAlso = 0x360, kPlaySound = 0x158;  // in the table of the player's virtual functions
+constexpr uint64_t kSoundOf = 0xfe4271, kSoundsFrom = 0x23b710;  // for each item: how many instructions behind this its sound is chosen
+constexpr uint32_t kBody = 0x1e5c, kHealEffect = 0x19f, kHealItems = 4;
+bool g_heal = false;
+
 void show_weapons(CPU& c, uint64_t player) {
     run(c, g_base + kNewWeapons, player);
     if (!ld<uint32_t>(ld<uint64_t>(g_base + kBusyHands))) run(c, ld<uint64_t>(ld<uint64_t>(player) + kTakeWeapons), player);
@@ -122,8 +130,41 @@ bool apply(CPU& c, uint64_t player, const Change& change) {
 void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word) {
     if (gear_code_known(word)) g_base = base;
     log("live: weapons, chip sets and programs %s from the panel", g_base ? "can be changed" : "cannot be changed: the code is not as expected");
+    g_heal = g_base && heal_code_known(word);
     if (g_base && pod_code_known(word)) g_buttons_read = hook_function(base + kButtonsRead, buttons_hook);
     log("live: another pod %s from the panel", g_buttons_read ? "can be taken" : "cannot be taken");
+    if (!g_heal) log("live: healing items are used from the panel without their light");
+}
+
+void show_heal(CPU& c, uint64_t player, uint32_t item) {
+    if (!g_heal || !player || item >= kHealItems) return;
+    alignas(16) uint8_t effect[0x200] = {};
+    alignas(16) uint64_t handle = 1;
+    const uint64_t at = reinterpret_cast<uint64_t>(effect);
+    const auto virtual_function = [&](uint64_t k) { return ld<uint64_t>(ld<uint64_t>(player) + k); };
+    run(c, g_base + kNewEffect, at);
+    c.x[2] = 0xff;
+    run(c, g_base + kEffectAt, at, player);
+    run(c, g_base + kObject, player + kBody);
+    if (const uint64_t body = c.x[0]) {
+        c.x[2] = 0xff;
+        run(c, g_base + kEffectOn, at, body);
+    }
+    run(c, virtual_function(kAsksAlso), player);
+    if (uint32_t(c.x[0])) run(c, g_base + kEffectAlso, at, 1);
+    c.x[2] = at;
+    run(c, g_base + kStartEffect, reinterpret_cast<uint64_t>(&handle), kHealEffect);
+
+    static constexpr struct {
+        uint64_t code, name;
+    } kSounds[] = {{0x23b710, 0xfc29cd}, {0x23b76c, 0xfc29ec}, {0x23b77c, 0xfd3d31}, {0x23b78c, 0xfa666c}};
+    const uint64_t chosen = kSoundsFrom + 4 * ld<uint8_t>(g_base + kSoundOf + item);
+    for (const auto& s : kSounds)
+        if (s.code == chosen) {
+            c.x[2] = player, c.x[3] = c.x[4] = c.x[5] = 0;
+            run(c, virtual_function(kPlaySound), player, g_base + s.name);
+        }
+    log("live: the light of item %u shown", item);
 }
 
 bool has_pod(uint32_t pod) { return pod < live::Gear::kPods && g_pods.load(std::memory_order_relaxed) >> pod & 1; }

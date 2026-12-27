@@ -45,6 +45,9 @@ uint32_t pod_button(uint32_t pods, uint32_t out, uint32_t wanted);
 
 bool has_pod(uint32_t pod);               // as of the last second of play. From any thread; cheap
 void watch_pods(nx::CPU& c);              // for that, on the game's thread now and then
+bool heal_code_known(const std::function<uint32_t(uint64_t)>& word);  // the same for show_heal()
+// The light and the sound with which a healing item (0 to 3) is used in play. The game's use() leaves them to its caller.
+void show_heal(nx::CPU& c, uint64_t player, uint32_t item);
 bool gear_ready();                        // whether changes can be made
 bool pods_ready();                        // whether another pod can be taken
 void release_pod_button();                // on the game's thread, once a frame

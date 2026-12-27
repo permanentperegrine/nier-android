@@ -60,6 +60,10 @@ bool gear_code_known(const std::function<uint32_t(uint64_t)>& word) {
     return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const Place& p) { return as_expected(word, p); });
 }
 
+bool heal_code_known(const std::function<uint32_t(uint64_t)>& word) {
+    return as_expected(word, {0x23b660, 0x23b7b8, 0x55075e5b6a85be66ull});  // the player uses a healing item by itself, with the chip for it
+}
+
 bool pod_code_known(const std::function<uint32_t(uint64_t)>& word) {
     static constexpr Place kPlaces[] = {
         {0x23d450, 0x23dce0, 0x9b4006be592b7a74ull},  // the player's buttons for the next pod and the one before
