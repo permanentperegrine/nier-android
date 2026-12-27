@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 
 #include <nx/runtime.h>
 
@@ -77,6 +78,10 @@ bool g_heal = false;
 constexpr uint64_t kMenuSound = 0x8c5ca0, kSoundNames[kSounds] = {0xfb7cf8, 0xfc908e};
 uint64_t g_sounds_base = 0;                // 0: not known, no sounds
 std::atomic<uint32_t> g_sounds_wanted{0};  // a bit for each
+std::atomic<int64_t> g_sounds_asked{0};    // when the last was, in ms
+int64_t now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 void show_weapons(CPU& c, uint64_t player) {
     run(c, g_base + kNewWeapons, player);
@@ -143,12 +148,15 @@ void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word) 
 }
 
 void request_sound(Sound s) {
-    if (g_sounds_base && s < kSounds) g_sounds_wanted.fetch_or(1u << s, std::memory_order_relaxed);
+    if (!g_sounds_base || s >= kSounds) return;
+    g_sounds_asked = now_ms();
+    g_sounds_wanted.fetch_or(1u << s, std::memory_order_relaxed);
 }
 
 void play_sounds(CPU& c) {
     if (!g_sounds_wanted.load(std::memory_order_relaxed)) return;
     const uint32_t wanted = g_sounds_wanted.exchange(0, std::memory_order_relaxed);
+    if (now_ms() - g_sounds_asked > 250) return;  // of a tap while the game was paused, which does not come here then
     for (uint32_t k = 0; k < kSounds; k++)
         if (wanted >> k & 1) run(c, g_sounds_base + kMenuSound, g_sounds_base + kSoundNames[k]);
 }

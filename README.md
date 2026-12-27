@@ -26,6 +26,7 @@ PlatinumGames, Virtuos or Nintendo.
 - **Items:** in the game's categories. Tap one that can be used to use it.
 - **Weapons:** switch between your two sets and change what is in them.
 - **Skills:** choose pod programs and your chip sets.
+- Its tabs and buttons have the sounds of the game's own menu.
 
 It dims while the game is paused, in a menu or in a cutscene. The changes go through the game's own functions, but
 **export your saves** (in the launcher) before you rely on it.
