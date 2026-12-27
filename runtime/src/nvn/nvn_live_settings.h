@@ -28,6 +28,8 @@ enum class Live : int {
     Lookups,      // NX_DIRECT_LOOKUPS
     LeanResults,  // NX_LEAN_RESULTS
     LeanRecording,  // NX_LEAN_RECORDING
+    LeanCalls,    // NX_LEAN_CALLS
+    StillLight,   // NX_STILL_LIGHT
     kCount
 };
 

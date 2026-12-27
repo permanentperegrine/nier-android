@@ -14,7 +14,9 @@
 #include <cstdlib>
 #include <deque>
 #include <map>
+#include <mutex>
 #include <string>
+#include <thread>
 
 #include "nvn.h"
 #include "nvn_shaders.h"
@@ -52,8 +54,24 @@ std::shared_ptr<CmdList> new_list() {
     return {l ? l : new CmdList, list_done};
 }
 
+// Of a command buffer: one thread records into it, 27,000 times a frame, so nobody ever waits, and the C library's mutex took
+// longer than the rest of a call (a fifth of the game's drawing thread, THOR-2612.md).
+class RecordLock {
+public:
+    void lock() {
+        for (int k = 0; held_.exchange(true, std::memory_order_acquire); k++) {
+            if (k < 64) std::this_thread::yield();
+            else std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+    }
+    void unlock() { held_.store(false, std::memory_order_release); }
+
+private:
+    std::atomic<bool> held_{false};
+};
+
 struct CommandBuffer : Object {
-    std::mutex lock;
+    RecordLock lock;
     std::shared_ptr<CmdList> recording;  // null: nothing recorded yet
     CmdList& list() {
         if (!recording) recording = new_list();

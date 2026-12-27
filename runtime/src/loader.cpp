@@ -148,7 +148,18 @@ uint64_t hle_address_or(const char* name, HleFn fallback) {
     uint64_t addr = kThunkBase + g_thunks.size() * 16;
     g_thunks.push_back({name, fn ? fn : fallback});
     g_thunk_by_name[name] = addr;
+#if NX_NCE
+    if (std::strncmp(name, "nvnCommandBuffer", 16) == 0) nce::allow_short(uint32_t(g_thunks.size() - 1));
+#endif
     return addr;
+}
+
+void hle_short_calls(bool on) {
+#if NX_NCE
+    nce::short_calls(on);
+#else
+    (void)on;
+#endif
 }
 
 uint64_t hle_address(const char* name) { return hle_address_or(name, missing_stub); }
