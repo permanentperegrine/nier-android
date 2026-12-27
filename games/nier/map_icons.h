@@ -129,6 +129,10 @@ private:
         bool twice = false;  // another one turned out to be the same
         bool moves = false;  // seen at different places
         Place first;         // seen here
+        int own = 0;         // in how many frames the square held it: from kOwn on it is certainly the game's sign for this place
+        MapQuad sign;        // as it was held; of an area shown also where the game leaves it out
+        bool here = false;   // the game drew the icon, in this frame
+        bool within = false; // of an area: the player is in its circle
         Place rest;          // when it was last clearly not at the square's edge, or first seen there
         Place way;           // from the player to it, in the last frame that had it
         double half = 0;     // its size
