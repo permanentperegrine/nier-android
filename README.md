@@ -140,7 +140,7 @@ How it was done: [THOR-2612.md](docs/nvn/android-perf/THOR-2612.md).
 
 ## What to expect
 
-One person has played this, on one AYN Thor Max, through the prologue, the City Ruins, the desert and the amusement park, up to Pascal's village. Later parts of the
+One person has played this, on one AYN Thor Max, through the prologue, the City Ruins, the desert, the amusement park and Pascal's village, and some way into the story after it. Later parts of the
 game, other devices and other versions of the game are untested.
 
 - **Versions:** update 1.0.3 of the US and the Asian release. They have the same program; it was played with the Asian one.
