@@ -20,7 +20,8 @@ namespace {
 
 using namespace nx;
 
-uint64_t g_add_up = 0, g_solve = 0;  // the game's own
+uint64_t g_add_up = 0, g_solve = 0, g_check = 0;  // the game's own
+uint64_t g_name = 0;                              // what g_add_up calls itself in the check's complaints
 Still g_still;
 
 struct Counts {
@@ -54,32 +55,36 @@ struct Timed {
 
 const uint64_t* guest_list(uint64_t p) { return reinterpret_cast<const uint64_t*>(p); }
 
-// (task, const input* const*, uint32_t* microseconds, uint32_t* solved): 1, or 0 for a task the solver rejects.
+// (task, list, uint32_t* microseconds, uint32_t* solved): 1, or 0 for a task the solver rejects. `list` is scratch memory:
+// the solver's check of the task fills it with the part's inputs, out of the task's own list, before anything reads it.
 void add_up(CPU& c) {
     log_counts();
     const Timed timed{g_added};
-    const uint64_t task = c.x[0], inputs = c.x[1], spent = c.x[2], solved = c.x[3];
-    // What the solver's own check asks of a task, as far as this uses it.
-    const uint64_t system = nvn::perf_still_light() && task && inputs ? at<uint64_t>(task) : 0;
-    const uint64_t part = system ? at<uint64_t>(system + 0x30) : 0, noted = system ? at<uint64_t>(task + 0x60) : 0;
+    if (!nvn::perf_still_light()) return call(c, g_add_up);
+    const uint64_t task = c.x[0], list = c.x[1], spent = c.x[2], solved = c.x[3];
+    st<uint32_t>(solved, 0);
+    st<uint32_t>(spent, 0);
+    c.x[2] = g_name;
+    call(c, g_check);
+    if (!(c.x[0] & 1)) {
+        c.x[0] = 0;
+        return;
+    }
+    const uint64_t part = at<uint64_t>(at<uint64_t>(task) + 0x30), noted = at<uint64_t>(task + 0x60);
+    const int blocks = at<int32_t>(part + 8), count = at<int32_t>(part + 12);
     constexpr int kMost = 1024;
     float v[kMost];
-    if (part && noted && at<uint64_t>(task + 0x40)) {
-        const int blocks = at<int32_t>(part + 8), count = at<int32_t>(part + 12);
-        if (blocks > 0 && count > 0 && count <= kMost && changes(guest_list(inputs), count, v)) {
-            if (all_zero(v, count)) g_still_changes.fetch_add(1, std::memory_order_relaxed);
-            else add_changes(part, blocks, v, count, reinterpret_cast<float*>(noted));
-            g_added.spared.fetch_add(1, std::memory_order_relaxed);
-            st<uint32_t>(spent, 0);
-            st<uint32_t>(solved, 0);
-            c.x[0] = 1;
-            return;
-        }
+    if (blocks <= 0 || count <= 0 || count > kMost || !changes(guest_list(list), count, v)) {
+        c.x[0] = task, c.x[1] = list, c.x[2] = spent, c.x[3] = solved;
+        return call(c, g_add_up);
     }
-    call(c, g_add_up);
+    if (all_zero(v, count)) g_still_changes.fetch_add(1, std::memory_order_relaxed);
+    else add_changes(part, blocks, v, count, reinterpret_cast<float*>(noted));
+    g_added.spared.fetch_add(1, std::memory_order_relaxed);
+    c.x[0] = 1;
 }
 
-// (task, part, const input* const*, scratch memory, uint32_t* solved): 1.
+// (task, part, list, scratch memory, uint32_t* solved): 1. The list is filled: its caller made the check.
 void solve(CPU& c) {
     const Timed timed{g_solved};
     if (!nvn::perf_still_light()) return call(c, g_solve);
@@ -100,12 +105,13 @@ void solve(CPU& c) {
 
 }  // namespace
 
-void install(uint64_t add_up_at, uint64_t solve_at) {
+void install(uint64_t add_up_at, uint64_t solve_at, uint64_t check_at, uint64_t name_at) {
 #if NX_NCE  // the solver is only called directly, which recompiled code does without the function table
-    if (add_up_at && solve_at) g_add_up = hook_function(add_up_at, add_up), g_solve = hook_function(solve_at, solve);
+    g_check = check_at, g_name = name_at;
+    if (add_up_at && solve_at && check_at) g_add_up = hook_function(add_up_at, add_up), g_solve = hook_function(solve_at, solve);
     if (!g_add_up || !g_solve) log("nier: indirect light not known (%llx %llx): left as it is", (unsigned long long)add_up_at, (unsigned long long)solve_at);
 #else
-    (void)add_up_at, (void)solve_at;
+    (void)add_up_at, (void)solve_at, (void)check_at, (void)name_at;
 #endif
 }
 
