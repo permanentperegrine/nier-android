@@ -266,10 +266,15 @@ bool descriptor_layout_counts(VkDescriptorSetLayout layout, uint32_t (&out)[16])
 
 const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages) {
     static std::map<std::vector<const ShaderInfo*>, ProgramLayout> cache;
-    static const std::pair<const std::vector<const ShaderInfo*>, ProgramLayout>* last = nullptr;  // entries stay
-    if (last && last->first == stages) return last->second;  // runs of draws use one program
+    // In front of it, by the stages' addresses: a scene draws with a few hundred programs, and the tree's nodes were a
+    // cache miss each. The entries stay where they are.
+    static const std::pair<const std::vector<const ShaderInfo*>, ProgramLayout>* recent[1024] = {};
+    uint64_t h = 0;
+    for (const ShaderInfo* s : stages) h = (h ^ uint64_t(uintptr_t(s))) * 0x9E3779B97F4A7C15ull;
+    auto& front = recent[h >> 54];
+    if (front && front->first == stages) return front->second;
     auto it = cache.find(stages);
-    if (it != cache.end()) return (last = &*it)->second;
+    if (it != cache.end()) return (front = &*it)->second;
     std::map<uint32_t, VkDescriptorSetLayoutBinding> sets[4];
     for (const ShaderInfo* s : stages)
         for (const DescriptorBinding& b : s->refl.bindings) {

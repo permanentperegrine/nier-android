@@ -93,6 +93,9 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(copy_threads_test tests/copy_threads_test.cpp runtime/src/nvn/nvn_copy_threads.cpp)
     target_include_directories(copy_threads_test PRIVATE runtime/include runtime/src runtime/src/nvn)
     target_link_libraries(copy_threads_test PRIVATE Threads::Threads)
+    add_executable(page_filter_test tests/page_filter_test.cpp)
+    target_include_directories(page_filter_test PRIVATE runtime/src/nvn)
+    add_test(NAME page_filter COMMAND page_filter_test)
     add_executable(parking_test tests/parking_test.cpp)
     target_include_directories(parking_test PRIVATE runtime/src)
     target_link_libraries(parking_test PRIVATE Threads::Threads)
@@ -127,7 +130,7 @@ if(NX_TESTS AND NOT ANDROID)
             set_tests_properties(replay_thread_${on} PROPERTIES
                                  ENVIRONMENT "NX_REPLAY_THREAD=${on};NX_COPY_THREADS=2;NX_RESULTS_CACHED=1")
         endforeach()
-        foreach(lean 0 2 9)  # 1 is what the others run with
+        foreach(lean 0 2 3 9)  # 1 is what the others run with
             add_test(NAME replay_thread_lean_${lean} COMMAND replay_thread_test 1500)
             set_tests_properties(replay_thread_lean_${lean} PROPERTIES
                                  ENVIRONMENT "NX_REPLAY_THREAD=1;NX_COPY_THREADS=2;NX_RESULTS_CACHED=1;NX_LEAN_RESULTS=${lean}")

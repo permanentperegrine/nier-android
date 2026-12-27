@@ -38,11 +38,20 @@ std::shared_ptr<CmdList> submit_command_list(uint64_t handle) {
 void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth) {
     if (skin_lists_on()) skin_list_replayed(list, depth);
     const Cmd* const last = list.cmds.data() + list.cmds.size();
+    // All of a list was written by another core. The commands first, both cache lines of each: reading one here for its
+    // blob was itself the miss (4% of the replay thread in a desert fight). Then, nearer, the decoded state it carries
+    // (vertex layouts, uniform updates).
+    constexpr ptrdiff_t kCmdsAhead = 12, kBlobsAhead = 5;
+    const auto fetch = [](const Cmd* c) {
+        const char* const p = reinterpret_cast<const char*>(c);
+        for (size_t at = 0; at < sizeof(Cmd); at += 64) __builtin_prefetch(p + at);
+        __builtin_prefetch(p + sizeof(Cmd) - 1);
+    };
+    for (const Cmd* c = list.cmds.data(); c < last && c < list.cmds.data() + kCmdsAhead; c++) fetch(c);
     for (const Cmd& c : list.cmds) {
-        // The decoded state of the commands ahead, written by another core (vertex layouts,
-        // uniform updates).
-        if (last - &c > 6)
-            if (const Cmd& ahead = (&c)[6]; ahead.blob < list.blobs.size())
+        if (last - &c > kCmdsAhead) fetch(&c + kCmdsAhead);
+        if (last - &c > kBlobsAhead)
+            if (const Cmd& ahead = (&c)[kBlobsAhead]; ahead.blob < list.blobs.size())
                 __builtin_prefetch(list.blobs[ahead.blob].data());
         cb = frame_chunk(cb, replay::g_stats.done, pass_open());  // part of the submit queued early (PLAN.md R1)
         // NX_TRACE_CMDS=<first draw>: the ops replayed from that draw on (20000), with n, mask and a[0].

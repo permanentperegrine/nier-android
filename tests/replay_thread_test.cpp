@@ -21,6 +21,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
+#include "nvn_lean_results.h"
 #include "platform.h"
 
 // ---- a Vulkan of host memory ----------------------------------------------------------------------------------------
@@ -335,7 +336,10 @@ int main(int argc, char** argv) {
         static uint64_t before = 0;
         if (uint64_t serial = s.serial) gpu_wait(late_results ? before : serial), before = serial;
         if (frame >= g_buffered + late_results) {
-            const uint32_t least = frame - g_buffered + 1 - late_results;
+            // NX_LEAN_RESULTS=1 leaves large results on the GPU up to so many submits in a row (nvn_lean_results.h).
+            static const char* lean = std::getenv("NX_LEAN_RESULTS");
+            static const uint32_t left = !lean || std::atoi(lean) == 1 || std::atoi(lean) == 9 ? ResultsRest::kInARow : 0;
+            const uint32_t newest = frame - g_buffered + 1 - late_results, least = newest - std::min(newest, left);
             if (g_results[0] < least || g_results[kWords - 1] < least) error("results missing after a wait", g_results[0], least);
         }
         std::this_thread::sleep_for(std::chrono::microseconds(g_game_us));

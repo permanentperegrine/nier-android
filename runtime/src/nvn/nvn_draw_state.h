@@ -108,6 +108,7 @@ struct IndexSpan {
     uint32_t lo = 0, hi = 0;
     bool any = false;  // false: no index but restarts
 };
+void dedup_prefetch(const uint8_t* p);  // the bytes at p are asked for soon
 const IndexSpan* dedup_index_span(const uint8_t* p, uint64_t size, uint32_t index_bytes);  // null: work it out
 void dedup_note_index_span(const uint8_t* p, uint64_t size, const IndexSpan& span);         // once the buffer is uploaded
 // NX_UPLOAD_STATS=1: what the copies are (set by the callers around them) and how much of each is the same as the
@@ -180,6 +181,7 @@ struct DrawTextures {
 };
 extern DrawTextures g_textures;  // filled by gather_textures, read by build_sets and the traces of the same draw
 enum : uint32_t { kNeedBreak = 1, kSampledPending = 2 };
+void sets_prefetch(const std::vector<const ShaderInfo*>& shaders);  // before gather_textures
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders);
 // Other contents for one uniform block and one sampled texture of the next build_sets (nvn_ui_quads.cpp).
 struct SetOverride {

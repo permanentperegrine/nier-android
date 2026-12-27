@@ -197,6 +197,18 @@ void handle_fill(HandleSlot& s) {
     s.object = s.texture ? get<Texture>(s.texture) : nullptr;
 }
 
+// Where the search for a handle (its 32 bits) in the bound pools begins.
+uint32_t handle_place(uint64_t handle) {
+    const uint64_t h = (handle + 1) * 0x9E3779B97F4A7C15ull ^ g_state.texture_pool * 0xC2B2AE3D27D4EB4Full ^
+                       g_state.sampler_pool * 0x165667B19E3779F9ull;
+    return uint32_t(h >> 40);
+}
+
+void handle_prefetch(uint64_t handle) {
+    const char* p = reinterpret_cast<const char*>(&g_handle_slots[handle_place(handle & 0xFFFFFFFFull) & (kHandleSlots - 1)]);
+    for (size_t at = 0; at < sizeof(HandleSlot); at += 64) __builtin_prefetch(p + at);
+}
+
 // The slot of `handle` in the bound pools, filled on first use; null without a replay mark (NX_TEXTURE_RACE_OLD: a
 // lookup then answers as of now) or with NX_DRAW_SLOW. Valid until the next call.
 HandleSlot* handle_slot(uint64_t handle) {
@@ -205,8 +217,7 @@ HandleSlot* handle_slot(uint64_t handle) {
     if (g_handle_used > kHandleSlots / 2) handles_reset();
     handle &= 0xFFFFFFFFull;  // 20 bits of texture id, 12 of sampler id
     uint64_t tp = g_state.texture_pool, sp = g_state.sampler_pool;
-    uint64_t h = (handle + 1) * 0x9E3779B97F4A7C15ull ^ tp * 0xC2B2AE3D27D4EB4Full ^ sp * 0x165667B19E3779F9ull;
-    for (uint32_t k = uint32_t(h >> 40);; k++) {
+    for (uint32_t k = handle_place(handle);; k++) {
         HandleSlot& s = g_handle_slots[k & (kHandleSlots - 1)];
         if (s.generation == g_handle_generation) {
             if (s.handle != handle || s.texture_pool != tp || s.sampler_pool != sp) continue;
@@ -737,6 +748,17 @@ static uint32_t bank_word(int st, int bank, int word) {
     return p && uint64_t(word) * 4 + 4 <= r.size ? *reinterpret_cast<const uint32_t*>(p + uint64_t(word) * 4) : 0;
 }
 
+// The places where build_sets looks for the copies of the draw's uniform blocks.
+void sets_prefetch(const std::vector<const ShaderInfo*>& shaders) {
+    for (const ShaderInfo* s : shaders) {
+        const int st = api_stage(s->stage);
+        for (const DescriptorBinding& b : s->refl.bindings)
+            if (b.set < 2 && b.nvn.source == NvnSource::UniformBlock && b.nvn.index >= 0 && b.nvn.index < 18)
+                if (const Range& r = g_state.uniforms[st][b.nvn.index]; r.address)
+                    if (const uint8_t* p = guest_bytes(r.address)) dedup_prefetch(p);
+    }
+}
+
 // Texture bindings of a program's stages and their handles, into g_textures. kNeedBreak: one needs a transfer or a
 // layout change (so no render pass may be open while the sets are built); kSampledPending: one has a pending clear.
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
@@ -754,6 +776,7 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
     t.handles.assign(t.bindings.size(), 0);
     t.resolved.assign(t.bindings.size(), ResolvedTexture{});
     const uint64_t submit_ns = submit_start_ns();
+    // All handles first, so that their slots are fetched side by side.
     for (size_t k = 0; k < t.bindings.size(); k++) {
         auto [s, b] = t.bindings[k];
         int st = api_stage(s->stage);
@@ -772,6 +795,11 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
             }
         }
         t.handles[k] = handle;
+        handle_prefetch(handle);
+    }
+    for (size_t k = 0; k < t.bindings.size(); k++) {
+        const DescriptorBinding* b = t.bindings[k].second;
+        const uint64_t handle = t.handles[k];
         ResolvedTexture& r = t.resolved[k];
         uint64_t texture = 0;
         // A pool entry naming a texture that no longer exists samples the dummy, like no texture: it ended the

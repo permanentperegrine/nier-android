@@ -76,8 +76,10 @@ struct Entry {
     Slot slot;
     uint64_t asked = 0, until = 0;        // submits (g_submits): the last that asked, and in the ring until this one
     uint64_t bound = 0, bound_before = 0;  // serials of the last submits that read the slot
+    const Entry* next = nullptr;          // asked for after this one last time; to prefetch, never read through
 };
 std::unordered_map<Key, Entry, KeyHash>& g_entries = *new std::unordered_map<Key, Entry, KeyHash>;
+Entry* g_last = nullptr;  // the last one asked for; none once entries are dropped
 std::vector<std::pair<Key, Entry*>> g_checked;  // this submit's; a map's entries stay where they are
 
 struct Block {
@@ -207,6 +209,13 @@ bool kept_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t alig
     static const bool hooked = (copy_on_difference(repair), true);
     (void)hooked;
     Entry& e = g_entries[{p, size}];
+    // Submits ask for much the same buffers in the same order, a draw or so apart: time to fetch the next one's entry.
+    if (g_last) g_last->next = &e;
+    g_last = &e;
+    if (const char* next = reinterpret_cast<const char*>(e.next)) {
+        __builtin_prefetch(next - sizeof(Key), 1), __builtin_prefetch(next + 48, 1);
+        __builtin_prefetch(next + sizeof(Entry) - 1, 1);
+    }
     // Asked for again in one submit: the guest wrote it in between. Earlier draws read the slot as it was.
     if (e.asked == g_submits) return false;
     const bool drawn_before = e.asked + 1 == g_submits;
@@ -268,7 +277,7 @@ void kept_begin_submit() {
     });
     if (g_submits % (g_full ? 16 : 64)) return;
     const uint64_t stale = g_full ? kStaleWhenFull : kStale;
-    g_full = false;
+    g_full = false, g_last = nullptr;
     std::erase_if(g_entries, [&](auto& it) {
         Entry& e = it.second;
         if (e.asked + stale >= g_submits || g_submits < e.until) return false;

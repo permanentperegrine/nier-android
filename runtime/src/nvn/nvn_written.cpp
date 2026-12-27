@@ -25,6 +25,7 @@
 #include "nvn_index_ahead.h"
 #include "nvn_index_range.h"
 #include "nvn_lean_results.h"
+#include "nvn_page_filter.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -56,16 +57,25 @@ struct Region {
 using Regions = std::map<const uint8_t*, Region>;
 using It = Regions::iterator;
 Regions g_regions;
-// Every region, and every carried range below, lies within its span: most buffers a draw binds are elsewhere, and are
-// told apart without a search or a lock.
-struct Span {
-    const uint8_t* lo = nullptr;
-    const uint8_t* hi = nullptr;
+// Every region, and every carried range below, lies within its span and on its pages: most buffers a draw binds are
+// elsewhere, and are told apart without a search or a lock.
+class Span {
+public:
     void add(const uint8_t* p, uint64_t size) {
         if (!lo || p < lo) lo = p;
         if (p + size > hi) hi = p + size;
+        pages.add(p, size);
     }
-    bool meets(const uint8_t* p, uint64_t size) const { return p < hi && p + size > lo; }
+    // False: none of them meets [p, p + size).
+    bool meets(const uint8_t* p, uint64_t size) const { return p < hi && p + size > lo && pages.may_meet(p, size); }
+    void clear() {
+        if (lo) lo = hi = nullptr, pages.clear();
+    }
+
+private:
+    const uint8_t* lo = nullptr;
+    const uint8_t* hi = nullptr;
+    PageFilter pages;
 };
 Span g_region_span;
 std::vector<std::shared_ptr<std::vector<uint8_t>>> g_before_pool;
@@ -502,7 +512,11 @@ Upload read_upload(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t
 }
 
 bool written_overlaps(const uint8_t* p, uint64_t size) {
-    return p && size && !g_regions.empty() && !overlapping(p, size).empty();
+    if (!p || !size || g_regions.empty() || !g_region_span.meets(p, size)) return false;
+    It it = g_regions.lower_bound(p + size);  // the last region that begins before the end
+    if (it == g_regions.begin()) return false;
+    --it;  // regions do not overlap: if this one ends before p, so do the others
+    return it->first + it->second.size > p;
 }
 
 // The parts of [p, p + size) inside regions of this submit, in address order, and whether they cover all of it.
@@ -639,12 +653,16 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
     uint64_t lo = 0, hi = 0, inst_lo = 0, inst_hi = 0;
     // From the command, not `indexed`: draw_inputs_shared asks for the vertex streams of an indexed draw with false.
     const bool ranged = trim && !g_draw_untrimmed && fetched_range(c.op == Cmd::DrawElements, c, lo, hi, inst_lo, inst_hi);
+    // What of each stream first, so that the places dedup looks at are fetched side by side.
+    struct Part {
+        const uint8_t* p;
+        uint64_t size, from, end;
+    } parts[15];
     for (uint32_t s = 0; s < 15; s++) {
         if (!(in.used >> s & 1)) continue;
         const Range& r = g_state.vertex_buffers[s];
         const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
         uint64_t size = p ? std::min<uint64_t>(r.size, 64ull << 20) : 0;
-        g_upload_kind = kUploadVertex;
         uint64_t from = 0, end = 0;
         if (ranged && size > 4096 && s < g_state.streams.size()) {
             const VertexStream& st = g_state.streams[s];
@@ -665,6 +683,14 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
             }
             from &= ~uint64_t(255);  // the attributes keep their alignment
         }
+        parts[s] = {p, size, from, end};
+        dedup_prefetch(p + (from < end && end <= size ? from : 0));
+    }
+    for (uint32_t s = 0; s < 15; s++) {
+        if (!(in.used >> s & 1)) continue;
+        const Range& r = g_state.vertex_buffers[s];
+        const auto [p, size, from, end] = parts[s];
+        g_upload_kind = kUploadVertex;
         static const uint64_t big = std::getenv("NX_LOG_BIG_VERTEX") ? std::strtoull(std::getenv("NX_LOG_BIG_VERTEX"), nullptr, 10) : 0;
         if (big && size >= big) {  // diagnosis: the large vertex ranges, what the draw fetches of them, GPU-written or not
             static int logged = 0;
@@ -772,7 +798,7 @@ std::vector<WriteBack> written_take() {
     std::vector<WriteBack> v;
     v.reserve(g_regions.size());
     for (auto& [p, r] : g_regions) v.push_back({r.up.ptr, const_cast<uint8_t*>(p), r.size, r.before, r.link, r.from_last});
-    g_regions.clear(), g_region_span = {};
+    g_regions.clear(), g_region_span.clear();
     return v;
 }
 
@@ -786,7 +812,7 @@ void written_carry(VkCommandBuffer cb) {
     for (ResultsUse& u : g_results_uses)
         if (u.serial == kNotYet) u.serial = serial;
     g_carry_round++;
-    g_carries.clear(), g_carry_span = {};
+    g_carries.clear(), g_carry_span.clear();
     if (g_regions.empty() || !carry_on()) return;
     const bool lean = perf_lean_results() != 0;
     WriteBackGuard guard;  // reads `before`, which an earlier write-back may fill in
@@ -823,7 +849,7 @@ void written_carry(VkCommandBuffer cb) {
                            0, nullptr);
 }
 
-void written_reset() { g_regions.clear(), g_region_span = {}, g_read = false; }
+void written_reset() { g_regions.clear(), g_region_span.clear(), g_read = false; }
 
 void written_log() {
     if (g_shared + g_merged + g_composed + g_indirect)

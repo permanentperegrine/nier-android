@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "nvn_copy_threads.h"
+#include "nvn_page_filter.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -142,6 +143,7 @@ const uint8_t* g_deferred_hi = nullptr;
 // g_deferred as the last submit left it, only for the thread that replays: ranges are added there alone (defer), so what
 // is outside these is outside g_deferred as well, and its reads (~10 per draw) need no lock beside a waiting game.
 std::vector<DeferredRange> g_deferred_seen;
+PageFilter g_deferred_pages;  // the pages those touch
 std::atomic<uint32_t> g_deferred_slots{0};
 // A command pool per slot, reset whole when the slot is taken again (PHASE3.md C2): resetting each part's command
 // buffer was 6-9% of the replay thread on Adreno (it frees the driver's per-pass objects). NX_CB_RESET=1: as before.
@@ -253,6 +255,8 @@ void defer(Slot& s, uint32_t upto) {
         if (!g_deferred_hi || hi > g_deferred_hi) g_deferred_hi = hi;
     }
     g_deferred_seen = g_deferred;
+    g_deferred_pages.clear();
+    for (const DeferredRange& r : g_deferred_seen) g_deferred_pages.add(r.lo, uint64_t(r.hi - r.lo));
     g_deferred_slots.fetch_add(1, std::memory_order_relaxed);
     g_stats.deferred++;
 }
@@ -908,6 +912,7 @@ uint64_t gpu_write_back_serial() {
 bool frame_write_backs_deferred() { return defer_write_backs(); }
 
 static bool maybe_deferred(const uint8_t* p, uint64_t size) {
+    if (!g_deferred_pages.may_meet(p, size)) return false;
     for (const DeferredRange& r : g_deferred_seen)
         if (r.lo < p + size && r.hi > p) return true;
     return false;

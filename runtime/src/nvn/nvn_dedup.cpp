@@ -105,6 +105,8 @@ void count_copy(const uint8_t* p, uint64_t size) {
 
 }  // namespace
 
+void dedup_prefetch(const uint8_t* p) { __builtin_prefetch(&front_of(p)); }
+
 UploadKind g_upload_kind = kUploadOther;
 
 Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align, uint64_t from) {

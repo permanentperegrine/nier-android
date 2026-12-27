@@ -853,6 +853,10 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                 debug_snapshot(cb, *img, 0xB0000000ull + g_stats.total);
             }
     }
+    // What the draw looks up further below, fetched while its textures are found.
+    if (indexed)
+        if (const uint8_t* p = guest_bytes(c.a[0])) dedup_prefetch(p);
+    sets_prefetch(*shaders);
     // Textures first: an upload or a layout change cannot happen inside the render pass.
     uint32_t gathered = gather_textures(*shaders);
     {   // NX_DUMP_DRAW_TEXTURES=<fs hash>@<draw>: the images the first such draw samples, snapshotted (frames/00000_c00000NN)
