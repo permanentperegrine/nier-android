@@ -422,7 +422,7 @@ void profile_threads_log(int seconds) {
         sev.sigev_value.sival_int = int(k);
         timer_t t;
         if (timer_create(clockid_t((~uint32_t(threads[k].first) << 3) | 6), &sev, &t) != 0) continue;
-        itimerspec its{{0, 2'000'000}, {0, 2'000'000}};  // of its CPU time
+        itimerspec its{{0, 4'000'000}, {0, 4'000'000}};  // of its CPU time; the Thor's kernel looks 250 times a second
         timer_settime(t, 0, &its, nullptr);
         timers.push_back(t);
     }
@@ -430,7 +430,7 @@ void profile_threads_log(int seconds) {
     for (timer_t t : timers) timer_delete(t);
     sleep_ns(20'000'000);
     const uint32_t n = std::min(g_thread_count.load(), kThreadSamples);
-    log("thread profile: %u samples of 2 ms in %d s, %zu threads", n, seconds, threads.size());
+    log("thread profile: %u samples of 4 ms in %d s, %zu threads", n, seconds, threads.size());
     Dl_info self{};
     dladdr(reinterpret_cast<void*>(&on_thread_sample), &self);
     // Ours: the offset in 16 bytes; another library's: in 256; anything else (the game's code): the address.
@@ -475,7 +475,7 @@ void profile_threads_log(int seconds) {
             return line;
         };
         log("thread profile: %s: %u samples (%.0f%% of a core), %u ours, %u libraries, %u the game's:%s", order[k].second->c_str(), u.samples,
-            double(u.samples) * 0.2 / seconds, u.ours, u.library, u.samples - u.ours - u.library, most(u.places, 40).c_str());
+            double(u.samples) * 0.4 / seconds, u.ours, u.library, u.samples - u.ours - u.library, most(u.places, 40).c_str());
         if (!u.callers.empty()) log("thread profile: %s: callers of library code:%s", order[k].second->c_str(), most(u.callers, 24).c_str());
     }
 }
