@@ -935,22 +935,36 @@ void hide_system_bars(JNIEnv* env, jobject activity) {
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
+constexpr char kHideBars = 1, kEdgeMenu = 2;
+
 int on_ui_request(int fd, int, void*) {
     char buf[16];
-    while (read(fd, buf, sizeof buf) > 0) {
+    bool menu = false;
+    for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) menu |= std::find(buf, buf + n, kEdgeMenu) != buf + n;
+    if (!g_activity) return 1;
+    JNIEnv* env = g_activity->env;
+    hide_system_bars(env, g_activity->clazz);  // the swipe may have shown them too
+    if (menu) {
+        jmethodID m = env->GetMethodID(env->GetObjectClass(g_activity->clazz), "onEdgeSwipe", "()V");
+        if (m) env->CallVoidMethod(g_activity->clazz, m);
+        if (env->ExceptionCheck()) env->ExceptionDescribe(), env->ExceptionClear();
     }
-    if (g_activity) hide_system_bars(g_activity->env, g_activity->clazz);
     return 1;
 }
 
 void request_immersive() {
-    char c = 1;
+    const char c = kHideBars;
     if (g_ui_pipe[1] >= 0) (void)write(g_ui_pipe[1], &c, 1);
 }
 
 }  // namespace
 
 namespace nx::plat {
+void open_edge_menu() {
+    const char c = kEdgeMenu;
+    if (g_ui_pipe[1] >= 0) (void)write(g_ui_pipe[1], &c, 1);
+}
+
 // 40 frames a second on a 60 Hz panel stay for one refresh and two in turn; at 120 Hz each stays for three.
 void display_rate_for(int fps) {
     for (int hz : {60, 90, 120})
