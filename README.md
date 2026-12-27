@@ -113,7 +113,7 @@ device's own performance mode where it can be read. The test **General** is ther
 | GPU and driver | |
 |---|---|
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
-| Adreno 740 with the system's driver | Release candidate 2 showed black blocks in grass and trees. Since changed, not confirmed yet |
+| Adreno 740 with the system's driver | **Tested briefly**: a few minutes in the City Ruins, 60 fps, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
 | Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Import**, under **Advanced performance**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
 | Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
@@ -128,7 +128,7 @@ Measured on **one device**, an AYN Thor Max (Snapdragon 8 Gen 2), with "AYN Thor
 | Now | 60 fps, short dips to 53 to 58 in heavy fights |
 
 "Now" draws the interface at 1080p and the 3D at 70% of it, enlarged by GSR 1. The whole device took 8.6 to 11.6 W in play,
-less in empty places. The original port was not measured. Other devices, and the system's own GPU driver, may do much worse.
+less in empty places. The original port was not measured. With the system's own GPU driver a short run in the City Ruins held 60 fps too, at 8 to 10.6 W. Other devices may do much worse.
 How it was done: [THOR-2612.md](docs/nvn/android-perf/THOR-2612.md).
 
 ## What to expect
