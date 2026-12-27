@@ -480,10 +480,44 @@ final class SecondScreen extends Presentation {
                     paused = now;
                     if (whenPaused != null) post(whenPaused);
                 }
-                if (tab == 0 && !now && (own.update() || !own.seen && minimap.update())) postInvalidate();
+                if (tab == 0 && !now && (own.update() || !own.seen && minimap.update())) post(mapMoved);
                 mapHandler.postDelayed(this, tab == 0 && !now ? 16 : 100);
             }
         };
+
+        // What is around the map, in a texture of its own: paths and lettering that would else be made anew for each of the
+        // map's frames, up to 60 a second. Every invalidate() draws it again; only the map's own frames do without.
+        private final android.graphics.RenderNode around = new android.graphics.RenderNode("around the map");
+        private boolean aroundOld = true;
+
+        private final Runnable mapMoved = new Runnable() {
+            @Override
+            public void run() { invalidateMap(); }
+        };
+
+        private void invalidateMap() { super.invalidate(); }
+
+        @Override
+        public void invalidate() {
+            aroundOld = true;
+            super.invalidate();
+        }
+
+        private void drawAround(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (!c.isHardwareAccelerated()) {
+                around(c);
+                return;
+            }
+            if (aroundOld || !around.hasDisplayList() || around.getWidth() != w || around.getHeight() != h) {
+                around.setPosition(0, 0, w, h);
+                around.setUseCompositingLayer(true, null);
+                around(around.beginRecording(w, h));
+                around.endRecording();
+                aroundOld = false;
+            }
+            ((android.graphics.RecordingCanvas) c).drawRenderNode(around);
+        }
 
         @Override
         protected void onAttachedToWindow() {
@@ -759,7 +793,7 @@ final class SecondScreen extends Presentation {
         private void moveMap(float dx, float dy) {
             if (shown == null) return;  // no map, or only the game's minimap
             spot.move(dx / mapScale(), dy / mapScale());
-            invalidate();
+            invalidateMap();
         }
 
         /**
@@ -782,7 +816,7 @@ final class SecondScreen extends Presentation {
                 across = Math.max(CLOSEST, Math.min(WIDEST, across * span / now));
                 float grown = mapScale() / before;  // what was between the fingers is there again
                 if (spot.moved()) moveMap((midX - place.centerX()) * grown - (x - place.centerX()), (midY - place.centerY()) * grown - (y - place.centerY()));
-                invalidate();
+                invalidateMap();
             }
             span = now;
             midX = x;
@@ -880,7 +914,8 @@ final class SecondScreen extends Presentation {
             own.draws.incrementAndGet();
         }
 
-        private void panel(Canvas c) {
+        /** The ground, the tabs and, in the map's, its buttons. */
+        private void around(Canvas c) {
             float u = u(), w = getWidth(), h = getHeight();
             c.drawColor(PAPER);
             line.setColor(FAINT);
@@ -903,6 +938,14 @@ final class SecondScreen extends Presentation {
             }
             ornament(c, tabLine(), 1);
             ornament(c, h - 6 * u, 1);
+            text.setLetterSpacing(0.04f);
+            if (tab == 0) shortcuts(c);
+        }
+
+        private void panel(Canvas c) {
+            float u = u(), w = getWidth(), h = getHeight();
+            if (tab == 0) drawAround(c);
+            else around(c);
 
             if (tab != 0 && titles != null) {  // the map takes the title's place
                 c.save();
@@ -930,7 +973,8 @@ final class SecondScreen extends Presentation {
             if (s.isEmpty() && tab == 4 && skillList == 0 && canChange() && live.pods.size() > 1) s = pod == null ? "Tap a pod to change it" : "Now tap a program";
             if (tab == 0) {
                 label(c, s);
-                shortcuts(c);
+                text.setTextSize(4 * u);
+                if (opened >= 0) list(c);
             }
             else c.drawText(s, w - 4 * u - text.measureText(s), 28 * u, text);
         }
@@ -1324,9 +1368,6 @@ final class SecondScreen extends Presentation {
                     }
                 }
             }
-            text.setTextSize(4 * u);
-            text.setColor(INK);
-            if (opened >= 0) list(c);
         }
 
         /** In the middle of a button, `size` in hundredths of the screen or as much smaller as it needs. */
