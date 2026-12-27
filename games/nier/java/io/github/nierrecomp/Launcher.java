@@ -541,6 +541,10 @@ public class Launcher extends Activity {
                 "Ambient light fix", new String[] {"0", "1"},
                 new String[] {"Desactivada (sombras más duras)", "Activada (normal; cada lugar con su propia luz ambiental)"},
                 new String[] {"Off (harsher shadows)", "On (normal; each place has its own ambient light)"}, 1));
+        options.add(new Option("NX_DIRECT_LOOKUPS", "Lecturas directas en los shaders",
+                "Direct lookups in the shaders", new String[] {"0", "1"},
+                new String[] {"Desactivadas (para comparar)", "Activadas (normal; misma imagen, menos trabajo para la GPU)"},
+                new String[] {"Off (to compare)", "On (normal; same picture, less work for the GPU)"}, 1));
         options.add(new Option("NX_HOLD_FPS", "Bajar la resolución 3D para mantener los fps (experimental)",
                 "Lower the 3D resolution to hold the frame rate (experimental)", new String[] {"0", "1", "2"},
                 new String[] {"Desactivado", "Activado (hasta la resolución dinámica mínima)",

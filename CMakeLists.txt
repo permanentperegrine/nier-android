@@ -59,6 +59,9 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(pass_trim_test tests/pass_trim_test.cpp runtime/src/nvn/nvn_pass_trim.cpp)
     target_include_directories(pass_trim_test PRIVATE runtime/src)
     add_test(NAME pass_trim COMMAND pass_trim_test)
+    add_executable(spirv_lookup_test tests/spirv_lookup_test.cpp runtime/src/nvn/nvn_spirv_lookup.cpp)
+    target_include_directories(spirv_lookup_test PRIVATE runtime/src/nvn)
+    add_test(NAME spirv_lookup COMMAND spirv_lookup_test)
     add_executable(skip_bounds_test tests/skip_bounds_test.cpp)
     target_include_directories(skip_bounds_test PRIVATE runtime/src)
     add_test(NAME skip_bounds COMMAND skip_bounds_test)
@@ -255,6 +258,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_pipeline_cache.cpp
     runtime/src/nvn/nvn_upload.cpp
     runtime/src/nvn/nvn_astc.cpp
+    runtime/src/nvn/nvn_spirv_lookup.cpp
     runtime/src/nvn/nvn_spirv_loops.cpp
     runtime/src/nvn/nvn_spirv_patch.cpp
     runtime/src/nvn/nvn_spirv_clip.cpp

@@ -14,6 +14,7 @@
 #include <string>
 
 #include "nvn_pipeline.h"
+#include "nvn_spirv_lookup.h"
 #include "nvn_spirv_loops.h"
 
 namespace nx::nvn {
@@ -633,6 +634,20 @@ std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, u
         if (ok) code.swap(next);
         log("nvn/vk: shader %s: inputs %#x not written by the vertex stage%s", s->hash.c_str(), unwritten,
             ok ? " read (0, 0, 0, 1)" : ", left as they are");
+    }
+    static const bool direct_lookups = [] {
+        const char* e = std::getenv("NX_DIRECT_LOOKUPS");
+        const bool on = !(e && e[0] == '0');
+        log("nvn/vk: direct lookups in the shaders: %s", on ? "on" : "off");
+        return on;
+    }();
+    if (direct_lookups) {
+        uint32_t left = 0;
+        if (const uint32_t fixed = fix_components(code, next, &left)) {
+            code.swap(next);
+            static int logged = 0;
+            if (logged++ < 40) log("nvn/vk: shader %s: %u lookups made direct, %u left", s->hash.c_str(), fixed, left);
+        }
     }
     if (clamp_uniform_indices(code, next, nullptr)) code.swap(next);
     static const uint32_t loop_limit = [] {
