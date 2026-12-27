@@ -69,7 +69,8 @@ import java.util.Map;
  *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu). Off by default
- *   speed settings  several of these at once, as on the AYN Thor that this was measured on (THOR)
+ *   speed settings  several of these at once, as on the AYN Thor that this was measured on (ThorSettings). On a Thor they are
+ *               turned on once by themselves, but for what the player changed
  *   debug  DEBUG_TOOLS=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default, and
  *               then no performance test runs
  *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
@@ -481,7 +482,7 @@ public class Launcher extends Activity {
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"}, 0));
-        // Not a setting of its own: sets those of THOR, and shows whether they are set.
+        // Not a setting of its own: sets those of ThorSettings, and shows whether they are set.
         options.add(new Option("SPEED_SETTINGS", "Ajustes de velocidad", "Speed settings", new String[] {"own", "fastest"},
                 new String[] {"Normales o propios", "AYN Thor y similares (60 fps, 1080p desde el 70 %)"},
                 new String[] {"Normal or your own", "AYN Thor and similar (60 fps, 1080p from 70%)"}, 0));
@@ -697,6 +698,7 @@ public class Launcher extends Activity {
                     "The game closed with an error, so the launcher is shown this time.");
             return;
         }
+        if (thorSettings()) Toast.makeText(this, thorNotice, Toast.LENGTH_LONG).show();
         getWindow().getDecorView().setAlpha(0);  // not seen for a moment before the game
         startGame();
     }
@@ -748,6 +750,7 @@ public class Launcher extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        if (thorNotice != null) status.setText(thorNotice + "\n" + status.getText());
         if (shownBecause != null) status.setText(shownBecause + "\n" + status.getText());
     }
 
@@ -1023,11 +1026,8 @@ public class Launcher extends Activity {
                 });
     }
 
-    void refresh() {
-        load();
-        if (hasAccess() && dataReady()) {
-            SaveFiles.convertExistingSaves();
-        }
+    /** Each option at what config.txt's lines say; without a line it stays as it is. */
+    static void pickAll(List<Option> options, Map<String, String> config) {
         for (Option o : options) {
             String v = config.get(o.key);
             if ("RESOLUTION".equals(o.key) && v == null) {
@@ -1042,6 +1042,44 @@ public class Launcher extends Activity {
             }
             o.pick(v);
         }
+    }
+
+    private String thorNotice;  // they were turned on since this screen was opened
+
+    /**
+     * The speed settings, by themselves on the device that they were measured on (ThorSettings): once, before anything is started
+     * or shown. True when that changed something.
+     */
+    private boolean thorSettings() {
+        if (!hasAccess() || !ThorSettings.fits(Build.MANUFACTURER, Build.MODEL, Build.BOARD, soc())) return false;
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        if (now.containsKey(ThorSettings.DECIDED) || now.isEmpty() && file.length() > 0) return false;  // not readable: nothing is to be lost
+        dataDir().mkdirs();
+        List<Option> all = allOptions();
+        Map<String, String> normal = new LinkedHashMap<>(), picked = new LinkedHashMap<>();
+        for (Option o : all) normal.put(o.key, o.values[o.normal]);
+        pickAll(all, now);
+        for (Option o : all) picked.put(o.key, o.values[o.pick]);
+        Map<String, String> changes = ThorSettings.changes(picked, normal);
+        now.putAll(changes);
+        now.put(ThorSettings.DECIDED, "1");
+        if (changes.containsKey("RESOLUTION")) derive(now);
+        if (!writeConfig(file, now) || changes.isEmpty()) return false;
+        thorNotice = t("Ajustes de velocidad para la AYN Thor activados. Lo que ya habías cambiado sigue igual. Están en «Rendimiento».",
+                "Speed settings for the AYN Thor turned on. What you had changed yourself stays as it was. They are under \"Performance\".");
+        return true;
+    }
+
+    private static String soc() { return Build.VERSION.SDK_INT >= 31 ? Build.SOC_MODEL : ""; }
+
+    void refresh() {
+        thorSettings();
+        load();
+        if (hasAccess() && dataReady()) {
+            SaveFiles.convertExistingSaves();
+        }
+        pickAll(options, config);
         showFastest();
         showRows();
         updateButtons(getWindow().getDecorView());
@@ -1093,16 +1131,9 @@ public class Launcher extends Activity {
         }
     }
 
-    // What an AYN Thor was played and measured with (docs/nvn/android-perf/THOR-2612.md): 60 fps, the interface at 1080p and
-    // the 3D always at 70% of it, enlarged by NX_UPSCALE. Only the hang diagnosis is as it normally is: without its cuts the
-    // prologue may hang again, for ~0.6 ms. Off, each goes back to its normal value.
-    static final String[][] THOR = {{"RESOLUTION", "1080p"}, {"NX_FPS_CAP", "60"}, {"NX_NIER_MIN_SCALE", "0.7"}, {"NX_HOLD_FPS", "2"},
-            {"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"}, {"NX_KEEP_UPLOADS", "2"},
-            {"NX_SKIP_HIDDEN", "1"}, {"NX_GPU_TRAIL_SPLIT", "1"}};
-
     void setFastest(boolean on) {
         for (Option o : options)
-            for (String[] f : THOR)
+            for (String[] f : ThorSettings.ALL)
                 if (f[0].equals(o.key)) o.pick = on ? java.util.Arrays.asList(o.values).indexOf(f[1]) : o.normal;
     }
 
@@ -1112,7 +1143,7 @@ public class Launcher extends Activity {
         for (Option o : options) {
             if ("SPEED_SETTINGS".equals(o.key)) shown = o;
             // Without the hang diagnosis it is as fast, or faster.
-            for (String[] f : THOR)
+            for (String[] f : ThorSettings.ALL)
                 if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick]) && !o.key.equals("NX_GPU_TRAIL_SPLIT")) all = false;
         }
         if (shown != null) shown.pick = all ? 1 : 0;
@@ -1460,6 +1491,7 @@ public class Launcher extends Activity {
         } catch (Exception ignored) {
         }
         sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        sb.append("Chip: ").append(soc()).append(" (").append(Build.BOARD).append(")\n");
         sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Date: ").append(new java.util.Date()).append('\n');
         for (String part : new String[] {"nx.log", "nx.log.prev"}) {

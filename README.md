@@ -57,7 +57,7 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
-5. On an AYN Thor or a similar device, set **Speed settings** to "AYN Thor and similar".
+5. On an AYN Thor with the Snapdragon 8 Gen 2, the speed settings are turned on by themselves (from 1.0.1 on). On a similar device, or with 1.0.0, set **Performance → Speed settings** to "AYN Thor and similar".
 6. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
 **Coming from the original port?** Both apps can be installed side by side and use the same `NieR Automata` folder, so the

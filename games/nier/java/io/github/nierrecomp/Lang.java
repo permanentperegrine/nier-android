@@ -360,6 +360,15 @@ final class Lang {
         put("Could not write config.txt", "Impossible d'écrire config.txt", "config.txt konnte nicht geschrieben werden",
                 "Impossibile scrivere config.txt", "Não foi possível gravar config.txt", "config.txt を書き込めませんでした",
                 "config.txt 를 쓸 수 없습니다", "无法写入 config.txt", "無法寫入 config.txt");
+        put("Speed settings for the AYN Thor turned on. What you had changed yourself stays as it was. They are under \"Performance\".",
+                "Réglages de vitesse pour l'AYN Thor activés. Ce que vous aviez modifié reste tel quel. Ils sont dans « Performances ».",
+                "Geschwindigkeitseinstellungen für den AYN Thor eingeschaltet. Was du selbst geändert hattest, bleibt, wie es war. Sie stehen unter „Leistung“.",
+                "Impostazioni di velocità per AYN Thor attivate. Ciò che avevi modificato resta com'era. Sono in «Prestazioni».",
+                "Ajustes de velocidade para o AYN Thor ativados. O que você já tinha mudado continua igual. Estão em \"Desempenho\".",
+                "AYN Thor 用の速度設定を有効にしました。自分で変更した項目はそのままです。「パフォーマンス」にあります。",
+                "AYN Thor용 속도 설정을 켰습니다. 직접 바꾼 항목은 그대로입니다. '성능'에 있습니다.",
+                "已开启 AYN Thor 的速度设置。你自己改过的项目保持不变。它们在“性能”里。",
+                "已開啟 AYN Thor 的速度設定。你自己改過的項目保持不變。它們在「效能」裡。");
         // The icon
         put("Icon", "Icône", "Symbol", "Icona", "Ícone", "アイコン", "아이콘", "图标", "圖示");
         put("Choose a picture", "Choisir une image", "Bild auswählen", "Scegli un'immagine", "Escolher uma imagem", "画像を選択", "이미지 선택", "选择图片", "選擇圖片");

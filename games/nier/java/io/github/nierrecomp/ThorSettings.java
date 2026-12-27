@@ -1,0 +1,51 @@
+package io.github.nierrecomp;
+
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The speed settings of an AYN Thor, turned on by themselves there, once (Launcher.thorSettings). No Android in it, for
+ * tests/thor_settings_test.java.
+ */
+final class ThorSettings {
+    /** The line in config.txt that says it was decided: after it only the player changes them. */
+    static final String DECIDED = "THOR_DECIDED";
+
+    // What an AYN Thor was played and measured with (docs/nvn/android-perf/THOR-2612.md): 60 fps, the interface at 1080p and
+    // the 3D always at 70% of it, enlarged by NX_UPSCALE. Only the hang diagnosis is as it normally is: without its cuts the
+    // prologue may hang again, for ~0.6 ms. Off, each goes back to its normal value.
+    static final String[][] ALL = {{"RESOLUTION", "1080p"}, {"NX_FPS_CAP", "60"}, {"NX_NIER_MIN_SCALE", "0.7"}, {"NX_HOLD_FPS", "2"},
+            {"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"}, {"NX_KEEP_UPLOADS", "2"},
+            {"NX_SKIP_HIDDEN", "1"}, {"NX_GPU_TRAIL_SPLIT", "1"}};
+
+    // The experimental ones. Whoever changed one of these has been choosing among them, so what is off may be off on purpose.
+    private static final java.util.List<String> EXPERIMENTAL = java.util.Arrays.asList("NX_HOLD_FPS", "NX_REPLAY_THREAD",
+            "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN");
+
+    private ThorSettings() {}
+
+    /**
+     * An AYN Thor with the chip that they were measured on, the Snapdragon 8 Gen 2 (QCS8550, "kalama"). The Thor Lite has a
+     * Snapdragon 865, which is too slow for them.
+     */
+    static boolean fits(String maker, String model, String board, String soc) {
+        String name = lower(maker) + " " + lower(model);
+        return name.contains("ayn") && name.contains("thor") && (lower(board).contains("kalama") || lower(soc).contains("8550"));
+    }
+
+    private static String lower(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT); }
+
+    /**
+     * What to change, from the values as they are and the normal ones. config.txt holds the normal value of what nobody touched
+     * too, so only another value counts as the player's choice, and is kept.
+     */
+    static Map<String, String> changes(Map<String, String> now, Map<String, String> normal) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String key : EXPERIMENTAL)
+            if (!normal.get(key).equals(now.get(key))) return out;
+        for (String[] s : ALL)
+            if (normal.get(s[0]).equals(now.get(s[0])) && !s[1].equals(now.get(s[0]))) out.put(s[0], s[1]);
+        return out;
+    }
+}
