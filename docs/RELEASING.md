@@ -20,7 +20,7 @@ this fork.
 5. Check that nothing of the recordings is in it (no output):
    `strings private/nier/apk_public/lib/arm64-v8a/libnier.so | grep -E 'code\.txt|nier-probe|nier-progress'`
 6. Play **that APK** for one normal session, with the tests off.
-7. The notes show a picture from the tag (`docs/images`): change its address if the repository has another name by then.
+7. The picture in the notes is addressed by its commit, so that it also shows in a draft.
 8. Tag the commit `v<version>`, and make a GitHub release of it with the notes and the APK.
 
 The SHA-256 of the release key's certificate, to check an APK with `apksigner verify --print-certs`:
