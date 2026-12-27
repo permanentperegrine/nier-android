@@ -1331,7 +1331,7 @@ public class Launcher extends Activity {
             sb.append(tail(nxLogPrev, LOG_TAIL));
         }
         // The second screen's recordings (live.cpp).
-        for (String part : new String[] {"nier-progress.txt", "nier-probe.txt"}) {
+        for (String part : new String[] {"nier-code.txt", "nier-progress.txt", "nier-probe.txt"}) {
             File probe = new File(dl, part);
             if (!probe.canRead()) continue;
             sb.append("\n=== ").append(part).append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");

@@ -353,8 +353,8 @@ static void step() {
             report();
             // Of every thread, once, after the first round.
             if (!g_profiled && power_test() && g_step >= uint64_t(2 * count)) {
-                g_profiled = true, g_profile_until = now + 11'000'000'000ull;
-                std::thread([] { plat::profile_threads_log(10); }).detach();
+                g_profiled = true, g_profile_until = now + 23'000'000'000ull;
+                std::thread([] { plat::profile_threads_log(20); }).detach();
             }
             // The profile waits until some of it was busy.
             if (!g_profiled && !power_test() && g_step >= uint64_t(2 * count) && g_sums[1].frames >= 120) {

@@ -20,6 +20,7 @@
 #include <sched.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <time.h>
 #include <malloc.h>
 #include <unistd.h>
@@ -47,6 +48,7 @@
 #include <nx/game.h>
 #include <nx/runtime.h>
 
+#include "guest_profile.h"
 #include "kernel.h"
 #include "platform.h"
 #include "store_trap.h"
@@ -369,13 +371,37 @@ void profile_log(int64_t tid, uint64_t stack_lo, uint64_t stack_hi, int seconds)
 }
 
 namespace {
+constexpr int kThreadFrames = 20;
 struct ThreadSample {
     uint32_t thread;
-    uint64_t pc, lr;
+    uint64_t pc, lr, link;          // link: the guest's x30 when it last came into the runtime
+    uint64_t frames[kThreadFrames];  // return addresses, up to a zero
 };
-constexpr uint32_t kThreadSamples = 1u << 16;
+constexpr uint32_t kThreadSamples = 1u << 15;
 ThreadSample* g_thread_samples = nullptr;
 std::atomic<uint32_t> g_thread_count{0};
+pid_t g_pid = 0;
+const uint64_t* const* g_thread_links = nullptr;  // of each thread, null for one that runs no guest code
+
+// Two words from an address that may be anything (a register that holds no frame): the kernel says so instead of a
+// fault. No libc call: its errno is thread-local.
+bool peek(uint64_t from, uint64_t (&to)[2]) {
+#if defined(__aarch64__)
+    const iovec here{to, sizeof to}, there{reinterpret_cast<void*>(from), sizeof to};
+    register int64_t x0 asm("x0") = g_pid;
+    register const iovec* x1 asm("x1") = &here;
+    register uint64_t x2 asm("x2") = 1;
+    register const iovec* x3 asm("x3") = &there;
+    register uint64_t x4 asm("x4") = 1;
+    register uint64_t x5 asm("x5") = 0;
+    register uint64_t x8 asm("x8") = 270;  // process_vm_readv
+    asm volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x8) : "memory");
+    return x0 == int64_t(sizeof to);
+#else
+    (void)from, (void)to;
+    return false;
+#endif
+}
 
 // Nothing thread-local in here: a guest thread may have the game's own thread pointer.
 void on_thread_sample(int, siginfo_t* info, void* uc) {
@@ -384,9 +410,18 @@ void on_thread_sample(int, siginfo_t* info, void* uc) {
     const mcontext_t& m = static_cast<ucontext_t*>(uc)->uc_mcontext;
 #if defined(__aarch64__)
     constexpr uint64_t kAddress = (1ull << 39) - 1;  // without a return address's signature (PAC)
-    g_thread_samples[i] = {uint32_t(info->si_value.sival_int), m.pc, m.regs[30] & kAddress};
+    const uint32_t thread = uint32_t(info->si_value.sival_int);
+    const uint64_t* link = g_thread_links[thread];
+    ThreadSample& s = g_thread_samples[i];
+    s.thread = thread, s.pc = m.pc, s.lr = m.regs[30] & kAddress, s.link = link ? *link : 0;
+    // Our frames, then the guest's: the runtime's first frame record holds the guest's x29 (nce_common leaves it).
+    uint64_t record[2] = {m.regs[29], 0};
+    int k = 0;
+    while (link && k < kThreadFrames && record[0] && !(record[0] & 7) && peek(record[0], record) && record[1])
+        s.frames[k++] = record[1] & kAddress;
+    if (k < kThreadFrames) s.frames[k] = 0;
 #else
-    g_thread_samples[i] = {uint32_t(info->si_value.sival_int), uint64_t(m.gregs[REG_RIP]), 0};
+    g_thread_samples[i] = {uint32_t(info->si_value.sival_int), uint64_t(m.gregs[REG_RIP]), 0, 0, {}};
 #endif
 }
 }  // namespace
@@ -408,6 +443,12 @@ void profile_threads_log(int seconds) {
         closedir(d);
     }
     if (!g_thread_samples) g_thread_samples = new ThreadSample[kThreadSamples];
+    static std::vector<const uint64_t*> links;  // stays, for a signal still on its way
+    const auto guests = guest_link_registers();
+    links.assign(threads.size(), nullptr);
+    for (size_t k = 0; k < threads.size(); k++)
+        if (const auto it = guests.find(threads[k].first); it != guests.end()) links[k] = it->second;
+    g_thread_links = links.data(), g_pid = getpid();
     g_thread_count = 0;
     struct sigaction sa{};
     sa.sa_sigaction = on_thread_sample;
@@ -478,6 +519,19 @@ void profile_threads_log(int seconds) {
             double(u.samples) * 0.4 / seconds, u.ours, u.library, u.samples - u.ours - u.library, most(u.places, 40).c_str());
         if (!u.callers.empty()) log("thread profile: %s: callers of library code:%s", order[k].second->c_str(), most(u.callers, 24).c_str());
     }
+    // The game's own code, with who called it, into a file of its own.
+    std::vector<GuestSample> game;
+    for (uint32_t i = 0; i < n; i++) {
+        const ThreadSample& t = g_thread_samples[i];
+        if (t.thread >= threads.size() || !links[t.thread]) continue;
+        GuestSample g{threads[t.thread].first, {t.pc}};
+        const uint64_t called = module_at(t.pc) ? t.lr : t.link;
+        if (module_at(called)) g.pc.push_back(called);
+        for (int k = 0; k < kThreadFrames && t.frames[k]; k++)
+            if (module_at(t.frames[k])) g.pc.push_back(t.frames[k]);
+        game.push_back(std::move(g));
+    }
+    report_guest_code(game, seconds);
 }
 
 uint64_t monotonic_ns() {

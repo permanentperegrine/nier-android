@@ -65,6 +65,9 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(state_table_test tests/state_table_test.cpp)
     target_include_directories(state_table_test PRIVATE runtime/src)
     add_test(NAME state_table COMMAND state_table_test)
+    add_executable(guest_code_test tests/guest_code_test.cpp)
+    target_include_directories(guest_code_test PRIVATE runtime/src)
+    add_test(NAME guest_code COMMAND guest_code_test)
     add_executable(lean_results_test tests/lean_results_test.cpp)
     target_include_directories(lean_results_test PRIVATE runtime/src)
     add_test(NAME lean_results COMMAND lean_results_test)
@@ -192,6 +195,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/memory.cpp
     runtime/src/kernel.cpp
     runtime/src/kernel_watch.cpp
+    runtime/src/guest_profile.cpp
     runtime/src/ipc.cpp
     runtime/src/svc_am.cpp
     runtime/src/svc_set.cpp
