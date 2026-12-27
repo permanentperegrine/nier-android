@@ -76,7 +76,7 @@ void BindTextures(CPU& c) {
 template <uint32_t Kind>
 void BindSeparate(CPU& c) {  // (cmd, stage, index, handle)
     static std::atomic<int> logged{0};
-    static const bool log_on = std::getenv("NX_LOG_SEPARATE") != nullptr;
+    static constinit EnvSwitch log_on("NX_LOG_SEPARATE");
     if (log_on && logged++ < 400)
         log("nvn: BindSeparate%s stage %d index %d handle %llx", Kind == 1 ? "Texture" : "Sampler", int(c.x[1]),
             int(c.x[2]), (unsigned long long)c.x[3]);

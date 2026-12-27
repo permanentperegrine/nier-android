@@ -537,6 +537,10 @@ public class Launcher extends Activity {
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
                 new String[] {"Off", "On (less memory traffic for the GPU)"}, 0));
+        options.add(new Option("NX_IMAGE_STORAGE", "Superficies comprimidas (experimental)",
+                "Compressed render targets (experimental)", new String[] {"1", "0"},
+                new String[] {"Desactivado", "Activado (puede ahorrar memoria de vídeo en Adreno; reinicia el juego)"},
+                new String[] {"Off", "On (may save GPU memory traffic on Adreno; from the next start)"}, 0));
         options.add(new Option("NX_TEXEL_LAYERS", "Corregir la luz ambiental",
                 "Ambient light fix", new String[] {"0", "1"},
                 new String[] {"Desactivada (sombras más duras)", "Activada (normal; cada lugar con su propia luz ambiental)"},

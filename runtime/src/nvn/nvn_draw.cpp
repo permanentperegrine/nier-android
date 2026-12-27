@@ -432,8 +432,9 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     const ProgramLayout& layout = program_layout(stages);
     VkPipeline pipeline = compute_pipeline(cs, layout);
     if (!pipeline) return;
-    draw_end_rendering(cb, 2);
-    gather_textures(stages);
+    pass_end_for_buffers(cb, 2);
+    if (const uint32_t gathered = gather_textures(stages); gathered & (kSampledPending | kStorageImage))
+        clears_flush_reason(2), clears_flush(cb);  // nothing is pending here without NX_CLEARS_V2
     build_sets(cb, stages, layout);
     p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     bind_sets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout);
@@ -450,6 +451,7 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0,
                            nullptr, 0, nullptr);
+    if (gpu_trail_timed()) gpu_trail_mark(cb, "outside passes (uploads, copies, waits)");
     g_stats.dispatches++;
 }
 
@@ -919,7 +921,10 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     if (flicker_snap_wanted(t, vs, fs, indexed ? c.a[0] : 0, uint32_t(indexed ? c.i[0] : c.i[1]))) draw_end_rendering(cb, 6), flicker_snap(cb, t);
     flicker_draw(t, vs, fs, indexed ? c.a[0] : 0, uint32_t(indexed ? c.i[0] : c.i[1]));  // NX_PERF_TEST=3
     bool need_break = gathered & kNeedBreak;
-    if (gathered & kSampledPending) clears_flush_reason(11), clears_flush(cb);  // cleared (and stored) before it is sampled
+    if (gathered & (kSampledPending | (clears_keep_pending() ? kStorageImage : 0))) {  // cleared (and stored) before it is sampled
+        if (g_rendering) g_stats.breaks_textures++, pass_end_only(cb, 1);  // NX_CLEARS_V2: a pass on other images may be open
+        clears_flush_reason(11), clears_flush(cb);
+    }
     static const bool bytes = std::getenv("NX_TARGETS_MEMCMP") != nullptr;  // bisecting
     bool targets_changed = !g_rendering || (bytes ? std::memcmp(&g_pass, &tt, sizeof tt) != 0 : !targets_same(g_pass, tt));
     if (g_rendering && !need_break && !targets_changed && gpu_trail_split(vs, fs, t.color_count)) pass_end_only(cb, 0);
@@ -931,7 +936,8 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     if (g_rendering && (need_break || targets_changed)) {
         (targets_changed ? g_stats.breaks_targets : g_stats.breaks_textures)++;
         // NX_CLEARS_V2: pending clears wait for the pass that takes them, or for one on their images (begin_rendering).
-        if (clears_keep_pending() && !need_break)
+        // What the draw samples was flushed above.
+        if (clears_keep_pending())
             pass_end_only(cb, 1);
         else
             draw_end_rendering(cb, 1);
@@ -1447,12 +1453,14 @@ void pass_end_only(VkCommandBuffer cb, int reason) {
         if ((k < g_pass.color_count || (k == 8 && g_pass.depth)) && g_pass_images[k])
             g_pass_images[k]->rendered_at = g_pass_serial;
     gpu_profile_mark(cb, "outside passes (clears, uploads, copies)");
+    if (gpu_trail_timed()) gpu_trail_mark(cb, "outside passes (uploads, copies, waits)");
 }
 void draw_end_rendering(VkCommandBuffer cb, int reason) {  // and the pending clears (nvn_clears.cpp)
     pass_end_only(cb, reason);
     clears_flush_reason(reason >= 0 && reason < 10 ? reason : 14);
     clears_flush(cb);
 }
+void pass_end_for_buffers(VkCommandBuffer cb, int reason) { clears_keep_pending() ? pass_end_only(cb, reason) : draw_end_rendering(cb, reason); }
 bool pass_open() { return g_rendering; }
 uint64_t draws_done() { return g_stats.done; }
 bool pass_lacks_targets() { return g_rendering && g_pass_lacks; }

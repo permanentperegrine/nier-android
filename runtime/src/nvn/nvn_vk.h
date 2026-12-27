@@ -342,6 +342,8 @@ void begin_render_pass(VkCommandBuffer cb, uint32_t count, const VkFormat* forma
 void forget_framebuffers(VkImageView view);
 void render_pass_log();
 void pass_end_only(VkCommandBuffer cb, int reason);  // draw_end_rendering without the pending clears
+// Before work outside passes that names no image: the pending clears run too, but not with NX_CLEARS_V2.
+void pass_end_for_buffers(VkCommandBuffer cb, int reason);
 bool pass_lacks_targets();  // the open pass was begun without some target (nvn_pass_trim.cpp)
 bool pass_open_on(const Targets& t);
 VkExtent2D pass_extent();
@@ -401,6 +403,7 @@ bool gpu_busy_on();
 void gpu_trail_device(VkDevice device, PFN_vkGetDeviceFaultInfoEXT fault_info);  // null: no VK_EXT_device_fault
 void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb);
 bool gpu_trail_active();
+bool gpu_trail_timed();  // and its passes are timed: work outside passes gets marks of its own
 void gpu_trail_mark(VkCommandBuffer cb, const std::string& what);  // outside render passes
 struct TrailPass {
     uint32_t width = 0, height = 0, colours = 0;

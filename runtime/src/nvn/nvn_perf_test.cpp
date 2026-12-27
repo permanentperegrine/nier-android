@@ -75,12 +75,13 @@ struct PowerStep {
     int calls = -1;    // NX_LEAN_CALLS
     int light = -1;    // NX_STILL_LIGHT
     int wake = -1;     // NX_QUICK_WAKE
+    int clears = -1;   // NX_CLEARS_V2
 };
 // What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md). Now: what was made cheaper, each back to
 // how it was. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
 constexpr PowerStep kPower[] = {
     {"0: the player's settings"},
-    {"1: the light lists to memory in every frame, as before build 97", 0, -1, 0, false, false, 0, -1, 3},
+    {.name = "1: targets cleared as part of drawing (NX_CLEARS_V2=1)", .clears = 1},
     {"2: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0, 0, 0, 0, 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
@@ -273,6 +274,7 @@ int perf_skip_hidden() {
 }
 
 bool perf_clears_v2() {
+    if (const PowerStep* p = power(); p && p->clears >= 0) return p->clears;
     return test_on() && !power_test() ? variant(g_variant).clears : live(Live::Clears) != 0;
 }
 

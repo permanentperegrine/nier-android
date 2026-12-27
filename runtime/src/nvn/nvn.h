@@ -53,6 +53,29 @@ struct Object {
 
 // Looked up for every command recorded and every draw replayed, from several threads: a hash map under a
 // reader/writer lock (lookups share it; make/destroy take it alone). Every exclusive lock bumps `generation`.
+// A debug switch from the environment (set to anything but "0": on), read once, where a function's own `static const bool` would be asked
+// for on every call: its guard is a load-acquire, which waits for the stores of the lock released just before it. 8% of the samples
+// of the game's drawing thread were there. Two threads that ask at once read the same.
+class EnvSwitch {
+public:
+    constexpr explicit EnvSwitch(const char* name, bool unset = false) : name_(name), unset_(unset) {}
+    explicit operator bool() {
+        const int v = value_.load(std::memory_order_relaxed);
+        return v >= 0 ? v != 0 : read();
+    }
+
+private:
+    [[gnu::noinline, gnu::cold]] bool read() {
+        const char* e = std::getenv(name_);
+        const bool on = e ? e[0] != '0' : unset_;
+        value_.store(on, std::memory_order_relaxed);
+        return on;
+    }
+    const char* const name_;
+    const bool unset_;
+    std::atomic<int> value_{-1};
+};
+
 struct ObjectsLock {
     std::shared_mutex m;
     std::atomic<uint64_t> generation{1};
@@ -168,9 +191,11 @@ T* get(uint64_t guest) {
     };
     thread_local Entry cache[8];
     ObjectsLock& ol = objects_lock();
-    uint64_t gen = ol.generation.load(std::memory_order_acquire), mark = replay_mark();
+    const uint64_t mark = replay_mark();
     Entry& e = cache[((guest >> 3) ^ (guest >> 11)) & 7];
-    if (e.generation == gen && e.guest == guest && e.mark == mark) return e.object;
+    // Relaxed is enough for a hit: this thread read the same number with acquire when it filled the entry.
+    if (e.generation == ol.generation.load(std::memory_order_relaxed) && e.guest == guest && e.mark == mark) return e.object;
+    const uint64_t gen = ol.generation.load(std::memory_order_acquire);
     T* p;
     {
         std::shared_lock lk(ol);
@@ -388,6 +413,7 @@ class Blobs {
 public:
     size_t size() const { return at_.size(); }
     std::span<const uint8_t> operator[](size_t k) const { return {bytes_.data() + at_[k].first, at_[k].second}; }
+    void prefetch_place(size_t k) const { __builtin_prefetch(&at_[k]); }  // k < size()
     void add(const void* p, size_t size) {
         const size_t from = (bytes_.size() + 15) & ~size_t(15);
         bytes_.reserve(std::max(bytes_.capacity(), from + size > bytes_.capacity() ? 2 * (from + size) : 0));

@@ -217,6 +217,7 @@ void gpu_trail_begin(uint32_t, VkCommandBuffer) {}
 void gpu_trail_mark(VkCommandBuffer, const std::string&) {}
 void pass_end_only(VkCommandBuffer, int) {}
 void draw_end_rendering(VkCommandBuffer, int) {}
+void pass_end_for_buffers(VkCommandBuffer, int) {}
 bool descriptor_layout_counts(VkDescriptorSetLayout, uint32_t (&)[16]) { return true; }
 VkDescriptorPool make_descriptor_pool() { return VK_NULL_HANDLE; }
 std::shared_ptr<CmdList> submit_command_list(uint64_t) { return nullptr; }

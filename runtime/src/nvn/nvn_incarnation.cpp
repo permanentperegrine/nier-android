@@ -177,11 +177,8 @@ ReplayScope::ReplayScope(uint64_t lists_epoch) {
 ReplayScope::~ReplayScope() { g_replay_thread.store(nullptr, std::memory_order_relaxed); }
 
 bool resolve_cache_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_RESOLVE_CACHE");
-        return !(e && e[0] == '0');
-    }();
-    return on;
+    static constinit EnvSwitch on("NX_RESOLVE_CACHE", true);
+    return bool(on);
 }
 
 }  // namespace nx::nvn
