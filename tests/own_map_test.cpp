@@ -551,6 +551,73 @@ int main() {
         std::printf("a far objective: %zu frames at the edge, %zu with a place, %zu of them off\n", near, found, off);
         check(near < 5 && found > 400 && off < 50, "a far objective whose icon is not in the middle of its quad is not put at the window's edge");
     }
+    // The sign of an area, which the game holds at its square's edge while the middle is outside: there in every frame on the
+    // way to it, however the camera turns, until the player is in the circle; and again on the way out.
+    for (const double speed : {0.0, 0.03, 0.08}) {
+        OwnMap one;
+        size_t none = 0, twice = 0, off = 0, inside = 0;
+        for (int k = 0; k < 1600; k++) {
+            const double turn = speed * k, co = std::cos(turn), si = std::sin(turn), px = -400 + 0.5 * k, py = 12, far = std::hypot(px, py);
+            const auto see = [&](double x, double y) { return Place2{co * (x - px) + si * (y - py), co * (y - py) - si * (x - px)}; };
+            std::vector<MapQuad> q = {quad(500, float(co), float(si), float(1440 - co * px - si * py), float(760 + si * px - co * py), 3000, 3000, 1024)};
+            const Place2 area = see(0, 0), who = see(12, 9);
+            if (far < 170) q.push_back(quad(810, float(0.8 * co), float(0.8 * si), float(1440 + area.x), float(760 + area.y), 71, 71, 512));
+            const auto icon = [&](uint64_t part, double x, double y, float w, float h) {
+                MapQuad i;
+                i.icon = true, i.picture = i.part = part;
+                const float m[6] = {1, 0, float(1440 + x), 0, 1, float(760 + y)};
+                std::copy(m, m + 6, i.m);
+                i.left = -w, i.right = w, i.top = -h, i.bottom = h;
+                q.push_back(i);
+            };
+            const double most = std::max(std::fabs(area.x), std::fabs(area.y));
+            if (most > 92) icon(840, area.x * 92 / most, area.y * 92 / most + (std::fabs(area.y) > std::fabs(area.x) ? 1 : 0), 8, 8);
+            if (std::max(std::fabs(who.x), std::fabs(who.y)) < 110) icon(830, who.x, who.y, 7, 9);
+            one.take(q, nullptr, t += 16 * ms);
+            if (k < 250) continue;
+            size_t n = 0;
+            for (const MapQuad& m : one.now()) {
+                if (m.picture != 840 || m.show == MapQuad::kFarArea) continue;
+                n++, off += far < 170 && std::hypot(m.m[2] - area.x, m.m[5] - area.y) > 4;
+            }
+            if (far > 56) none += n == 0, twice += n > 1;
+            if (far < 40) inside += n;
+        }
+        std::printf("an area's sign: %zu frames without, %zu twice, %zu off, %zu in the circle\n", none, twice, off, inside);
+        check(none == 0 && twice == 0 && off < 5 && inside == 0, "an area's sign stays until the player is in the circle");
+    }
+    // An area that has no icon of its own, with somebody's icon near its middle, which only shows in the window: one circle, in
+    // its place, on the way there, past it and away from it while the camera turns.
+    for (const double apart : {3.0, 9.0, 14.0, 20.0}) {
+        OwnMap one;
+        size_t most = 0, none = 0, off = 0;
+        for (int k = 0; k < 1500; k++) {
+            const double turn = 0.02 * k, co = std::cos(turn), si = std::sin(turn), px = -200 + 0.5 * k, py = 40;
+            const auto see = [&](double x, double y) { return Place2{co * (x - px) + si * (y - py), co * (y - py) - si * (x - px)}; };
+            std::vector<MapQuad> q = {quad(500, float(co), float(si), float(1440 - co * px - si * py), float(760 + si * px - co * py), 3000, 3000, 1024)};
+            const Place2 area = see(0, 0), who = see(apart, 0);
+            if (std::hypot(area.x, area.y) < 180) q.push_back(quad(810, float(0.5 * co), float(0.5 * si), float(1440 + area.x), float(760 + area.y), 71, 71, 512));
+            if (std::max(std::fabs(who.x), std::fabs(who.y)) < 110) {
+                MapQuad i;
+                i.icon = true, i.picture = i.part = 830;
+                const float m[6] = {1, 0, float(1440 + who.x), 0, 1, float(760 + who.y)};
+                std::copy(m, m + 6, i.m);
+                i.left = -7, i.right = 7, i.top = -9, i.bottom = 9;
+                q.push_back(i);
+            }
+            one.take(q, nullptr, t += 16 * ms);
+            if (k < 100) continue;
+            size_t round = 0;
+            for (const MapQuad& m : one.now()) {
+                if (m.picture != 810 && m.show != MapQuad::kArea) continue;
+                round++;
+                off += std::hypot(m.m[2] - area.x, m.m[5] - area.y) > 3;
+            }
+            most = std::max(most, round), none += round == 0;
+        }
+        std::printf("an area without an icon, somebody %.0f from its middle: up to %zu circles, %zu frames without, %zu off\n", apart, most, none, off);
+        check(most == 1 && none == 0 && off == 0, "an area without an icon of its own stays one, in its place");
+    }
     // The middle of an icon's quad is a little below its place, so that it does not touch the window's upper and lower edge
     // when the game holds it there. An objective with an area, just outside: one circle, and all of the icon belongs to it.
     // That distance is the same on the screen, or turns with the map.
