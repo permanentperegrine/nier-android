@@ -40,6 +40,7 @@
 #include <nx/game.h>
 #include <nx/runtime.h>
 
+#include "edge_swipe.h"
 #include "kernel.h"
 #include "platform.h"
 #include "platform_android.h"
@@ -77,6 +78,7 @@ constexpr uint64_t kMinHoldNs = 25'000'000;
 void release_touch(const Touch& t, uint64_t now) {
     if (t.button && now < t.down_ns + kMinHoldNs) g_latched.push_back({t.button, t.down_ns + kMinHoldNs});
 }
+EdgeSwipe g_edge;
 float g_w = 1, g_h = 1;
 bool g_gamepad = false;  // the last input came from a controller: the drawn touch controls hide
 uint64_t g_last_touch_ns = 0;  // the drawn controls dim after kTouchIdleNs without a touch
@@ -178,6 +180,59 @@ uint64_t touch_button(float x, float y) {
     return right ? kA : kB;
 }
 
+// A finger went down, or has turned out to be the game's. Under g_in.
+void begin_touch(int32_t id, float x, float y, uint64_t now) {
+    g_gamepad = false;
+    size_t drawn = 0;
+    touch_buttons(drawn);
+    if (drawn) {  // a drawn layout (touch_layout.cpp): its buttons first, the rest of the left half is the stick
+        uint64_t b = touch_hit(x / g_w, y / g_h, g_w / g_h);
+        if (b) {
+            g_latched.erase(std::remove_if(g_latched.begin(), g_latched.end(),
+                                           [&](const Latch& l) { return (l.button & b) != 0; }),
+                            g_latched.end());
+        }
+        bool left = !b && touch_stick_side(x / g_w);
+        Stick stick = b ? kNoStick : left ? kLeftStick : touch_right_stick() ? kRightStick : kNoStick;
+        if (b || stick) g_touches.push_back({id, x, y, x, y, stick, b, now});
+    } else {
+        bool left = x < g_w * 0.5f;
+        g_touches.push_back({id, x, y, x, y, left ? kLeftStick : kNoStick, left ? 0 : touch_button(x, y), now});
+    }
+}
+
+// NX_EDGE_MENU=1 (set by the activities that have a menu): a swipe from the right edge opens it, also without touch
+// controls. A button that the player has moved there keeps its touches. Whether the finger is not the game's for now.
+bool edge_touch(const AInputEvent* e, int32_t kind, size_t index, uint64_t now) {
+    static const bool on = [] {
+        const char* m = std::getenv("NX_EDGE_MENU");
+        return m && m[0] == '1';
+    }();
+    if (!on) return false;
+    if (kind == AMOTION_EVENT_ACTION_DOWN || kind == AMOTION_EVENT_ACTION_POINTER_DOWN) {
+        if (kind == AMOTION_EVENT_ACTION_DOWN) g_edge.clear();
+        const float x = AMotionEvent_getX(e, index), y = AMotionEvent_getY(e, index);
+        size_t drawn = 0;
+        touch_buttons(drawn);
+        if (touch_enabled() && drawn && touch_hit(x / g_w, y / g_h, g_w / g_h)) return false;
+        return g_edge.down(AMotionEvent_getPointerId(e, index), x, y, g_w, g_h, now);
+    }
+    if (kind == AMOTION_EVENT_ACTION_MOVE) {
+        for (size_t k = 0; k < AMotionEvent_getPointerCount(e); k++) {
+            const float x = AMotionEvent_getX(e, k), y = AMotionEvent_getY(e, k);
+            const int32_t id = AMotionEvent_getPointerId(e, k);
+            const EdgeSwipe::Result r = g_edge.move(id, x, y, now);
+            if (r == EdgeSwipe::kSwipe) open_edge_menu();
+            if (r == EdgeSwipe::kOrdinary && touch_enabled()) begin_touch(id, x, y, now);
+        }
+    } else if (kind == AMOTION_EVENT_ACTION_POINTER_UP) {
+        g_edge.up(AMotionEvent_getPointerId(e, index));
+    } else if (kind == AMOTION_EVENT_ACTION_UP || kind == AMOTION_EVENT_ACTION_CANCEL) {
+        g_edge.clear();
+    }
+    return false;
+}
+
 }  // namespace
 
 int32_t on_input(android_app*, AInputEvent* e) {
@@ -242,40 +297,23 @@ int32_t on_input(android_app*, AInputEvent* e) {
         return 1;
     }
     if ((src & AINPUT_SOURCE_TOUCHSCREEN) != AINPUT_SOURCE_TOUCHSCREEN) return 0;
-    if (!touch_enabled()) return 0;  // NX_TOUCH_SHOW=0
     int32_t action = AMotionEvent_getAction(e);
     int32_t kind = action & AMOTION_EVENT_ACTION_MASK;
     size_t index = size_t((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
     const uint64_t now = monotonic_ns();
-    g_last_touch_ns = now;
     if (ANativeWindow* w = android_window()) {
         g_w = float(ANativeWindow_getWidth(w));
         g_h = float(ANativeWindow_getHeight(w));
     }
+    const bool edge = edge_touch(e, kind, index, now);
+    if (!touch_enabled()) return 0;  // NX_TOUCH_SHOW=0
+    g_last_touch_ns = now;
     if (kind == AMOTION_EVENT_ACTION_DOWN || kind == AMOTION_EVENT_ACTION_POINTER_DOWN) {
         if (kind == AMOTION_EVENT_ACTION_DOWN) g_touches.clear();
         int32_t pid = AMotionEvent_getPointerId(e, index);
         g_touches.erase(std::remove_if(g_touches.begin(), g_touches.end(), [&](const Touch& t) { return t.id == pid; }),
                         g_touches.end());
-        float x = AMotionEvent_getX(e, index), y = AMotionEvent_getY(e, index);
-        g_gamepad = false;
-        size_t drawn = 0;
-        touch_buttons(drawn);
-        if (drawn) {  // a drawn layout (touch_layout.cpp): its buttons first, the rest of the left half is the stick
-            uint64_t b = touch_hit(x / g_w, y / g_h, g_w / g_h);
-            if (b) {
-                g_latched.erase(std::remove_if(g_latched.begin(), g_latched.end(),
-                                               [&](const Latch& l) { return (l.button & b) != 0; }),
-                                g_latched.end());
-            }
-            bool left = !b && touch_stick_side(x / g_w);
-            Stick stick = b ? kNoStick : left ? kLeftStick : touch_right_stick() ? kRightStick : kNoStick;
-            if (b || stick) g_touches.push_back({pid, x, y, x, y, stick, b, now});
-        } else {
-            bool left = x < g_w * 0.5f;
-            g_touches.push_back({pid, x, y, x, y, left ? kLeftStick : kNoStick,
-                                 left ? 0 : touch_button(x, y), now});
-        }
+        if (!edge) begin_touch(pid, AMotionEvent_getX(e, index), AMotionEvent_getY(e, index), now);
     } else if (kind == AMOTION_EVENT_ACTION_UP || kind == AMOTION_EVENT_ACTION_POINTER_UP ||
                kind == AMOTION_EVENT_ACTION_CANCEL) {
         int32_t id = AMotionEvent_getPointerId(e, index);

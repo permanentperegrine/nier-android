@@ -37,7 +37,7 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
 - **3D upscaling** with FSR 1 or Snapdragon GSR 1.
 - **Compressed dumps** (`.nsz`, `.xcz`) work directly, and the app shows what is inside your files.
 - **Item pickup messages** show their text again.
-- **Settings during play** on the Back button, also on devices with one screen.
+- **Settings during play:** swipe in from the right edge of the screen, or press Back. Also on devices with one screen.
 
 ## Install
 
@@ -95,8 +95,8 @@ a home screen shortcut with a picture of your own.
 **Skip this launcher** starts the game as soon as the app is opened. The launcher still shows after a crash or a start that
 did not get into the game, and the setting is in the menu below too.
 
-**Back** during play opens these settings in a corner of the game's screen while the game goes on, and can export the
-logs to Download. The performance test and most of the graphics settings change at once, the others with the next start. If your
+During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in the same categories,
+in a corner of the game's screen while the game goes on. The logs can be exported to Download from there. The performance test and most of the graphics settings change at once, the others with the next start. If your
 controller has no other minus button, set **Back button in the game** to it.
 
 **Developer options** shows the tests and the settings for finding faults. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
@@ -133,7 +133,7 @@ game, other devices and other versions of the game are untested.
 - The companion screen's own words are in English. The names of items, quests and weapons are in the game's language.
 
 Reports are welcome in [Issues](../../issues): your device, Android version, GPU driver, what happened, and the log
-(**Export logs** in the launcher or the Back menu). A log holds your device's model, settings and what the port did, but no keys and none of
+(**Export logs** in the launcher or in the settings during play). A log holds your device's model, settings and what the port did, but no keys and none of
 the game's files. Please do not take problems with this fork to the original author.
 
 ## How it works
