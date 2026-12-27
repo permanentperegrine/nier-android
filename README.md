@@ -75,8 +75,8 @@ a home screen shortcut with a picture of your own.
 **Skip this launcher** starts the game as soon as the app is opened. The launcher still shows after a crash or a start that
 did not get into the game, and the setting is in the menu below too.
 
-**Back** during play opens these settings in a corner of the game's screen while the game goes on, and can export the
-logs to Download. The performance test and most of the graphics settings change at once, the others with the next start. If your
+During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in the same categories,
+in a corner of the game's screen while the game goes on. The logs can be exported to Download from there. The performance test and most of the graphics settings change at once, the others with the next start. If your
 controller has no other minus button, set **Back button in the game** to it.
 
 With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,

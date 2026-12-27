@@ -50,6 +50,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         backMenu = !"0".equals(config.get("NX_BACK_MENU"));
         try {
             android.system.Os.setenv("NX_BACK_MENU", backMenu ? "1" : "0", true);  // the runtime then leaves Back to us
+            android.system.Os.setenv("NX_EDGE_MENU", "1", true);  // and tells a swipe from the right edge (onEdgeSwipe)
             // Its default goes by the GPU; a line in config.txt counts more. Without one: started past the launcher after an update.
             if (!config.containsKey("NX_UPSCALE")) android.system.Os.setenv("NX_UPSCALE", Launcher.adreno() ? "3" : "0", true);
         } catch (android.system.ErrnoException e) {
@@ -58,6 +59,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         super.onCreate(state);
         alive = true;
         Live.load();
+        keepRightEdge();
         if ("0".equals(config.get("NX_SECOND_SCREEN"))) return;
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
     }
@@ -101,8 +103,30 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.KEYCODE_BACK || !backMenu) return super.dispatchKeyEvent(e);
-        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) toggleMenu();
+        boolean same = android.os.SystemClock.uptimeMillis() - swiped < 700;  // Android took the swipe for Back as well
+        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && !same) toggleMenu();
         return true;
+    }
+
+    private long swiped = -1000;
+
+    /** From the runtime, which gets the touches (edge_swipe.h): a finger came in from the right edge. It only opens. */
+    void onEdgeSwipe() {
+        swiped = android.os.SystemClock.uptimeMillis();
+        if (started && menu == null) toggleMenu();
+    }
+
+    // Android's own Back gesture is at both edges. The right one is for the menu, so that it opens there even where Back is
+    // the minus button; the left one stays Back. Android allows this for the whole height while its bars are hidden.
+    private void keepRightEdge() {
+        getWindow().getDecorView().addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                int strip = Math.round(40 * getResources().getDisplayMetrics().density);
+                getWindow().setSystemGestureExclusionRects(
+                        java.util.Collections.singletonList(new android.graphics.Rect(r - l - strip, 0, r - l, b - t)));
+            }
+        });
     }
 
     void toggleMenu() {

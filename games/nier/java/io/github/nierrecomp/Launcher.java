@@ -69,7 +69,8 @@ import java.util.Map;
  *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu). Off by default
- *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0)
+ *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
+ *               A swipe from the right edge of the screen opens that menu either way
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
@@ -84,6 +85,7 @@ import java.util.Map;
  *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
  *   gamepad     physical controller buttons by position, Nintendo (NX_GAMEPAD_LAYOUT=0, default: the bottom button is
  *               B) or by label, Xbox / PC (1: the bottom button is A)
+ * They are shown by category (CATEGORIES), here and in the menu during play.
  * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), installs
  * or turns on and off the mods (mods/<Name>/romfs, Mods.java) and exports the logs (logcat tag "nier" and nx.log) to
  * Download/nier-log.txt.
@@ -123,6 +125,52 @@ public class Launcher extends Activity {
                 if (values[k].equals(value)) pick = k;
         }
     }
+
+    /** Settings that belong together, in the order they are shown. */
+    static final class Category {
+        final String es, en;
+        final List<String> keys;
+
+        Category(String es, String en, String... keys) {
+            this.es = es;
+            this.en = en;
+            this.keys = java.util.Arrays.asList(keys);
+        }
+
+        /** Those of `all` that are in it. */
+        List<Option> of(List<Option> all) {
+            List<Option> mine = new ArrayList<>();
+            for (String key : keys)
+                for (Option o : all)
+                    if (o.key.equals(key)) mine.add(o);
+            if (this == ADVANCED)  // with those that nobody has given a place
+                for (Option o : all)
+                    if (!placed(o.key)) mine.add(o);
+            return mine;
+        }
+
+        private static boolean placed(String key) {
+            for (Category c : CATEGORIES)
+                if (c.keys.contains(key)) return true;
+            return false;
+        }
+    }
+
+    static final String SKIP = "SKIP_LAUNCHER";
+    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
+            PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
+                    "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
+            PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
+                    "NX_SHOW_FPS"),
+            CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
+                    "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
+            SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
+            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
+                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
+                    "NX_CLEARS_V2", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
+                    "NX_QUICK_WAKE"),
+            TESTS = new Category("Pruebas y registros", "Tests and logs", "NX_PERF_TEST", "NX_GPU_TRAIL_SPLIT");
+    static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, TESTS};
 
     final List<Option> options = new ArrayList<>();
     final Map<String, String> config = new LinkedHashMap<>();
@@ -407,8 +455,8 @@ public class Launcher extends Activity {
     static List<Option> allOptions() {
         List<Option> options = new ArrayList<>();
         options.add(new Option(SKIP, "Abrir el juego directamente", "Skip this launcher", new String[] {"0", "1"},
-                new String[] {"Desactivado", "Activado (se cambia en el juego con el botón Atrás)"},
-                new String[] {"Off", "On (change it in the game with the Back button)"}, 0));
+                new String[] {"Desactivado", "Activado (se cambia en el menú de ajustes del juego)"},
+                new String[] {"Off", "On (change it in the settings menu during play)"}, 0));
         // The game's texts (runtime language.h): its own language names, as a console lists them.
         options.add(new Option("language", "Idioma de textos y subtítulos", "Text and subtitle language",
                 new String[] {"auto", "en-US", "es", "fr", "de", "it", "ja", "ko", "zh-Hans", "zh-Hant"},
@@ -597,7 +645,6 @@ public class Launcher extends Activity {
 
     // ---- straight into the game ----
 
-    static final String SKIP = "SKIP_LAUNCHER";
     private String shownBecause;  // although it is to be skipped
 
     /** Starts the game at once when the player wants that, unless it did not go well the last time. */
@@ -683,33 +730,34 @@ public class Launcher extends Activity {
         status.setPadding(0, dp(6), 0, dp(14));
         root.addView(status);
 
-        addRow(root, t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
+        LinearLayout part = section(root, t("Archivos del juego", "Game files"), true);
+        addRow(part, t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 pick(PICK_BASE, "*/*", false);
             }
         });
-        addRow(root, t("Actualización 1.0.3 (.nsp / .nsz)", "Update 1.0.3 (.nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
+        addRow(part, t("Actualización 1.0.3 (.nsp / .nsz)", "Update 1.0.3 (.nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 pick(PICK_UPDATE, "*/*", false);
             }
         });
-        addRow(root, t("Claves (prod.keys)", "Keys (prod.keys)"), t("Elegir", "Choose"), new View.OnClickListener() {
+        addRow(part, t("Claves (prod.keys)", "Keys (prod.keys)"), t("Elegir", "Choose"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 pick(PICK_KEYS, "*/*", true);
             }
         });
 
-        addRow(root, t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new View.OnClickListener() {
+        addRow(part, t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showInside();
             }
         });
 
-        addRow(root, t("Convertir un .nsz a .nsp", "Convert a .nsz to .nsp"), t("Elegir", "Choose"), new View.OnClickListener() {
+        addRow(part, t("Convertir un .nsz a .nsp", "Convert a .nsz to .nsp"), t("Elegir", "Choose"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (hasAccess()) pick(PICK_CONVERT, "*/*", false);
@@ -717,14 +765,73 @@ public class Launcher extends Activity {
             }
         });
 
-        addRow(root, t("Icono", "Icon"), t("Elegir imagen", "Choose a picture"), new View.OnClickListener() {
+        for (Category c : CATEGORIES) {
+            part = section(root, t(c.es, c.en), c != ADVANCED);
+            addOptions(part, c);
+            if (c == GAME) addIconRow(part);
+            else if (c == CONTROLS) addPositionRow(part);
+            else if (c == SECOND_SCREEN) addSavesAndMods(section(root, t("Partidas y mods", "Saves and mods"), true));
+            else if (c == ADVANCED) addDriverRow(part);
+            else if (c == TESTS) addLogsRow(part);
+        }
+
+        play = new Button(this);
+        play.setTextSize(20);
+        play.setAllCaps(false);
+        play.setBackgroundColor(PARCHMENT);
+        play.setTextColor(INK);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64));
+        lp.topMargin = dp(18);
+        root.addView(play, lp);
+        play.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                pick(PICK_ICON, "image/*", false);
+                if (!hasAccess()) {
+                    askAccess();
+                    return;
+                }
+                if (!dataReady()) {
+                    nextStep();
+                    return;
+                }
+                SaveFiles.convertExistingSaves();
+                save();
+                startGame();
             }
         });
 
-        for (final Option o : options) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
+    }
+
+    /** A category's heading, which folds what is below it, and the place for that. */
+    private LinearLayout section(LinearLayout root, final String title, boolean open) {
+        final TextView head = new TextView(this);
+        head.setTextColor(PARCHMENT);
+        head.setTextSize(20);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setPadding(0, dp(18), 0, dp(6));
+        head.setFocusable(true);
+        final LinearLayout part = new LinearLayout(this);
+        part.setOrientation(LinearLayout.VERTICAL);
+        part.setVisibility(open ? View.VISIBLE : View.GONE);
+        head.setText((open ? "\u25BE  " : "\u25B8  ") + title);
+        head.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                boolean now = part.getVisibility() != View.VISIBLE;
+                part.setVisibility(now ? View.VISIBLE : View.GONE);
+                head.setText((now ? "\u25BE  " : "\u25B8  ") + title);
+            }
+        });
+        root.addView(head);
+        root.addView(part);
+        return part;
+    }
+
+    private void addOptions(LinearLayout root, Category c) {
+        for (final Option o : c.of(options)) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -751,7 +858,18 @@ public class Launcher extends Activity {
             value.setTag(o);
             root.addView(row);
         }
+    }
 
+    private void addIconRow(LinearLayout root) {
+        addRow(root, t("Icono", "Icon"), t("Elegir imagen", "Choose a picture"), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pick(PICK_ICON, "image/*", false);
+            }
+        });
+    }
+
+    private void addPositionRow(LinearLayout root) {
         addRow(root, t("Posición de los controles", "Controls position"), t("Mover", "Move"),
                 new View.OnClickListener() {
                     @Override
@@ -764,7 +882,9 @@ public class Launcher extends Activity {
                         startActivity(new Intent(Launcher.this, ControlsEditor.class));
                     }
                 });
+    }
 
+    private void addSavesAndMods(LinearLayout root) {
         // Saves: in from a ZIP or a folder (a Switch backup or another player's), out to a ZIP in Download.
         addPairRow(root, t("Partidas guardadas", "Saves"), t("Importar", "Import"), new View.OnClickListener() {
             @Override
@@ -806,7 +926,9 @@ public class Launcher extends Activity {
                 manageMods();
             }
         });
+    }
 
+    private void addDriverRow(LinearLayout root) {
         // GPU driver (libadrenotools / Turnip)
         LinearLayout drvRow = new LinearLayout(this);
         drvRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -839,7 +961,9 @@ public class Launcher extends Activity {
         });
         root.addView(drvRow);
         showDriver();
+    }
 
+    private void addLogsRow(LinearLayout root) {
         // Logs: logcat (the runtime's tag is the game id) and nx.log, into one text file in Download to send.
         addRow(root, t("Registros de depuración", "Debug logs"), t("Exportar registros", "Export logs"),
                 new View.OnClickListener() {
@@ -852,35 +976,6 @@ public class Launcher extends Activity {
                         exportLogs();
                     }
                 });
-
-        play = new Button(this);
-        play.setTextSize(20);
-        play.setAllCaps(false);
-        play.setBackgroundColor(PARCHMENT);
-        play.setTextColor(INK);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64));
-        lp.topMargin = dp(18);
-        root.addView(play, lp);
-        play.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!hasAccess()) {
-                    askAccess();
-                    return;
-                }
-                if (!dataReady()) {
-                    nextStep();
-                    return;
-                }
-                SaveFiles.convertExistingSaves();
-                save();
-                startGame();
-            }
-        });
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root);
-        setContentView(scroll);
     }
 
     void refresh() {

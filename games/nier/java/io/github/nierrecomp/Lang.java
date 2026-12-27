@@ -54,6 +54,17 @@ final class Lang {
     }
 
     static {
+        // The categories
+        put("Game files", "Fichiers du jeu", "Spieldateien", "File del gioco", "Arquivos do jogo", "ゲームファイル", "게임 파일", "游戏文件", "遊戲檔案");
+        put("Game and app", "Jeu et application", "Spiel und App", "Gioco e app", "Jogo e app", "ゲームとアプリ", "게임 및 앱", "游戏与应用", "遊戲與應用程式");
+        put("Picture", "Image", "Bild", "Immagine", "Imagem", "画面", "화면", "画面", "畫面");
+        put("Performance", "Performances", "Leistung", "Prestazioni", "Desempenho", "パフォーマンス", "성능", "性能", "效能");
+        put("Controls", "Commandes", "Steuerung", "Comandi", "Controles", "操作", "조작", "操作", "操作");
+        put("Second screen", "Second écran", "Zweiter Bildschirm", "Secondo schermo", "Segunda tela", "2画面目", "보조 화면", "第二屏幕", "第二螢幕");
+        put("Advanced performance", "Performances avancées", "Erweiterte Leistung", "Prestazioni avanzate", "Desempenho avançado", "高度なパフォーマンス", "고급 성능", "高级性能", "進階效能");
+        put("Tests and logs", "Tests et journaux", "Tests und Protokolle", "Test e registri", "Testes e registros", "テストとログ", "테스트 및 로그", "测试与日志", "測試與記錄");
+        put("Saves and mods", "Sauvegardes et mods", "Spielstände und Mods", "Salvataggi e mod", "Saves e mods", "セーブデータとMod", "저장 데이터 및 모드", "存档与模组", "存檔與模組");
+        put("Changes with the next start of the game", "Prend effet au prochain démarrage du jeu", "Gilt ab dem nächsten Start des Spiels", "Cambia dal prossimo avvio del gioco", "Muda no próximo início do jogo", "次回のゲーム起動時に反映", "다음 게임 시작부터 적용", "下次启动游戏时生效", "下次啟動遊戲時生效");
         // Options
         put("Text and subtitle language", "Langue des textes et sous-titres", "Sprache für Texte und Untertitel",
                 "Lingua di testi e sottotitoli", "Idioma dos textos e legendas", "テキストと字幕の言語", "텍스트 및 자막 언어",
