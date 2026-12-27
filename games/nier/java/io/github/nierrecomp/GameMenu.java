@@ -14,10 +14,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The port's settings during play, on a swipe from the right edge of the screen or on Back (GameActivity), in the corner of the game's screen. It opens small, to leave the
- * place in view that a test is for: the performance test, one tap for each and only for this session (the next start has the
- * launcher's again), and the export of the logs. The launcher's settings unfold below, in its categories,
- * one of them open at a time; those that do not change at once (runtime nvn_live_settings.h) say so. They go into config.txt as from the launcher.
+ * The port's settings during play, on a swipe from the right edge of the screen or on Back (GameActivity), in the corner of the game's screen: the performance test, one tap for each and only
+ * for this session (the next start has the launcher's again), the export of the logs, and the launcher's settings in its categories,
+ * all of them listed and one open at a time; those that do not change at once (runtime nvn_live_settings.h) say so. They go into config.txt as from the launcher.
  * The tests are there only when the debug category shows them (Launcher.DEVELOPER). The game goes on meanwhile.
  */
 final class GameMenu extends ScrollView {
@@ -41,8 +40,7 @@ final class GameMenu extends ScrollView {
     private TextView about;
     private final int unit;     // a hundredth of the screen's shorter side, in pixels
     static final int WIDE = 80;  // units
-    private boolean all;        // the settings are unfolded
-    private Launcher.Category open;  // and of them these
+    private Launcher.Category open;  // its settings are unfolded
     private static boolean exporting;
 
     GameMenu(Context c, int unit, Runnable close) {
@@ -107,29 +105,16 @@ final class GameMenu extends ScrollView {
         }
 
         LinearLayout more = row();
-        final TextView export = button(t("Exportar registros", "Export logs")), fold =
-                button(all ? t("Menos ajustes", "Fewer settings") : t("Más ajustes", "More settings"));
+        final TextView export = button(t("Exportar registros", "Export logs"));
         final TextView done = text("", 2.8f, INK);
         export.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) { export(done); }
         });
-        fold.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                all = !all;
-                scrollTo(0, 0);
-                fill();
-            }
-        });
         more.addView(export, wide());
-        LinearLayout.LayoutParams p = wide();
-        p.leftMargin = unit;
-        more.addView(fold, p);
         more.setPadding(0, 2 * unit, 0, 0);
         list.addView(more);
         list.addView(done);
-        if (!all) return;
 
         for (Launcher.Category c : Launcher.CATEGORIES) {
             category(c);

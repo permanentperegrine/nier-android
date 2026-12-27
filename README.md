@@ -1,6 +1,6 @@
-# NieR Dual Screen
+# Nier Automata Duo
 
-NieR:Automata on Android handhelds with two screens, with a live companion screen in the style of the game's own menu.
+An **unofficial fan project**: NieR:Automata on Android handhelds with two screens, with a live companion screen in the style of the game's own menu.
 
 It runs **your own copy** of NieR:Automata The End of YoRHa Edition (Nintendo Switch, update 1.0.3) natively: no emulator,
 and no game files in this repository or in the APK.
@@ -44,7 +44,7 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
 1. Copy to the phone (the Download folder is fine): your **base game** (`.xci`, `.nsp` or a compressed `.nsz` / `.xcz`, US `010056B015FE8000`),
    **update 1.0.3** (`.nsp` or `.nsz`, `010056B015FE8800`, v131072, about 24 MB; not needed if the base game's file has it inside; another region's copy needs its own region's update, e.g. `0100B8E016F76800` for the Asian `0100B8E016F76000`) and your `prod.keys` (and `title.keys` if your
    dump needs it).
-2. Install **NieR Dual Screen** from the [Releases](../../releases) page and open it; allow "All files access".
+2. Install **Nier Automata Duo** from the [Releases](../../releases) page and open it; allow "All files access".
 3. **Base game → Choose**, **Update 1.0.3 → Choose**, **Keys → Choose** (or just press the big button: it asks for what
    is missing, in that order).
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
@@ -180,6 +180,8 @@ NieR:Automata en consolas Android de dos pantallas, con una pantalla auxiliar en
 habilidades. Ejecuta de forma nativa **tu propia copia** de NieR:Automata The End of YoRHa Edition (Switch, actualización
 1.0.3). El APK no lleva nada del juego.
 
+Es un proyecto de fans no oficial, sin relación con SQUARE ENIX, PlatinumGames, Virtuos ni Nintendo, ni respaldado por ellos.
+
 Es un fork de [nier-android](https://github.com/Brandon04Gonzalez/nier-android), de Brandon04Gonzalez, que hizo el port y ya
 no lo mantiene. Solo se ha probado en una AYN Thor Max.
 
@@ -187,7 +189,7 @@ no lo mantiene. Solo se ha probado en una AYN Thor Max.
 
 1. Copia al móvil (por ejemplo a Descargas) tu **juego base** (`.xci` o `.nsp`, EE. UU. `010056B015FE8000`), la
    **actualización 1.0.3** (`.nsp`, v131072, unos 24 MB) y tu `prod.keys` (y `title.keys` si tu volcado lo necesita).
-2. Instala **NieR Dual Screen** desde [Releases](../../releases), ábrelo y permite el acceso a todos los archivos.
+2. Instala **Nier Automata Duo** desde [Releases](../../releases), ábrelo y permite el acceso a todos los archivos.
 3. **Juego base → Elegir**, **Actualización 1.0.3 → Elegir**, **Claves → Elegir** (o pulsa el botón grande: te pide lo
    que falta, en ese orden).
 4. Pulsa **Preparar el juego** y deja la app abierta: copia el juego con su actualización a
