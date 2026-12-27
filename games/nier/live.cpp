@@ -256,6 +256,10 @@ void poll_gear() {
 
 // ---- recordings ----
 
+// They hold the game's code, its texts and what is in its memory, and the exported logs hold them. So the build for others
+// (CMake NX_PUBLIC) has none of them.
+#if !defined(NX_PUBLIC)
+
 constexpr const char* kProgress = "nier-progress.txt";
 
 class Report {
@@ -591,6 +595,8 @@ void record_screen() {
     report_files(r);
     status("Recorded. You can go on playing");
 }
+
+#endif  // !NX_PUBLIC
 
 // ---- the minimap ----
 
@@ -1182,6 +1188,7 @@ void poll_markers() {
 
 // The list as it is, what is known of the icons, and the code that fills the list and that draws it: to tell which of its
 // entries the game shows and which not.
+#if !defined(NX_PUBLIC)
 void record_markers() {
     std::vector<MapIcons::Known> known;
     WorldFit fit;
@@ -1251,6 +1258,8 @@ void record_markers() {
     status("Recorded");
 }
 
+#endif
+
 void run() {
     plat::set_thread_name("nier-live");
     setpriority(PRIO_PROCESS, gettid(), 10);  // the game's threads go first
@@ -1268,6 +1277,7 @@ void run() {
             g_wake.wait_for(lk, std::chrono::milliseconds(200), [] { return !g_commands.empty(); });
             if (!g_commands.empty()) command = g_commands.front(), g_commands.pop_front();
         }
+#if !defined(NX_PUBLIC)
         // The logo was not known: what the loading screen is drawn from, once.
         static bool loading_recorded = false;
         if (const uint64_t since = g_logo_loading; since && !loading_recorded && plat::monotonic_ns() < g_logo_until &&
@@ -1277,6 +1287,7 @@ void run() {
         if (command == kRecordDraws) record_draws("request", "3 20");
         if (command == kRecordMarkers) record_markers();
         if (command == kLearnUse) learn_use();
+#endif
         if (command == kFindItems) {
             status("Looking for your items");
             find_items(true);

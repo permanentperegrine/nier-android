@@ -1,41 +1,61 @@
-# NieR:Automata for Android (native port)
+# NieR Dual Screen
 
-> [!WARNING]
-> **Maintenance of this port has been stopped.** This repository is no longer actively maintained.
+NieR:Automata on Android handhelds with two screens, with a live companion screen in the style of the game's own menu.
 
-An Android app that runs **your own copy** of NieR:Automata The End of YoRHa Edition (Nintendo Switch, update 1.0.3)
-natively on an arm64 phone or tablet. The Switch's operating system services, its audio, video and input, and NVN
-(the Switch's graphics API) are reimplemented on Android, with Vulkan for the graphics. The game's own code runs
-directly on the phone's CPU: the Switch and Android phones share the same CPU architecture (AArch64).
+It runs **your own copy** of NieR:Automata The End of YoRHa Edition (Nintendo Switch, update 1.0.3) natively: no emulator,
+and no game files in this repository or in the APK.
 
-**No PC needed:** install the APK, pick your base game (`.xci` or `.nsp`), update 1.0.3 (`.nsp`) and your
-`prod.keys` on the phone, let it prepare the game once (it writes the game with its update, about 12 GB, and translates
-its shaders), and play.
+This is a fork of [nier-android](https://github.com/Brandon04Gonzalez/nier-android) by Brandon04Gonzalez, who made the
+port itself and has stopped maintaining it. The hard part, getting the game to run on Android at all, is their work, on top
+of BelmanteGu's runtime ([credits](#credits-and-license)). The fork adds the companion screen, fixes and a lot of speed.
 
 > [!IMPORTANT]
-> **No game files are included, here or in the APK.** This repository and its releases hold no game code, assets,
-> shaders, keys or firmware. The APK is only the engine: it prepares and reads the game from your own dump. You need your own legally dumped copy of the game (the base game and update 1.0.3) and your own keys. How to
-> dump them from your console is **not** covered here. Please do not ask for game files or keys.
+> **No game files are included, here or in the APK.** You need your own legally dumped copy of the game, with update 1.0.3,
+> and your own keys. How to dump them is **not** covered here. Please do not ask for game files or keys.
 
 NieR:Automata is © SQUARE ENIX. This is an unofficial fan project, not affiliated with or endorsed by SQUARE ENIX,
 PlatinumGames, Virtuos or Nintendo.
 
-## Community
+## The companion screen
 
-- **Discord** (English and Spanish channels), for news, help and testing: https://discord.gg/rMgRneBTCe
+- **Map:** the game's own map, live, and it stays when the game's minimap fades. Pinch to zoom, drag to look around, double
+  tap to come back to yourself. The minimap on the main screen can be hidden.
+- **Next to the map:** three buttons for your pod, your weapon set and a consumable. Tap to use or switch, hold to choose from a list, swipe the
+  pod to change pods.
+- **Quests:** active, cleared and all.
+- **Items:** in the game's categories. Tap one that can be used to use it.
+- **Weapons:** switch between your two sets and change what is in them.
+- **Skills:** choose pod programs and your chip sets.
+
+It dims while the game is paused, in a menu or in a cutscene. The changes go through the game's own functions, but
+**export your saves** (in the launcher) before you rely on it.
+
+## What else is different from the original port
+
+- **Faster.** See [Speed](#speed).
+- **The ambient light is right.** Shaded places were far too dark, and some flickered.
+- **3D upscaling** with FSR 1 or Snapdragon GSR 1.
+- **Compressed dumps** (`.nsz`, `.xcz`) work directly, and the app shows what is inside your files.
+- **Item pickup messages** show their text again.
+- **Settings during play** on the Back button, also on devices with one screen.
 
 ## Install
 
 1. Copy to the phone (the Download folder is fine): your **base game** (`.xci`, `.nsp` or a compressed `.nsz` / `.xcz`, US `010056B015FE8000`),
    **update 1.0.3** (`.nsp` or `.nsz`, `010056B015FE8800`, v131072, about 24 MB; not needed if the base game's file has it inside; another region's copy needs its own region's update, e.g. `0100B8E016F76800` for the Asian `0100B8E016F76000`) and your `prod.keys` (and `title.keys` if your
    dump needs it).
-2. Install **NieR** from the [Releases](../../releases) page and open it; allow "All files access".
+2. Install **NieR Dual Screen** from the [Releases](../../releases) page and open it; allow "All files access".
 3. **Base game → Choose**, **Update 1.0.3 → Choose**, **Keys → Choose** (or just press the big button: it asks for what
    is missing, in that order).
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
-5. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
+5. On an AYN Thor or a similar device, set **Speed settings** to "AYN Thor and similar".
+6. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
+
+**Coming from the original port?** Both apps can be installed side by side and use the same `NieR Automata` folder, so the
+prepared game, your settings and your saves are there at once. Give the new app the file access, and choose your GPU driver again if you use one.
+Export your saves first, and do not run both at the same time.
 
 ## Preparing the data on a PC (optional)
 
@@ -79,7 +99,7 @@ did not get into the game, and the setting is in the menu below too.
 logs to Download. The performance test and most of the graphics settings change at once, the others with the next start. If your
 controller has no other minus button, set **Back button in the game** to it.
 
-With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
+**Developer options** shows the tests and the settings for finding faults. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the
 device's own performance mode where it can be read. The test **General** is there only for this: it changes and measures nothing.
 
@@ -88,11 +108,33 @@ device's own performance mode where it can be read. The test **General** is ther
 - An arm64 Android phone or tablet with **Android 10 or newer** and **Vulkan 1.1**, 8 GB of RAM recommended.
 - About 13 GB of storage for the prepared game, plus room for your base game file while it is prepared.
 
-## Status
+## Speed
 
-Early release: it reaches the prologue and plays, and it has been tested on few devices so far. Expect rough edges
-on weaker GPUs. Reports are very welcome, on Discord or in [Issues](../../issues): your phone model, Android version,
-what happened and the log (**Export logs** on the home screen).
+Measured on **one device**, an AYN Thor Max (Snapdragon 8 Gen 2), with "AYN Thor and similar" but for the GPU hang diagnosis, which was reduced, and a custom GPU driver (PurpleVK):
+
+| | busy places |
+|---|---|
+| This fork before the work on speed | 20 to 36 fps at 720p |
+| Now | 60 fps, short dips to 53 to 58 in heavy fights |
+
+"Now" draws the interface at 1080p and the 3D at 70% of it, enlarged by GSR 1. The whole device took 8.6 to 11.6 W in play,
+less in empty places. The original port was not measured. Other devices, and the system's own GPU driver, may do much worse.
+How it was done: [THOR-2612.md](docs/nvn/android-perf/THOR-2612.md).
+
+## What to expect
+
+One person has played this, on one AYN Thor Max, through the prologue, the City Ruins and the desert. Later parts of the
+game, other devices and other versions of the game are untested.
+
+- **Versions:** update 1.0.3 of the US and the Asian release. They have the same program; it was played with the Asian one.
+  With another region's the game may run, but the companion screen may not be able to change anything.
+- **Switching between pods** was never tried with more than one pod.
+- **"AYN Thor and similar"** includes experimental settings. If something looks wrong or the game hangs, go back to "Normal".
+- The companion screen's own words are in English. The names of items, quests and weapons are in the game's language.
+
+Reports are welcome in [Issues](../../issues): your device, Android version, GPU driver, what happened, and the log
+(**Export logs** in the launcher or the Back menu). A log holds your device's model, settings and what the port did, but no keys and none of
+the game's files. Please do not take problems with this fork to the original author.
 
 ## How it works
 
@@ -119,21 +161,23 @@ docker run --rm -v "${PWD}:/src" -w /src mcr.microsoft.com/dotnet/sdk:10.0 sh ga
 games\nier\tools\build_android.cmd -Nce           # -> private\nier\apk_nce\nier.apk; -Install installs it with adb
 ```
 
+On Linux, `android/build_nier_apk.sh` makes the same APK, and with `--public` the one on the Releases page (its header says
+what it needs). [RELEASING.md](docs/RELEASING.md) has the steps for a release.
+
 ## En español
 
-> [!WARNING]
-> **Se ha detenido el mantenimiento de este port.** Este repositorio ya no recibe mantenimiento activo.
+NieR:Automata en consolas Android de dos pantallas, con una pantalla auxiliar en directo: mapa, misiones, objetos, armas y
+habilidades. Ejecuta de forma nativa **tu propia copia** de NieR:Automata The End of YoRHa Edition (Switch, actualización
+1.0.3). El APK no lleva nada del juego.
 
-Una app de Android que ejecuta **tu propia copia** de NieR:Automata The End of YoRHa Edition (Switch, actualización
-1.0.3) de forma nativa en un móvil o tablet arm64. El APK no lleva nada del juego.
-
-- **Discord** (canales en español e inglés), para novedades, ayuda y pruebas: https://discord.gg/rMgRneBTCe
+Es un fork de [nier-android](https://github.com/Brandon04Gonzalez/nier-android), de Brandon04Gonzalez, que hizo el port y ya
+no lo mantiene. Solo se ha probado en una AYN Thor Max.
 
 **No hace falta PC.**
 
 1. Copia al móvil (por ejemplo a Descargas) tu **juego base** (`.xci` o `.nsp`, EE. UU. `010056B015FE8000`), la
    **actualización 1.0.3** (`.nsp`, v131072, unos 24 MB) y tu `prod.keys` (y `title.keys` si tu volcado lo necesita).
-2. Instala **NieR** desde [Releases](../../releases), ábrelo y permite el acceso a todos los archivos.
+2. Instala **NieR Dual Screen** desde [Releases](../../releases), ábrelo y permite el acceso a todos los archivos.
 3. **Juego base → Elegir**, **Actualización 1.0.3 → Elegir**, **Claves → Elegir** (o pulsa el botón grande: te pide lo
    que falta, en ese orden).
 4. Pulsa **Preparar el juego** y deja la app abierta: copia el juego con su actualización a
@@ -141,15 +185,16 @@ Una app de Android que ejecuta **tu propia copia** de NieR:Automata The End of Y
    traduce sus shaders para tu GPU. Una sola vez.
 5. Pulsa **Jugar**. Después puedes borrar del móvil los archivos del juego base y la actualización si te falta espacio.
 
-Si algo falla, cuéntalo en Discord o en [Issues](../../issues) con tu modelo de móvil y el registro (**Exportar
+Si algo falla, cuéntalo en [Issues](../../issues) con tu modelo de móvil y el registro (**Exportar
 registros**). No se proporcionan juegos ni claves.
 
 ## Credits and license
 
+- The Android port of NieR:Automata: [nier-android](https://github.com/Brandon04Gonzalez/nier-android) by Brandon04Gonzalez, MIT.
 - Runtime: [SwitchGamesRecomp / Super Mario Bros. Wonder Recomp](https://github.com/BelmanteGu/SuperMarioWonderRecomp)
   by BelmanteGu (Projeto Belmante), MIT.
 - Shader translation: Ryujinx's shader translator (Ryubing), MIT.
 - The native-execution idea is the one Switch emulators call NCE; this implementation is written for this runtime.
-- Like the upstream project, this port was written with a lot of AI assistance, directed and tested by a human.
+- Like the projects it builds on, this fork was written with a lot of AI assistance (Claude), directed and tested by a human.
 
 MIT License, see [LICENSE](LICENSE). Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

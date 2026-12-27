@@ -17,7 +17,7 @@ import java.util.Map;
  * The port's settings during play, on Back (GameActivity), in the corner of the game's screen. It opens small, to leave the
  * place in view that a test is for: the performance test, one tap for each and only for this session (the next start has the
  * launcher's again), and the export of the logs. The launcher's settings unfold below, those that change at once (runtime nvn_live_settings.h) before those that wait for the next start.
- * They go into config.txt as from the launcher. The game goes on meanwhile.
+ * They go into config.txt as from the launcher. Without the launcher's developer options there are no tests here. The game goes on meanwhile.
  */
 final class GameMenu extends ScrollView {
     private static final int PAPER = SecondScreen.Panel.PAPER, BAR = SecondScreen.Panel.BAR, INK = SecondScreen.Panel.INK;
@@ -29,7 +29,7 @@ final class GameMenu extends ScrollView {
             "NX_LEAN_RESULTS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS",
             "NX_STILL_LIGHT", "NX_QUICK_WAKE");
     // Not a setting of its own (Launcher.setFastest), and one with a place of its own here.
-    private static final List<String> LEFT_OUT = java.util.Arrays.asList("SPEED_SETTINGS", TEST);
+    private static final List<String> LEFT_OUT = java.util.Arrays.asList("SPEED_SETTINGS", TEST, Launcher.DEVELOPER);
     private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
@@ -63,11 +63,12 @@ final class GameMenu extends ScrollView {
         list.removeAllViews();
         list.setPadding(3 * unit, 2 * unit, 3 * unit, 3 * unit);
         Map<String, String> config = Launcher.readConfig(file());
+        final boolean developer = Launcher.developer(config);
         List<Launcher.Option> now = new ArrayList<>(), later = new ArrayList<>();
         for (Launcher.Option o : Launcher.allOptions()) {
             o.pick(config.get(o.key));
             if (o.key.equals(TEST)) test = o;
-            if (!LEFT_OUT.contains(o.key)) (LIVE.contains(o.key) ? now : later).add(o);
+            if (!LEFT_OUT.contains(o.key) && (developer || !Launcher.FOR_DEVELOPERS.contains(o.key))) (LIVE.contains(o.key) ? now : later).add(o);
         }
 
         LinearLayout head = row();
@@ -80,26 +81,28 @@ final class GameMenu extends ScrollView {
         head.addView(x);
         list.addView(head);
 
-        heading(t("Prueba de rendimiento (solo esta sesión)", "Performance test (this session only)"));
-        LinearLayout row = row();
-        for (int k = 0; k < tests.length; k++) {
-            final int mode = k;
-            tests[k] = button(t(ES[k], EN[k]));
-            tests[k].setPadding(0, 0, 0, 0);
-            tests[k].setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 3 * unit);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 11 * unit, 1);
-            if (k > 0) p.leftMargin = unit;
-            row.addView(tests[k], p);
-            tests[k].setOnClickListener(new OnClickListener() {
-                @Override
-                public void onClick(View v) { pickTest(mode); }
-            });
+        if (developer) {
+            heading(t("Prueba de rendimiento (solo esta sesión)", "Performance test (this session only)"));
+            LinearLayout row = row();
+            for (int k = 0; k < tests.length; k++) {
+                final int mode = k;
+                tests[k] = button(t(ES[k], EN[k]));
+                tests[k].setPadding(0, 0, 0, 0);
+                tests[k].setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 3 * unit);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 11 * unit, 1);
+                if (k > 0) p.leftMargin = unit;
+                row.addView(tests[k], p);
+                tests[k].setOnClickListener(new OnClickListener() {
+                    @Override
+                    public void onClick(View v) { pickTest(mode); }
+                });
+            }
+            list.addView(row);
+            about = text("", 2.8f, INK);
+            about.setPadding(0, unit, 0, 0);
+            list.addView(about);
+            showTest(Live.testMode(), "");
         }
-        list.addView(row);
-        about = text("", 2.8f, INK);
-        about.setPadding(0, unit, 0, 0);
-        list.addView(about);
-        showTest(Live.testMode(), "");
 
         LinearLayout more = row();
         final TextView export = button(t("Exportar registros", "Export logs")), fold =

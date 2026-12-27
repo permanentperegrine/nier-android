@@ -69,6 +69,9 @@ import java.util.Map;
  *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu). Off by default
+ *   speed settings  several of these at once, as on the AYN Thor that this was measured on (THOR)
+ *   developer options  DEVELOPER=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default in the
+ *               build for others (Release), and then no performance test runs
  *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
@@ -105,6 +108,7 @@ public class Launcher extends Activity {
     static final class Option {
         final String key, es, en;
         final String[] values, labelsEs, labelsEn;
+        final int normal;  // the pick it starts with
         int pick;
 
         Option(String key, String es, String en, String[] values, String[] labelsEs, String[] labelsEn, int pick) {
@@ -114,7 +118,7 @@ public class Launcher extends Activity {
             this.values = values;
             this.labelsEs = labelsEs;
             this.labelsEn = labelsEn;
-            this.pick = pick;
+            this.normal = this.pick = pick;
         }
 
         /** The one with this value; without such a one it stays as it is. */
@@ -429,10 +433,10 @@ public class Launcher extends Activity {
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"}, 0));
-        // Not a setting of its own: sets the FASTEST ones, and shows whether they are set.
+        // Not a setting of its own: sets those of THOR, and shows whether they are set.
         options.add(new Option("SPEED_SETTINGS", "Ajustes de velocidad", "Speed settings", new String[] {"own", "fastest"},
-                new String[] {"Normales o propios", "Los más rápidos (AYN Thor y similares)"},
-                new String[] {"Normal or your own", "Fastest (AYN Thor and similar)"}, 0));
+                new String[] {"Normales o propios", "AYN Thor y similares (60 fps, 1080p desde el 70 %)"},
+                new String[] {"Normal or your own", "AYN Thor and similar (60 fps, 1080p from 70%)"}, 0));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
@@ -583,7 +587,35 @@ public class Launcher extends Activity {
                         "Power (turns another improvement off every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes nothing; marking a moment records what the threads do for 20 s)"}, 0));
+        options.add(new Option(DEVELOPER, "Opciones de desarrollador", "Developer options", new String[] {"0", "1"},
+                new String[] {"Ocultas", "Visibles (pruebas, y ajustes para buscar fallos)"},
+                new String[] {"Hidden", "Shown (tests, and settings for finding faults)"}, Release.PUBLIC ? 0 : 1));
         return options;
+    }
+
+    static final String DEVELOPER = "DEVELOPER", TEST = "NX_PERF_TEST";
+    // Shown only with the developer options: the tests, and what gives the same picture either way or was not worth it.
+    static final List<String> FOR_DEVELOPERS = java.util.Arrays.asList(TEST, "NX_COPY_THREADS", "NX_PASS_TRIM", "NX_CLEARS_V2",
+            "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_STILL_LIGHT", "NX_QUICK_WAKE", "NX_LEAN_RESULTS");
+
+    /** Whether the developer options are shown, by config.txt's lines. */
+    static boolean developer(Map<String, String> config) {
+        String v = config.get(DEVELOPER);
+        return v == null ? !Release.PUBLIC : v.equals("1");
+    }
+
+    private final Map<Option, View> rows = new LinkedHashMap<>();
+
+    // Hides or shows the developers' rows. Hidden, no test is left on that nobody could see.
+    private void showRows() {
+        boolean all = true;
+        for (Option o : options) if (o.key.equals(DEVELOPER)) all = o.pick == 1;
+        for (Option o : options) {
+            if (!FOR_DEVELOPERS.contains(o.key)) continue;
+            View row = rows.get(o);
+            if (row != null) row.setVisibility(all ? View.VISIBLE : View.GONE);
+            if (!all && o.key.equals(TEST)) o.pick = o.normal;
+        }
     }
 
     @Override
@@ -744,12 +776,14 @@ public class Launcher extends Activity {
                     o.pick = (o.pick + 1) % o.values.length;
                     if ("SPEED_SETTINGS".equals(o.key)) setFastest(o.pick == 1);
                     showFastest();
+                    showRows();
                     updateButtons(getWindow().getDecorView());
                     save();
                 }
             });
             value.setTag(o);
             root.addView(row);
+            rows.put(o, row);
         }
 
         addRow(root, t("Posición de los controles", "Controls position"), t("Mover", "Move"),
@@ -903,6 +937,7 @@ public class Launcher extends Activity {
             o.pick(v);
         }
         showFastest();
+        showRows();
         updateButtons(getWindow().getDecorView());
         showDriver();
         List<String> missing = hasAccess() ? missingData() : new ArrayList<String>();
@@ -952,16 +987,17 @@ public class Launcher extends Activity {
         }
     }
 
-    // What the speed tests on an AYN Thor found fastest together (docs/nvn/android-perf/THOR-2612.md), with the hang diagnosis as
-    // it normally is: without its cuts the prologue may hang again, for ~0.6 ms. Off, each goes back to
-    // its first value, the normal one. The last lowers the 3D resolution in busy places, down to NX_NIER_MIN_SCALE.
-    static final String[][] FASTEST = {{"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"},
-            {"NX_GPU_TRAIL_SPLIT", "1"}, {"NX_HOLD_FPS", "1"}};
+    // What an AYN Thor was played and measured with (docs/nvn/android-perf/THOR-2612.md): 60 fps, the interface at 1080p and
+    // the 3D always at 70% of it, enlarged by NX_UPSCALE. Only the hang diagnosis is as it normally is: without its cuts the
+    // prologue may hang again, for ~0.6 ms. Off, each goes back to its normal value.
+    static final String[][] THOR = {{"RESOLUTION", "1080p"}, {"NX_FPS_CAP", "60"}, {"NX_NIER_MIN_SCALE", "0.7"}, {"NX_HOLD_FPS", "2"},
+            {"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"}, {"NX_KEEP_UPLOADS", "2"},
+            {"NX_SKIP_HIDDEN", "1"}, {"NX_GPU_TRAIL_SPLIT", "1"}};
 
     void setFastest(boolean on) {
         for (Option o : options)
-            for (String[] f : FASTEST)
-                if (f[0].equals(o.key)) o.pick = on ? java.util.Arrays.asList(o.values).indexOf(f[1]) : 0;
+            for (String[] f : THOR)
+                if (f[0].equals(o.key)) o.pick = on ? java.util.Arrays.asList(o.values).indexOf(f[1]) : o.normal;
     }
 
     void showFastest() {
@@ -969,9 +1005,9 @@ public class Launcher extends Activity {
         boolean all = true;
         for (Option o : options) {
             if ("SPEED_SETTINGS".equals(o.key)) shown = o;
-            // "2" of NX_HOLD_FPS (always at the minimum) is as fast as its "1".
-            for (String[] f : FASTEST)
-                if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick]) && !(o.key.equals("NX_HOLD_FPS") && o.pick == 2)) all = false;
+            // Without the hang diagnosis it is as fast, or faster.
+            for (String[] f : THOR)
+                if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick]) && !o.key.equals("NX_GPU_TRAIL_SPLIT")) all = false;
         }
         if (shown != null) shown.pick = all ? 1 : 0;
     }
@@ -1342,8 +1378,9 @@ public class Launcher extends Activity {
             sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
             sb.append(tail(nxLogPrev, LOG_TAIL));
         }
-        // The second screen's recordings (live.cpp).
-        for (String part : new String[] {"nier-code.txt", "nier-progress.txt", "nier-probe.txt"}) {
+        // The second screen's recordings (live.cpp). They hold the game's code and texts, so never in the build for others, not
+        // even those that another build left there.
+        for (String part : Release.PUBLIC ? new String[0] : new String[] {"nier-code.txt", "nier-progress.txt", "nier-probe.txt"}) {
             File probe = new File(dl, part);
             if (!probe.canRead()) continue;
             sb.append("\n=== ").append(part).append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");

@@ -36,6 +36,9 @@ endif()
 option(NX_TESTS "Build the standalone unit tests" OFF)
 # The public build: no log file and no file-triggered diagnostics (runtime/src/platform.h kDiagnostics).
 option(NX_RELEASE "Public build: no nx.log file, no file-triggered diagnostics" OFF)
+# The build for others: none of the recordings of the game's code, texts and memory (guest_profile.cpp, games/nier/live.cpp),
+# which must not travel in logs that players post. Unlike NX_RELEASE it keeps nx.log, and the picture is made in the same way.
+option(NX_PUBLIC "Build for others: no recordings of the game's code or memory" OFF)
 option(NX_DIAGNOSTICS "Unified low-overhead diagnostics (video, buffers, render lock, audio) for Test Shoo" OFF)
 if(NX_TESTS AND NOT ANDROID)
     enable_testing()
@@ -417,6 +420,9 @@ endif()
 # NX_RELEASE: the runtime and the game's glue only (the recompiled game code does not change with it).
 if(NX_RELEASE)
     target_compile_definitions(${NX_GAME} PRIVATE NX_RELEASE)
+endif()
+if(NX_PUBLIC)
+    target_compile_definitions(${NX_GAME} PRIVATE NX_PUBLIC)
 endif()
 if(NX_NCE)
     target_compile_definitions(${NX_GAME} PRIVATE NX_NCE=1)

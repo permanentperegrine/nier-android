@@ -83,6 +83,9 @@ std::map<int64_t, const uint64_t*> guest_link_registers() {
     return out;
 }
 
+#if defined(NX_PUBLIC)
+void report_guest_code(const std::vector<GuestSample>&, int) {}  // the report holds the game's code: not in the build for others
+#else
 void report_guest_code(const std::vector<GuestSample>& samples, int seconds) {
     const LoadedModule* m = main_module();
     if (!m || !m->info->text_size) return;
@@ -187,5 +190,7 @@ void report_guest_code(const std::vector<GuestSample>& samples, int seconds) {
     std::fclose(f);
     log("code: %zu samples, %zu functions, %zu KB of code in Download/%s-code.txt", samples.size(), functions, written >> 10, game::kInfo.id);
 }
+
+#endif
 
 }  // namespace nx
