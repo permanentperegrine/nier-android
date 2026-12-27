@@ -12,6 +12,7 @@
 #include <nx/runtime.h>
 
 #include "item_use.h"
+#include "lighting.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -240,6 +241,12 @@ void game::after_init() {
     if (md_addr) g_mesh_draw = hook_function(md_addr, mesh_draw_hook);
     if (!g_mesh_draw) log("nier: mesh draw hook not installed (offset %#llx)",
                           (unsigned long long)(md_addr ? md_addr - m->base : 0));
+    // The indirect light's solver, two functions a fixed way apart (lighting.cpp); in another version, not touched.
+    const uint32_t add_sig[7] = {0xa9bd5bf7, 0xa90153f5, 0xa9027bf3, 0xaa0303f7, 0xaa0203f3, 0xaa0103f6, 0xaa0003f5};
+    const uint32_t solve_sig[6] = {0xf9402808, 0xb4000088, 0xf9402c08, 0xb4000048, 0x14000004, 0x140008ef};
+    constexpr uint64_t kAdd = 0xc59150, kSolve = 0xc5f6a0;
+    const bool light = matches(kAdd, add_sig, nullptr, 7) && matches(kSolve, solve_sig, nullptr, 6);
+    nier::light::install(light ? m->base + kAdd : 0, light ? m->base + kSolve : 0);
     nier::use::install();
 }
 

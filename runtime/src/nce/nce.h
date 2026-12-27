@@ -40,6 +40,12 @@ void enter(CPU& c, uint64_t target);
 // 0 if the function's first instruction cannot be moved.
 uint64_t hook(uint64_t addr, HleFn fn);
 
+// HLE functions that use nothing of the caller's but arguments (x0-x8, q0-q7), sp, x29 and x30, and return at most x0, x1 and
+// q0: they are called millions of times a second, and saving every register was most of such a call. short_calls (from any
+// thread, at once): whether those allowed go the short way.
+void allow_short(uint32_t index);
+void short_calls(bool on);
+
 // The Switch's 19.2 MHz system tick, from the host's virtual counter (what the patched mrs CNTPCT_EL0 returns).
 uint64_t tick();
 

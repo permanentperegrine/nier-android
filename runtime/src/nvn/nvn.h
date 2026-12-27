@@ -494,6 +494,8 @@ bool perf_trail_off();           // no hang diagnosis for now (nvn_gpu_trail.cpp
 bool perf_keep_trusted();        // NX_KEEP_UPLOADS=2
 int perf_lookups();              // NX_DIRECT_LOOKUPS: 0 the shaders as translated, 1 all of it, 2 without shared rows
 bool perf_compares_lookups();     // the power test: every pipeline is made for all of them
+bool perf_lean_calls();           // NX_LEAN_CALLS: the game's recording calls through the short way (nce.cpp)
+bool perf_still_light();          // NX_STILL_LIGHT: indirect light left alone while nothing changes it (games/nier/lighting.cpp)
 bool perf_lean_recording();       // NX_LEAN_RECORDING: command lists reused, states remembered (nvn_cmd.cpp, nvn_state.cpp)
 int perf_lean_results();         // NX_LEAN_RESULTS: 0 off, 1 on, 2 with every byte checked in every submit (nvn_written.cpp)
 uint64_t worker_take_busy_ns();  // CPU time that thread spent since the last call

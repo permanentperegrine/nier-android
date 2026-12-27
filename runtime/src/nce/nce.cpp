@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <utility>
@@ -43,12 +44,15 @@ struct Block {
     uint64_t x16, x17;   // tp+0x140  an svc's x16/x17, for its resume stub
     uint64_t dispatch;   // tp+0x150  nce_dispatch
     uint64_t host_fpcr;
+    const uint8_t* brief;     // tp+0x160  by thunk index: goes the short way
+    uint64_t dispatch_short;  // tp+0x168  nce_dispatch_short
 };
 #define NCE_TP(f) (offsetof(Block, f) - offsetof(Block, slots))
 static_assert(NCE_TP(magic) == 0x100 && NCE_TP(host_tp) == 0x108 && NCE_TP(guest_tpidr) == 0x110 &&
               NCE_TP(guest_tpidrro) == 0x118 && NCE_TP(ctx) == 0x120 && NCE_TP(host_sp) == 0x128 &&
               NCE_TP(host_x18) == 0x130 && NCE_TP(target) == 0x138 && NCE_TP(x16) == 0x140 &&
-              NCE_TP(x17) == 0x148 && NCE_TP(dispatch) == 0x150 && NCE_TP(host_fpcr) == 0x158);
+              NCE_TP(x17) == 0x148 && NCE_TP(dispatch) == 0x150 && NCE_TP(host_fpcr) == 0x158 &&
+              NCE_TP(brief) == 0x160 && NCE_TP(dispatch_short) == 0x168);
 static_assert(offsetof(CPU, x) == 0 && offsetof(CPU, v) == 256 && offsetof(CPU, nf) == 768 &&
               offsetof(CPU, zf) == 769 && offsetof(CPU, cf) == 770 && offsetof(CPU, vf) == 771 &&
               offsetof(CPU, fpcr) == 776 && offsetof(CPU, fpsr) == 784 && offsetof(CPU, tpidr) == 792 &&
@@ -69,6 +73,9 @@ constexpr uint64_t kRegionSize = 0x40000;  // stubs next to each module
 //               registers into the thread's CPU, runs nce_dispatch on the host stack and returns into the guest: an
 //               HLE function or hook returns to the x30 it was called with, an svc resumes at its stub (which reloads
 //               x16/x17 from the block and branches back after the svc).
+//   nce_short   the same for a thunk that needs only its arguments (allow_short): the callee-saved registers stay where they
+//               are (the host's code keeps x19..x28 and d8..d15 as the guest's would), what the guest may not count on after
+//               a call is not saved, and the few that are changed here wait on the host stack.
 //   nce_return  the x30 of every guest call made by nce_enter: saves the guest registers and returns from nce_enter.
 // nce_enter(tp) itself is ordinary host code: it saves the host's callee-saved registers on the host stack, makes
 // that frame the host stack for nested runtime calls and starts the guest at TP_TARGET with the CPU's registers.
@@ -87,6 +94,8 @@ __asm__(R"(
 .equ TP_X16, 0x140
 .equ TP_DISPATCH, 0x150
 .equ TP_HOST_FPCR, 0x158
+.equ TP_BRIEF, 0x160
+.equ TP_DISPATCH_SHORT, 0x168
 
 // Guest x2..x15 and x18..x30 into the CPU at \b.
 .macro NCE_SAVE_GPRS b
@@ -230,6 +239,12 @@ nce_region_start:
 nce_common:
     stp x0, x1, [sp, #-16]!
     mrs x0, tpidr_el0
+    lsr w1, w16, #30
+    cbnz w1, 1f
+    ldr x1, [x0, #TP_BRIEF]
+    ldrb w1, [x1, w16, uxtw]
+    cbnz w1, nce_short
+1:
     ldr x1, [x0, #TP_CTX]
     NCE_SAVE_GPRS x1
     ldp x2, x3, [sp], #16
@@ -262,6 +277,67 @@ nce_common:
     mov x17, x22
     NCE_LOAD_GPRS 0
     br x17
+
+.p2align 4
+nce_short:
+    ldr x17, [x0, #TP_CTX]
+    ldp x9, x10, [sp], #32
+    stp x9, x10, [x17, #0]
+    stp x2, x3, [x17, #16]
+    stp x4, x5, [x17, #32]
+    stp x6, x7, [x17, #48]
+    str x8, [x17, #64]
+    stp x29, x30, [x17, #232]
+    mov x9, sp
+    str x9, [x17, #248]
+    add x10, x17, #256
+    stp q0, q1, [x10, #0]
+    stp q2, q3, [x10, #32]
+    stp q4, q5, [x10, #64]
+    stp q6, q7, [x10, #96]
+    ldp x11, x12, [x0, #TP_GUEST_TPIDR]
+    str x11, [x17, #792]
+    str x12, [x17, #800]
+    mrs x13, fpcr
+    str x13, [x17, #776]
+    ldr x14, [x0, #TP_HOST_FPCR]
+    cmp x13, x14
+    b.eq 1f
+    msr fpcr, x14
+1:
+    ldr x15, [x0, #TP_HOST_SP]
+    stp x19, x20, [x15, #-64]!
+    stp x18, x9, [x15, #16]
+    stp x29, x30, [x15, #32]
+    str x13, [x15, #48]
+    mov x19, x0
+    mov x20, x17
+    ldr x11, [x0, #TP_HOST_TP]
+    msr tpidr_el0, x11
+    ldr x18, [x0, #TP_HOST_X18]
+    mov sp, x15
+    mov w1, w16
+    ldr x9, [x0, #TP_DISPATCH_SHORT]
+    blr x9
+    add x9, sp, #64
+    str x9, [x19, #TP_HOST_SP]
+    ldr x11, [x20, #792]
+    ldr x12, [x20, #800]
+    stp x11, x12, [x19, #TP_GUEST_TPIDR]
+    ldr x13, [sp, #48]
+    mrs x14, fpcr
+    cmp x13, x14
+    b.eq 2f
+    msr fpcr, x13
+2:
+    ldp x0, x1, [x20, #0]
+    ldr q0, [x20, #256]
+    ldp x18, x9, [sp, #16]
+    ldp x29, x30, [sp, #32]
+    msr tpidr_el0, x19
+    ldp x19, x20, [sp, #0]
+    mov sp, x9
+    ret
 
 .p2align 4
 .globl nce_return
@@ -339,6 +415,7 @@ extern "C" {
 extern const uint8_t nce_region_start[], nce_common[], nce_return[], nce_region_end[];
 void nce_enter(uint64_t tp);
 void nce_dispatch(uint64_t tp, uint32_t code);
+void nce_dispatch_short(uint64_t tp, uint32_t index);
 }
 
 namespace nx::nce {
@@ -366,6 +443,10 @@ void refresh(Block* b) {
     std::memcpy(b->slots, reinterpret_cast<const void*>(tp), 9 * sizeof(uint64_t));
 }
 
+uint8_t g_may_be_short[kThunkSize / 16], g_short[kThunkSize / 16];  // by thunk index; the stubs read the second at any time
+bool g_short_on = false;
+std::mutex g_short_lock;  // the writers
+
 thread_local Block* t_block = nullptr;
 
 Block* block() {
@@ -374,6 +455,8 @@ Block* block() {
     std::memset(b, 0, sizeof *b);
     b->magic = kMagic;
     b->dispatch = reinterpret_cast<uint64_t>(&nce_dispatch);
+    b->brief = g_short;
+    b->dispatch_short = reinterpret_cast<uint64_t>(&nce_dispatch_short);
     t_block = b;
     return b;
 }
@@ -760,6 +843,21 @@ uint64_t hook(uint64_t addr, HleFn fn) {
     return original;
 }
 
+void allow_short(uint32_t index) {
+    std::lock_guard lk(g_short_lock);
+    if (index >= std::size(g_short)) return;
+    g_may_be_short[index] = 1;
+    __atomic_store_n(&g_short[index], uint8_t(g_short_on), __ATOMIC_RELAXED);
+}
+
+void short_calls(bool on) {
+    std::lock_guard lk(g_short_lock);
+    if (on == g_short_on) return;
+    g_short_on = on;
+    for (size_t k = 0; k < std::size(g_short); k++)
+        if (g_may_be_short[k]) __atomic_store_n(&g_short[k], uint8_t(on), __ATOMIC_RELAXED);
+}
+
 uint64_t tick() { return scaled(cntvct()) - g_tick_off; }
 
 bool guest_fault_context(void* ucontext, CPU& c, uint64_t& pc) {
@@ -791,5 +889,13 @@ extern "C" void nce_dispatch(uint64_t tp, uint32_t code) {
     } else {
         hle_invoke(c, code);
     }
+    refresh(b);
+}
+
+// An HLE function from nce_short: of the guest's registers only those named there are in the thread's CPU.
+extern "C" void nce_dispatch_short(uint64_t tp, uint32_t index) {
+    using namespace nx::nce;
+    Block* b = block_of(tp);
+    nx::hle_invoke(*b->ctx, index);
     refresh(b);
 }

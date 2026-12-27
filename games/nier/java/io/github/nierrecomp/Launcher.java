@@ -549,6 +549,14 @@ public class Launcher extends Activity {
                 "Record commands with less work", new String[] {"0", "1"},
                 new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos trabajo para el procesador)"},
                 new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
+        options.add(new Option("NX_LEAN_CALLS", "Llamadas gráficas del juego por el camino corto",
+                "The game's graphics calls take the short way", new String[] {"0", "1"},
+                new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos trabajo para el procesador)"},
+                new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
+        options.add(new Option("NX_STILL_LIGHT", "No recalcular la luz indirecta si nada cambia",
+                "Leave indirect light alone while nothing changes it", new String[] {"0", "1"},
+                new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos trabajo para el procesador)"},
+                new String[] {"Off (to compare)", "On (normal; same picture, less work for the processor)"}, 1));
         options.add(new Option("NX_LEAN_RESULTS", "Copiar las listas de luces una sola vez",
                 "Copy the light lists only once", new String[] {"0", "1"},
                 new String[] {"Desactivado (para comparar)", "Activado (normal; misma imagen, menos copias en memoria)"},

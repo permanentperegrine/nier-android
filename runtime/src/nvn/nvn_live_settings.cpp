@@ -43,6 +43,8 @@ constexpr Switch kSwitches[] = {
     {"NX_DIRECT_LOOKUPS", 1, [](const char* s) { return s[0] == '0' || s[0] == '2' ? s[0] - '0' : 1; }},
     {"NX_LEAN_RESULTS", 1, [](const char* s) { return s[0] == '0' || s[0] == '2' ? s[0] - '0' : 1; }},
     {"NX_LEAN_RECORDING", 1, [](const char* s) { return int(s[0] != '0'); }},
+    {"NX_LEAN_CALLS", 1, [](const char* s) { return int(s[0] != '0'); }},
+    {"NX_STILL_LIGHT", 1, [](const char* s) { return int(s[0] != '0'); }},
 };
 static_assert(std::size(kSwitches) == size_t(kCount));
 
