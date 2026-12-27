@@ -243,7 +243,7 @@ bool depth_write_dynamic() {
     static const bool v = [] {
         if (!skip_hidden_possible()) return false;
         const char* e = std::getenv("NX_DEPTH_WRITE");
-        const bool dynamic = e && (e[0] == 'd' || e[0] == 'p') ? e[0] == 'd' : !is_qualcomm_driver();
+        const bool dynamic = e && (e[0] == 'd' || e[0] == 'p') ? e[0] == 'd' : is_turnip();
         log("nvn/vk: depth writes %s", dynamic ? "set for each draw" : "fixed in the pipelines");
         return dynamic;
     }();

@@ -77,7 +77,7 @@ bool is_xclipse();
 bool is_mali();
 bool is_adreno();
 bool is_adreno_8xx();
-bool is_qualcomm_driver();  // Qualcomm's own driver, not Mesa's (Turnip, PurpleVK) on the same GPU
+bool is_turnip();  // Mesa's driver for Adreno GPUs (Turnip, PurpleVK), not Qualcomm's own
 bool is_adreno_6xx_or_older();
 bool gpu_require_subgroup32();  // compute pipelines pin the subgroup size to 32 (nvn_pipeline.cpp)
 bool gpu_is_integrated();  // the device in use is an integrated GPU (set when the device is made)

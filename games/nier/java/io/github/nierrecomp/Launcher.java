@@ -1002,6 +1002,8 @@ public class Launcher extends Activity {
                 removeDriver();
             }
         });
+        // Turnip is a driver for Adreno GPUs: elsewhere there is nothing to import.
+        if (!adreno()) drvImport.setVisibility(View.GONE);
         root.addView(drvRow);
         showDriver();
     }
@@ -1329,7 +1331,10 @@ public class Launcher extends Activity {
     void showDriver() {
         if (driverName == null) return;
         String a = activeDriver();
-        driverName.setText(a.isEmpty() ? t("Driver de GPU: del sistema", "GPU driver: system")
+        driverName.setText(a.isEmpty() ? t("Driver de GPU: del sistema", "GPU driver: system") + "\n" + (adreno()
+                        ? t("Si la imagen se ve mal, prueba un driver Turnip.", "If the picture looks wrong, try a Turnip driver.")
+                        : t("Los drivers propios son solo para GPU Adreno. En esta GPU no se ha probado.",
+                                "Custom drivers are only for Adreno GPUs. Not tested on this GPU."))
                 : String.format(Locale.ROOT, t("Driver de GPU: %s", "GPU driver: %s"), a));
     }
 

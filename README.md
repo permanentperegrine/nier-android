@@ -108,6 +108,16 @@ device's own performance mode where it can be read. The test **General** is ther
 - An arm64 Android phone or tablet with **Android 10 or newer** and **Vulkan 1.1**, 8 GB of RAM recommended.
 - About 13 GB of storage for the prepared game, plus room for your base game file while it is prepared.
 
+### Which devices
+
+| GPU and driver | |
+|---|---|
+| Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
+| Adreno 740 with the system's driver | Release candidate 2 showed black blocks in grass and trees. Since changed, not confirmed yet |
+| Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Import**, under **Advanced performance**) |
+| Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
+| Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
+
 ## Speed
 
 Measured on **one device**, an AYN Thor Max (Snapdragon 8 Gen 2), with "AYN Thor and similar" but for the GPU hang diagnosis, which was reduced, and a custom GPU driver (PurpleVK):
