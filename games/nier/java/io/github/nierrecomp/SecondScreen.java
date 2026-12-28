@@ -1298,6 +1298,7 @@ final class SecondScreen extends Presentation {
         /** Takes the next pod, or the one before. */
         private void swipePod(int by) {
             int n = live.pods.size();
+            if (canChange()) Live.soundConfirm();
             takePod(live.pods.get((live.pods.indexOf(aimedPod()) + by + n) % n)[2]);
         }
 
