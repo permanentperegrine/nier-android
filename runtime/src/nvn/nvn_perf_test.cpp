@@ -76,13 +76,13 @@ struct PowerStep {
     int light = -1;    // NX_STILL_LIGHT
     int wake = -1;     // NX_QUICK_WAKE
     int clears = -1;   // NX_CLEARS_V2
-    int near = -1;     // NX_SHOW_NEAR
 };
-// What the parts of a frame cost was measured with builds 80 and 86, what was made cheaper with 89 to 102 (THOR-2612.md). Now a
-// comparison for playing on, not for standing still: it differs only while the camera moves. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
+// What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md). Now: what was made cheaper, each back to
+// how it was. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
 constexpr PowerStep kPower[] = {
-    {.name = "0: everything drawn when hidden objects come into view (NX_SHOW_NEAR=0)", .near = 0},
-    {.name = "1: only what is near them (NX_SHOW_NEAR=1)", .near = 1},
+    {"0: the player's settings"},
+    {.name = "1: targets cleared as part of drawing (NX_CLEARS_V2=1)", .clears = 1},
+    {"2: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0, 0, 0, 0, 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -101,7 +101,7 @@ constexpr uint64_t kPlayDraws = 200;  // the power test wants play, not busy pla
 uint64_t least_draws() { return power_test() ? kPlayDraws : kBusyDraws; }
 
 struct Sums {
-    uint64_t frames = 0, period_ns = 0, replay_ns = 0, gpu_ns = 0, gpu_frames = 0, draws = 0, slow = 0, late = 0, watts_n = 0;
+    uint64_t frames = 0, period_ns = 0, replay_ns = 0, gpu_ns = 0, gpu_frames = 0, draws = 0, slow = 0, watts_n = 0;
     double watts = 0, clocks[3] = {};  // clocks: MHz, summed over the samples of watts
 };
 Sums g_sums[kMost];
@@ -140,9 +140,9 @@ void report() {
         if (k && power_test() && s.watts_n && first.watts_n)
             std::snprintf(watts + std::strlen(watts), sizeof watts - std::strlen(watts), ", %+.2f W against 0",
                           s.watts / double(s.watts_n) - first.watts / double(first.watts_n));
-        log("perf test:   %s: %llu frames, %.2f ms per frame (%.1f fps), %.0f%% over 33.4 ms, %.1f%% over 20 ms, replay %.2f ms, GPU %.2f "
+        log("perf test:   %s: %llu frames, %.2f ms per frame (%.1f fps), %.0f%% over 33.4 ms, replay %.2f ms, GPU %.2f "
             "ms, %.0f draws%s", step_name(k), (unsigned long long)s.frames, ms, 1000.0 / ms,
-            100.0 * double(s.slow) / n, 100.0 * double(s.late) / n, double(s.replay_ns) / 1e6 / n,
+            100.0 * double(s.slow) / n, double(s.replay_ns) / 1e6 / n,
             s.gpu_frames ? double(s.gpu_ns) / 1e6 / double(s.gpu_frames) : 0.0, double(s.draws) / n, watts);
     }
     gpu_trail_log_times();
@@ -263,11 +263,6 @@ bool perf_quick_wake() {
 int perf_lean_results() {
     const PowerStep* p = power();
     return p && p->lean >= 0 ? p->lean : live(Live::LeanResults);
-}
-
-bool perf_show_near() {
-    const PowerStep* p = power();
-    return p && p->near >= 0 ? p->near != 0 : live(Live::ShowNear) != 0;
 }
 
 int perf_skip_hidden() {
@@ -420,7 +415,7 @@ void perf_end_submit(uint64_t draws, uint64_t replay_ns) {
     g_busy = draws + skip_left_out() >= least_draws();
     if (!counted() || !g_busy || !period || period > 250'000'000) return;  // a load is not a frame
     Sums& s = g_sums[g_variant];
-    s.frames++, s.period_ns += period, s.replay_ns += replay_ns, s.draws += draws, s.slow += period > 33'400'000, s.late += period > 20'000'000;
+    s.frames++, s.period_ns += period, s.replay_ns += replay_ns, s.draws += draws, s.slow += period > 33'400'000;
     uint64_t samples = 0;
     const double watts = plat::battery_watts(samples);
     if (samples == g_watts_seen) return;

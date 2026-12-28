@@ -31,7 +31,6 @@ enum class Live : int {
     LeanCalls,    // NX_LEAN_CALLS
     StillLight,   // NX_STILL_LIGHT
     QuickWake,    // NX_QUICK_WAKE
-    ShowNear,     // NX_SHOW_NEAR
     kCount
 };
 

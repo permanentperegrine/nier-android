@@ -514,7 +514,6 @@ int perf_frame_cap();            // frames a second at most, 0: what the present
 int perf_min_scale();            // NX_NIER_MIN_SCALE in ten thousandths, or the test's
 int perf_map_rate();             // NX_MAP_RATE: how often a second screen's map is drawn, times a second
 bool perf_keep_uploads();        // NX_KEEP_UPLOADS (nvn_kept_uploads.cpp)
-bool perf_show_near();           // NX_SHOW_NEAR
 int perf_skip_hidden();          // NX_SKIP_HIDDEN: 0, 1, or 2 with the shadow maps
 bool perf_clears_v2();           // NX_CLEARS_V2 (nvn_clears.cpp)
 bool perf_trail_off();           // no hang diagnosis for now (nvn_gpu_trail.cpp)

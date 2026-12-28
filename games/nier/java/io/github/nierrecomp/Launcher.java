@@ -167,7 +167,7 @@ public class Launcher extends Activity {
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
-                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_NEAR", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
+                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
             TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_GPU_TRAIL_SPLIT");
@@ -583,10 +583,6 @@ public class Launcher extends Activity {
                 new String[] {"Desactivado", "Activado (menos trabajo; algo que aparece puede verse unos fotogramas tarde)",
                         "Activado, también en las sombras"},
                 new String[] {"Off", "On (less work; something coming into view may show a few frames late)", "On, in shadows too"}, 0));
-        options.add(new Option("NX_SHOW_NEAR", "Al aparecer objetos ocultos, dibujar menos (experimental)",
-                "Draw less when hidden objects appear (experimental)", new String[] {"0", "1"},
-                new String[] {"Desactivado (se dibuja todo por un momento)", "Activado (solo lo que está cerca; menos tirones al mover la cámara)"},
-                new String[] {"Off (everything is drawn for a moment)", "On (only what is near them; fewer dips as the camera moves)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
@@ -634,11 +630,11 @@ public class Launcher extends Activity {
                 new String[] {"Off", "On (more heat and battery use)"}, 0));
         options.add(new Option("NX_PERF_TEST", "Prueba de rendimiento", "Performance test", new String[] {"0", "1", "2", "3", "4"},
                 new String[] {"Desactivada", "Velocidad (alterna ajustes cada 8 s y los mide en el registro)",
-                        "Consumo (alterna «dibujar menos al aparecer objetos» cada 12 s y mide el consumo; muévete, sin cargador)",
+                        "Consumo (desactiva una mejora distinta cada 12 s y mide el consumo; quieto y sin cargador)",
                         "Parpadeo (busca qué se pierde en fotogramas sueltos; quédate quieto donde parpadea)",
                         "General (no cambia nada; marcar un momento graba 20 s de lo que hacen los hilos)"},
                 new String[] {"Off", "Speed (switches settings every 8 s and measures them in the log)",
-                        "Power (switches \"Draw less when hidden objects appear\" every 12 s and measures it; keep moving, on battery)",
+                        "Power (turns another improvement off every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes nothing; marking a moment records what the threads do for 20 s)"}, 0));
         options.add(new Option(DEVELOPER, "Mostrar las pruebas de rendimiento y los ajustes para comparar", "Show performance tests and settings to compare",
