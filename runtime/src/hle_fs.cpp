@@ -4,6 +4,7 @@
 //   cache: -> private/user/cache<index>
 #include <cctype>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -347,7 +348,12 @@ void Unmount(CPU& c) {
     c.x[0] = kOk;
 }
 
-void Commit(CPU& c) { c.x[0] = kOk; }
+std::atomic<void (*)(CPU&)> g_on_commit{nullptr};
+
+void Commit(CPU& c) {
+    if (const auto fn = g_on_commit.load(std::memory_order_relaxed)) fn(c);
+    c.x[0] = kOk;
+}
 void EnableGlobalFileDataCache(CPU& c) { c.x[0] = kOk; }
 void DisableGlobalFileDataCache(CPU& c) { c.x[0] = kOk; }
 
@@ -773,6 +779,8 @@ void DeleteDirectoryRecursively(CPU& c) {
 }
 
 }  // namespace
+
+void on_save_commit(void (*fn)(CPU&)) { g_on_commit = fn; }
 
 NX_HLE("_ZN2nn2fs22QueryMountRomCacheSizeEPm", QueryMountRomCacheSize);
 NX_HLE("_ZN2nn2fs8MountRomEPKcPvm", MountRom);
