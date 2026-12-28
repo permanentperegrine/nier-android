@@ -85,7 +85,6 @@ struct PowerStep {
 constexpr PowerStep kPower[] = {
     {.name = "0: distant objects as the game has them (NX_FAR_DETAIL=0)", .far = 0},
     {.name = "1: distant objects simpler sooner (NX_FAR_DETAIL=1)", .far = 1},
-    {.name = "2: much sooner (NX_FAR_DETAIL=2)", .far = 2},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -286,9 +285,8 @@ FarDetail& far_detail() {
 // The game's threads read them at any moment: a frame may have some of either.
 static void set_far_detail() {
     FarDetail& f = far_detail();
-    const int how = perf_far_detail();
     __atomic_store_n(&f.counting, uint32_t(test_on()), __ATOMIC_RELAXED);
-    float size = how == 2 ? 0.45f : how == 1 ? 0.6f : 1.0f, from = 25.0f;
+    float size = perf_far_detail() ? 0.6f : 1.0f, from = 25.0f;
     __atomic_store(&f.from, &from, __ATOMIC_RELAXED);
     __atomic_store(&f.size, &size, __ATOMIC_RELAXED);
 }

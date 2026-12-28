@@ -16,6 +16,6 @@ struct FarDetail {
 static_assert(sizeof(FarDetail) == 36);
 
 FarDetail& far_detail();  // the one in use
-int perf_far_detail();    // 0 the game's, 1 sooner, 2 much sooner
+int perf_far_detail();    // 0 the game's, 1 sooner
 
 }  // namespace nx::nvn
