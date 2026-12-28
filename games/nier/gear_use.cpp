@@ -40,6 +40,33 @@ std::atomic<uint64_t> g_until{0}, g_pressed_at{0};
 uint64_t g_held = 0;  // the player's object while a button is added there
 uint32_t g_button = 0;
 
+// The game answers its button with a box on its screen that says which pod is out, the panel already does. The player's work
+// leaves word for the box, kSayPod; kPodBox is the work of each frame of what shows it. A pod that came out without the
+// button is no news there once kPodSaid is that one.
+constexpr uint64_t kPodBox = 0x6fb4f0;
+constexpr uint64_t kPodToSay = 0x12bcad8, kSayPod = 0x12bcae8, kPodSaid = 0x12c3e60;  // the addresses of these numbers
+constexpr uint32_t kBox = 0xa0, kShown = 0x90, kShows = 0x9c;  // in that object: the pods' box; in the box: whether it is there
+constexpr uint64_t kAnswer = 3;  // frames after the button in which word may come
+uint64_t g_pod_box = 0;
+std::atomic<bool> g_no_box{false};  // the last button was ours, and no word has come
+
+void box_hook(CPU& c) {
+    if (g_no_box.load(std::memory_order_acquire)) {
+        const uint64_t say = ld<uint64_t>(g_base + kSayPod), box = ld<uint64_t>(c.x[0] + kBox);
+        if (g_frame.load(std::memory_order_relaxed) > g_pressed_at.load(std::memory_order_relaxed) + kAnswer) {
+            g_no_box.store(false, std::memory_order_relaxed);
+        } else if (ld<uint32_t>(say)) {
+            // One that is there already, from the controller, is to say the new pod.
+            if (box && !ld<uint32_t>(box + kShown) && !ld<uint32_t>(box + kShows)) {
+                st<uint32_t>(ld<uint64_t>(g_base + kPodSaid), ld<uint32_t>(ld<uint64_t>(g_base + kPodToSay)));
+                st<uint32_t>(say, 0);
+            }
+            g_no_box.store(false, std::memory_order_relaxed);
+        }
+    }
+    call(c, g_pod_box);
+}
+
 void buttons_hook(CPU& c) {
     const uint64_t who = c.x[0], back = c.x[30];
     call(c, g_buttons_read);
@@ -60,6 +87,7 @@ void buttons_hook(CPU& c) {
     st<uint32_t>(who + kPressed, pressed | button);
     g_held = who, g_button = button;
     g_pressed_at.store(frame, std::memory_order_relaxed);
+    g_no_box.store(g_pod_box != 0, std::memory_order_release);
 }
 
 void run(CPU& c, uint64_t fn, uint64_t a, uint64_t b = 0) {
@@ -142,6 +170,8 @@ void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word) 
     g_heal = g_base && heal_code_known(word);
     if (g_base && pod_code_known(word)) g_buttons_read = hook_function(base + kButtonsRead, buttons_hook);
     log("live: another pod %s from the panel", g_buttons_read ? "can be taken" : "cannot be taken");
+    if (g_buttons_read && pod_box_known(word)) g_pod_box = hook_function(base + kPodBox, box_hook);
+    if (g_buttons_read && !g_pod_box) log("live: the game shows its own box for a pod taken from the panel");
     if (sounds_code_known(word)) g_sounds_base = base;
     else log("live: no menu sounds for the panel");
     if (!g_heal) log("live: healing items are used from the panel without their light");
