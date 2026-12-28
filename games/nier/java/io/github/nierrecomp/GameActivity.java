@@ -125,6 +125,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         if (displays != null) displays.unregisterDisplayListener(this);
         close();
         closeMenu();
+        if (recording != null) recording.stop();
         super.onStop();
     }
 
@@ -193,6 +194,77 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         w.setGravity(Gravity.TOP | Gravity.END);
         d.show();
         menu = d;
+    }
+
+    // Both screens in one video (BothScreens): the button in the menu, Android's questions, then its service, then the start.
+    private static final int ASK_SOUND = 71, ASK_CAPTURE = 72;
+    private BothScreens recording;
+
+    boolean isRecording() { return recording != null; }
+
+    boolean canRecord() { return second != null; }
+
+    void toggleRecording() {
+        closeMenu();
+        if (recording != null) {
+            recording.stop();
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) askCapture();
+        else requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, ASK_SOUND);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        super.onRequestPermissionsResult(request, names, results);
+        if (request == ASK_SOUND && results.length > 0) askCapture();  // without the permission: no sound
+    }
+
+    private void askCapture() {
+        startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class).createScreenCaptureIntent(), ASK_CAPTURE);
+    }
+
+    @Override
+    protected void onActivityResult(int request, final int result, final android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != ASK_CAPTURE || result != RESULT_OK || data == null || recording != null) return;
+        BothScreens.Permit.ready = new Runnable() {
+            @Override
+            public void run() { record(result, data); }
+        };
+        startForegroundService(new android.content.Intent(this, BothScreens.Permit.class));
+    }
+
+    private void record(int result, android.content.Intent data) {
+        String says = null;
+        try {
+            if (second == null || second.getWindow() == null) throw new java.io.IOException(Lang.t("no hay segunda pantalla", "there is no second screen"));
+            File dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+            File file = new File(dir, new java.text.SimpleDateFormat("'nier-both-screens-'yyyyMMdd-HHmmss'.mp4'", java.util.Locale.ROOT)
+                    .format(new java.util.Date()));
+            BothScreens r = new BothScreens(getSystemService(android.media.projection.MediaProjectionManager.class).getMediaProjection(result, data),
+                    second.getWindow(), file, new BothScreens.Done() {
+                @Override
+                public void run(File file, String problem) { recorded(file, problem); }
+            });
+            r.start(this, checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED);
+            recording = r;
+        } catch (java.io.IOException | RuntimeException e) {
+            Log.w(TAG, "both screens", e);
+            Live.log("both screens: not started: " + e);
+            stopService(new android.content.Intent(this, BothScreens.Permit.class));
+            says = Lang.f("No se pudo grabar: %s", "Could not record: %s", String.valueOf(e.getMessage()));
+        }
+        if (says != null) android.widget.Toast.makeText(this, says, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private void recorded(File file, String problem) {
+        recording = null;
+        stopService(new android.content.Intent(this, BothScreens.Permit.class));
+        android.media.MediaScannerConnection.scanFile(getApplicationContext(), new String[] {file.getPath()}, null, null);
+        android.widget.Toast.makeText(getApplicationContext(), problem == null
+                ? Lang.f("Vídeo guardado en Descargas/%s", "Video saved to Download/%s", file.getName())
+                : Lang.f("La grabación falló: %s", "The recording failed: %s", problem), android.widget.Toast.LENGTH_LONG).show();
     }
 
     private void closeMenu() {

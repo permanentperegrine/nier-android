@@ -105,6 +105,20 @@ final class GameMenu extends ScrollView {
             showTest(Live.testMode(), "");
         }
 
+        if (getContext() instanceof GameActivity && ((GameActivity) getContext()).canRecord()) {
+            final GameActivity game = (GameActivity) getContext();
+            LinearLayout row = row();
+            row.setPadding(0, 2 * unit, 0, 0);
+            TextView record = button(game.isRecording() ? t("Parar la grabación", "Stop recording") : t("Grabar las dos pantallas", "Record both screens"));
+            paint(record, game.isRecording());
+            record.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) { game.toggleRecording(); }
+            });
+            row.addView(record, wide());
+            list.addView(row);
+        }
+
         LinearLayout more = row();
         final TextView export = button(t("Exportar registros", "Export logs"));
         final TextView done = text("", 2.8f, INK);

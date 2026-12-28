@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- Recording both screens into one video (BothScreens.java). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Vulkan 1.1: the mid-range GPUs the runtime targets (Adreno 610, PowerVR BXM) have nothing newer. -->
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
@@ -68,6 +72,10 @@
             android:authorities="io.github.nierrecomp.logprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <service
+            android:name=".BothScreens$Permit"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <!-- Prepares the game once: writes the base game with update 1.0.3 to the data folder and translates its shaders
              (libnierimport.so with libspirvharness.so, the shader translator). Its own process, so the translator's
              runtime never shares the game's. -->
