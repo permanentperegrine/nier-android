@@ -14,7 +14,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * What the launcher is made of, in the look of the game's menu that the second screen has too (SecondScreen.Panel, whose colours
+ * What the launcher and the settings during play (GameMenu) are made of, in the look of the game's menu that the second screen has too (SecondScreen.Panel, whose colours
  * and grid these are): the paper with its circles, the patterned line, the tabs, the large title and the bars.
  */
 final class MenuLook {
@@ -40,10 +40,22 @@ final class MenuLook {
         return v;
     }
 
-    private static void size(TextView v, float sp) {
+    static void size(TextView v, float sp) {
         Context c = v.getContext();
         android.util.DisplayMetrics m = c.getResources().getDisplayMetrics();
         v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sp * m.scaledDensity * unit(c) / m.density);
+    }
+
+    /** Gives these names the largest size, from `sp` down, at which each has enough with `room` (pixels). */
+    static void fit(java.util.List<TextView> names, float room, float sp, float smallest) {
+        boolean fits = false;
+        for (float size = sp; !fits && size >= smallest; size -= 0.25f) {  // step by step: a text's width does not follow its size exactly
+            fits = true;
+            for (TextView v : names) {
+                size(v, size);
+                fits &= Math.ceil(v.getPaint().measureText(v.getText().toString())) <= room;
+            }
+        }
     }
 
     /** Content on the paper, below the grid. It keeps clear of the system's bars and of a camera in the screen. */
@@ -180,20 +192,75 @@ final class MenuLook {
         }
     }
 
+    /** The tabs of a narrow panel, in rows: all of the same width, with names of the same size. */
+    static final class TabRows extends LinearLayout {
+        private static final int ACROSS = 3, GAP = 5;
+        private static final float SIZE = 12, SMALLEST = 7;
+        private final java.util.List<TextView> tabs = new java.util.ArrayList<>();
+        private final float high;
+        private LinearLayout row;
+        private int fitted = -1;
+
+        /** @param high of a tab, in dp */
+        TabRows(Context c, float high) {
+            super(c);
+            this.high = high;
+            setOrientation(VERTICAL);
+        }
+
+        TextView add(String name) {
+            float u = unit(getContext());
+            boolean first = tabs.size() % ACROSS == 0;
+            if (first) {
+                row = new LinearLayout(getContext());
+                LayoutParams p = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                p.topMargin = tabs.isEmpty() ? 0 : Math.round(GAP * u);
+                addView(row, p);
+            }
+            Tab v = new Tab(getContext(), name, 0, 0, 22, 2);
+            v.setLetterSpacing(0);
+            LayoutParams p = new LayoutParams(0, Math.round(high * u), 1);
+            p.leftMargin = first ? 0 : Math.round(GAP * u);
+            row.addView(v, p);
+            tabs.add(v);
+            return v;
+        }
+
+        void open(int which) {
+            for (int k = 0; k < tabs.size(); k++) tabs.get(k).setSelected(k == which);
+        }
+
+        @Override
+        protected void onMeasure(int w, int h) {
+            int wide = MeasureSpec.getSize(w);
+            if (wide != fitted) {
+                fitted = wide;
+                float u = unit(getContext());
+                fit(tabs, (wide - (ACROSS - 1) * GAP * u) / ACROSS - 25 * u, SIZE, SMALLEST);
+            }
+            super.onMeasure(w, h);
+        }
+    }
+
     private static final class Tab extends TextView {
         static final int LEFT = 27, RIGHT = 6;  // dp beside the name; the mark is on the left
         private final Paint fill = new Paint();
-        private final float u;
+        private final float u, above, below, mark;  // the last three in dp
 
-        Tab(Context c, String name) {
+        Tab(Context c, String name) { this(c, name, Tabs.TOP, Tabs.BOTTOM, LEFT, RIGHT); }
+
+        Tab(Context c, String name, int above, int below, int left, int right) {
             super(c);
             u = unit(c);
+            this.above = above;
+            this.below = below;
+            mark = left / 3f;
             setText(name);
             setLetterSpacing(0.02f);
             setSingleLine();
             setEllipsize(TextUtils.TruncateAt.END);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(Math.round(LEFT * u), Math.round(Tabs.TOP * u), Math.round(RIGHT * u), Math.round(Tabs.BOTTOM * u));
+            setPadding(Math.round(left * u), Math.round(above * u), Math.round(right * u), Math.round(below * u));
             setTextColor(INK);
             setFocusable(true);
             setDefaultFocusHighlightEnabled(false);
@@ -221,7 +288,7 @@ final class MenuLook {
         @Override
         protected void onDraw(Canvas c) {
             boolean on = isSelected();
-            float top = Tabs.TOP * u, bottom = getHeight() - Tabs.BOTTOM * u, mid = (top + bottom) / 2, half = 5 * u;
+            float top = above * u, bottom = getHeight() - below * u, mid = (top + bottom) / 2, half = Math.min(5, mark * 0.6f) * u;
             fill.setColor(on ? INK : isPressed() ? PICKED : BAR);
             c.drawRect(0, top, getWidth(), on ? getHeight() : bottom, fill);
             if (isFocused()) {
@@ -229,21 +296,24 @@ final class MenuLook {
                 c.drawRect(0, top - 4.5f * u, getWidth(), top - 3 * u, fill);
             }
             fill.setColor(on ? PAPER : INK);
-            c.drawRect(9 * u, mid - half, 9 * u + 2 * half, mid + half, fill);
+            c.drawRect(mark * u, mid - half, mark * u + 2 * half, mid + half, fill);
             super.onDraw(c);
         }
     }
 
     /** The large title with its shadow, in the game's letters where they have all that it needs. */
     static final class Title extends View {
-        private static final float HEIGHT = 30, SHADOW = 0.18f;
+        private static final float SHADOW = 0.18f;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float u;
+        private final float u, high;  // high: a letter, in dp
         private String word = "";
         private Lettering letters;
 
-        Title(Context c) {
+        Title(Context c) { this(c, 30); }
+
+        Title(Context c, float high) {
             super(c);
+            this.high = high;
             u = unit(c);
             fill.setLetterSpacing(0.12f);
         }
@@ -252,20 +322,21 @@ final class MenuLook {
             word = name.toUpperCase(java.util.Locale.getDefault());
             setContentDescription(name);
             letters = null;
+            requestLayout();
             invalidate();
         }
 
         // With what is above a capital (an accent) and the shadow below.
         @Override
         protected void onMeasure(int w, int h) {
-            setMeasuredDimension(MeasureSpec.getSize(w), Math.round((HEIGHT * (1 + SHADOW) + (Lettering.accented(word) ? 9 : 0) + 1) * u));
+            setMeasuredDimension(MeasureSpec.getSize(w), Math.round((high * (1 + SHADOW) + (Lettering.accented(word) ? 0.3f * high : 0) + 1) * u));
         }
 
         @Override
         protected void onDraw(Canvas c) {
-            float shadow = HEIGHT * SHADOW * u, wide = getWidth() - shadow, foot = getHeight() - shadow - u;
+            float shadow = high * SHADOW * u, wide = getWidth() - shadow, foot = getHeight() - shadow - u;
             if (Lettering.has(word)) {
-                if (letters == null) letters = new Lettering(new String[] {word}, HEIGHT * u, wide, 11, 50);
+                if (letters == null) letters = new Lettering(new String[] {word}, high * u, wide, 11, 50);
                 c.translate(shadow, foot + shadow);
                 fill.setColor(BAR);
                 c.drawPath(letters.words[0], fill);
@@ -274,8 +345,8 @@ final class MenuLook {
                 c.drawPath(letters.words[0], fill);
                 return;
             }
-            fill.setTextSize(HEIGHT * u);
-            fill.setTextSize(HEIGHT * u * Math.min(1, wide / fill.measureText(word)));
+            fill.setTextSize(high * u);
+            fill.setTextSize(high * u * Math.min(1, wide / fill.measureText(word)));
             fill.setColor(BAR);
             c.drawText(word, shadow / 2, foot + shadow / 2, fill);
             fill.setColor(INK);
@@ -356,7 +427,7 @@ final class MenuLook {
             if (kind == HEAD) return isFocused() || isPressed() ? BAR : 0;
             if (kind == STRONG) return isPressed() ? PICKED : INK;
             if (isPressed()) return INK;
-            if (isSelected()) return kind == CHOICE ? INK : PICKED;
+            if (isSelected()) return kind == ROW ? PICKED : INK;
             return kind == BUTTON && isFocused() ? PICKED : BAR;
         }
 
@@ -377,8 +448,8 @@ final class MenuLook {
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(back);
             if (back != 0) c.drawRect(0, top, w, bottom, fill);
-            // Framed: the setting that the choices are of, and with a gamepad what it is on.
-            if (isFocused() || kind == ROW && isSelected() && isInTouchMode()) {
+            // Framed: the setting that the choices are of, and with a gamepad what it is on. Activated: framed at any time.
+            if (isFocused() || kind == ROW && isSelected() && (isInTouchMode() || isActivated())) {
                 fill.setColor(INK);
                 c.drawRect(0, 0.5f * u, w, 1.9f * u, fill);
                 c.drawRect(0, getHeight() - 1.9f * u, w, getHeight() - 0.5f * u, fill);

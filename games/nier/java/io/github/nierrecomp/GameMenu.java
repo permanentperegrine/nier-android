@@ -1,26 +1,29 @@
 package io.github.nierrecomp;
 
 import android.content.Context;
-import android.graphics.Typeface;
-import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * The port's settings during play, on a swipe from the right edge of the screen or on Back (GameActivity), in the corner of the game's screen: the performance test, one tap for each and only
- * for this session (the next start has the launcher's again), the export of the logs, the way back to the launcher, and the launcher's settings in its categories,
- * all of them listed and one open at a time; those that do not change at once (runtime nvn_live_settings.h) say so. They go into config.txt as from the launcher.
- * The tests are there only when the debug category shows them (Launcher.DEVELOPER). The game goes on meanwhile.
+ * The port's settings during play, on a swipe from the right edge of the screen or on Back (GameActivity): a panel at the
+ * right of the game's screen, in the look of the launcher (MenuLook) and with its tabs. The first tab has what is changed most
+ * during play. Touching a setting shows its choices below it; those that do not change at once (runtime nvn_live_settings.h)
+ * come after the others and say so. They go into config.txt as from the launcher. The performance tests, one tap for each and only
+ * for this session (the next start has the launcher's again), are in the first tab, only when the debug settings show them
+ * (Launcher.DEVELOPER). Below all of it is the way back to the launcher. The game goes on meanwhile.
  */
-final class GameMenu extends ScrollView {
-    private static final int PAPER = SecondScreen.Panel.PAPER, BAR = SecondScreen.Panel.BAR, INK = SecondScreen.Panel.INK;
+final class GameMenu extends FrameLayout {
+    private static final int INK = MenuLook.INK;
     private static final String TEST = "NX_PERF_TEST";
     // Those of nvn_live_settings.cpp that the launcher has. The rest are for the next start.
     private static final List<String> LIVE = java.util.Arrays.asList("NX_FPS_CAP", "NX_SHADOWS", "NX_NIER_MIN_SCALE", "NX_UPSCALE",
@@ -33,155 +36,267 @@ final class GameMenu extends ScrollView {
     private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
+    private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", "NX_FPS_CAP", "NX_UPSCALE",
+            "NX_NIER_MIN_SCALE", "NX_SHADOWS", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
+    private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, Launcher.PERFORMANCE, Launcher.CONTROLS,
+            Launcher.SECOND_SCREEN, Launcher.GAME};
+    private static final float WIDE = 372, LOW = 450;  // dp: the panel, and a screen that has less room than others
+
     private final Runnable close, launcher;
+    private final MenuLook.TabRows tabs;
+    private final MenuLook.Title title;
     private final LinearLayout list;
-    private final TextView[] tests = new TextView[EN.length];
+    private final ScrollView scroll;
+    private final TextView warning;
+    private final MenuLook.Bar leave;
+    private final List<MenuLook.Bar> tests = new ArrayList<>();
+    private final Map<String, String> notes = new HashMap<>();  // what came of a choice, by the setting's key
     private Launcher.Option test;
-    private TextView about;
-    private final int unit;     // a hundredth of the screen's shorter side, in pixels
-    static final int WIDE = 80;  // units
-    private Launcher.Category open;  // its settings are unfolded
+    private TextView about, done;
+    private int tab;
+    private Object open;        // the setting whose choices are shown (its key)
+    private View last;          // of those choices
+    private Object fold;        // the category that is unfolded below a tab's own
+    private boolean leaving;    // the launcher was asked for once
     private static boolean exporting;
 
-    GameMenu(Context c, int unit, Runnable close, Runnable launcher) {
-        super(c);
-        this.unit = unit;
+    /** @param width of the game's screen in pixels, @param height as well */
+    GameMenu(Context c, int width, int height, Runnable close, Runnable launcher) {
+        super(scaled(c, width, height));
         this.close = close;
         this.launcher = launcher;
-        setBackgroundColor(PAPER);
+        c = getContext();
         setClickable(true);  // nothing behind it gets a touch
+        boolean low = height < px(LOW);
+        LinearLayout all = new LinearLayout(c);
+        all.setOrientation(LinearLayout.VERTICAL);
+
+        tabs = new MenuLook.TabRows(c, low ? 27 : 30);
+        for (int k = 0; k < TABS.length; k++) {
+            final int which = k;
+            tabs.add(t(TABS[k].es, TABS[k].en)).setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) { openTab(which); }
+            });
+        }
+        all.addView(tabs, across(14, low ? 9 : 12, 14, low ? 7 : 10));
+        all.addView(new MenuLook.Ornament(c));
+        title = new MenuLook.Title(c, low ? 17 : 21);
+        all.addView(title, across(14, low ? 1 : 6, 14, low ? 2 : 5));
         list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
-        addView(list);
-        fill();
+        scroll = MenuLook.scroll(c, list);
+        LinearLayout.LayoutParams p = across(14, 0, 4, 4);
+        p.height = 0;
+        p.weight = 1;
+        all.addView(scroll, p);
+
+        View line = new View(c);
+        line.setBackgroundColor(INK);
+        p = across(14, 0, 14, 0);
+        p.height = Math.max(1, px(1.3f));
+        all.addView(line, p);
+        warning = MenuLook.text(c, "", 12, INK);
+        all.addView(warning, across(14, 4, 14, 0));
+        LinearLayout foot = new LinearLayout(c);
+        leave = new MenuLook.Bar(c, MenuLook.Bar.BUTTON, 14, low ? 30 : 34);
+        foot.addView(leave, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        leave.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (leaving) GameMenu.this.launcher.run();
+                else leaving(true);
+            }
+        });
+        MenuLook.Bar x = new MenuLook.Bar(c, MenuLook.Bar.STRONG, 14, low ? 30 : 34);
+        x.set(t("Cerrar", "Close"), "");
+        x.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) { GameMenu.this.close.run(); }
+        });
+        p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT);
+        p.leftMargin = px(8);
+        x.setMinimumWidth(px(90));
+        foot.addView(x, p);
+        all.addView(foot, across(14, 0, 14, low ? 2 : 5));
+
+        addView(MenuLook.page(c, all));
+        View edge = new View(c);  // against the game's picture
+        edge.setBackgroundColor(INK);
+        addView(edge, new LayoutParams(Math.max(1, px(1.4f)), LayoutParams.MATCH_PARENT));
+        openTab(0);
+    }
+
+    /** How wide the panel wants to be, in pixels. */
+    int wide() { return px(WIDE); }
+
+    // As large as the launcher, but smaller where the panel would take much more than two fifths of the screen, or where it is very low.
+    private static Context scaled(Context c, int width, int height) {
+        float unit = MenuLook.unit(c), by = Math.min(width * 0.41f / WIDE, height / 400f) / unit;
+        if (by >= 1) return c;
+        android.content.res.Configuration to = new android.content.res.Configuration(c.getResources().getConfiguration());
+        to.densityDpi = Math.max(80, (int) (to.densityDpi * by));
+        return c.createConfigurationContext(to);
     }
 
     private static String t(String es, String en) { return Lang.t(es, en); }
 
     private static File file() { return new File(Launcher.dataDir(), "config.txt"); }
 
+    private int px(float dp) { return Math.round(dp * MenuLook.unit(getContext())); }
+
+    private LinearLayout.LayoutParams across(float left, float top, float right, float bottom) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.setMargins(px(left), px(top), px(right), px(bottom));
+        return p;
+    }
+
+    private void openTab(int which) {
+        tab = which;
+        open = fold = null;
+        tabs.open(which);
+        title.set(t(TABS[which].es, TABS[which].en));
+        leaving(false);
+        fill();
+        scroll.scrollTo(0, 0);
+    }
+
+    // What is only in the launcher, which is skipped by default. The first tap asks: the game ends with it.
+    private void leaving(boolean on) {
+        leaving = on;
+        leave.setSelected(on);
+        leave.set(on ? t("Cerrar el juego y abrir el lanzador", "Close the game and open the launcher") : t("Abrir el lanzador", "Open the launcher"), "");
+        warning.setText(on ? t("Lo que no hayas guardado se pierde. Toca otra vez para seguir.", "What you have not saved is lost. Tap again to go on.") : "");
+        warning.setVisibility(on ? VISIBLE : GONE);
+    }
+
     private void fill() {
         list.removeAllViews();
-        list.setPadding(3 * unit, 2 * unit, 3 * unit, 3 * unit);
+        tests.clear();
+        last = null;
         Map<String, String> config = Launcher.readConfig(file());
-        final boolean developer = Launcher.developer(config);
+        boolean developer = Launcher.developer(config);
         List<Launcher.Option> options = new ArrayList<>();
         for (Launcher.Option o : Launcher.allOptions()) {
             o.pick(config.get(o.key));
             if (o.key.equals(TEST)) test = o;
             if (!LEFT_OUT.contains(o.key) && (developer || !Launcher.FOR_DEVELOPERS.contains(o.key))) options.add(o);
         }
-
-        LinearLayout head = row();
-        head.addView(text(t("Ajustes del port", "Port settings"), 4, INK), wide());
-        TextView x = button(t("Cerrar", "Close"));
-        x.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) { close.run(); }
-        });
-        head.addView(x);
-        list.addView(head);
-
-        if (developer) {
-            heading(t("Prueba de rendimiento (solo esta sesión)", "Performance test (this session only)"));
-            LinearLayout row = row();
-            for (int k = 0; k < tests.length; k++) {
-                final int mode = k;
-                tests[k] = button(t(ES[k], EN[k]));
-                tests[k].setPadding(0, 0, 0, 0);
-                tests[k].setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 3 * unit);
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, 11 * unit, 1);
-                if (k > 0) p.leftMargin = unit;
-                row.addView(tests[k], p);
-                tests[k].setOnClickListener(new OnClickListener() {
-                    @Override
-                    public void onClick(View v) { pickTest(mode); }
-                });
-            }
-            list.addView(row);
-            about = text("", 2.8f, INK);
-            about.setPadding(0, unit, 0, 0);
-            list.addView(about);
-            showTest(Live.testMode(), "");
+        Launcher.Category c = TABS[tab];
+        List<Launcher.Option> mine = c.of(options);
+        if (c == QUICK && !secondScreen())
+            for (Launcher.Option o : c.of(options)) if (o.key.equals("NX_HIDE_MINIMAP")) mine.remove(o);
+        settings(mine);
+        if (c == QUICK && developer) {
+            tests();
+            export();
         }
-
-        LinearLayout more = row();
-        final TextView export = button(t("Exportar registros", "Export logs"));
-        final TextView done = text("", 2.8f, INK);
-        export.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) { export(done); }
-        });
-        more.addView(export, wide());
-        more.setPadding(0, 2 * unit, 0, 0);
-        list.addView(more);
-        list.addView(done);
-        launcherRow();
-
-        for (Launcher.Category c : Launcher.CATEGORIES) {
-            category(c);
-            if (c != open) continue;
-            for (Launcher.Option o : c.of(options)) setting(o, LIVE.contains(o.key));
+        if (c == Launcher.PERFORMANCE) fold(Launcher.ADVANCED, options);
+        if (c == Launcher.GAME) {
+            fold(Launcher.TESTS, options);
+            if (!developer) export();
+            list.addView(MenuLook.text(getContext(), t("Las partidas, los mods, el driver de GPU, los archivos del juego y la posición de los controles están en el lanzador.",
+                    "Saves, mods, the GPU driver, the game's files and the position of the controls are in the launcher."), 12, INK), across(0, 8, 0, 4));
         }
     }
 
-    // What is only in the launcher, which is skipped by default. The first tap asks: the game ends with it.
-    private void launcherRow() {
-        LinearLayout row = row();
-        row.setPadding(0, 2 * unit, 0, 0);
-        final TextView open = button(t("Abrir el lanzador", "Open the launcher"));
-        row.addView(open, wide());
-        list.addView(row);
-        final TextView says = text(t("Ahí están las partidas, los mods, el driver de GPU, los archivos del juego y la posición de los controles.",
-                "Saves, mods, the GPU driver, the game's files and the position of the controls are there."), 2.8f, INK);
-        list.addView(says);
-        open.setOnClickListener(new OnClickListener() {
-            private boolean asked;
+    private boolean secondScreen() {
+        android.hardware.display.DisplayManager m = (android.hardware.display.DisplayManager) getContext().getSystemService(Context.DISPLAY_SERVICE);
+        return m != null && m.getDisplays().length > 1;
+    }
 
+    // Those that change at once, then the others.
+    private void settings(List<Launcher.Option> of) {
+        for (Launcher.Option o : of) if (atOnce(o)) setting(o);
+        boolean first = true;
+        for (Launcher.Option o : of) {
+            if (atOnce(o)) continue;
+            if (first) heading(t("Desde el próximo inicio del juego", "From the next start of the game"));
+            first = false;
+            setting(o);
+        }
+    }
+
+    private static boolean live(Launcher.Option o) { return LIVE.contains(o.key); }
+
+    // The debug switch is only for what this menu shows.
+    private static boolean atOnce(Launcher.Option o) { return live(o) || o.key.equals(Launcher.DEVELOPER); }
+
+    private void fold(final Launcher.Category c, List<Launcher.Option> options) {
+        MenuLook.Bar b = new MenuLook.Bar(getContext(), MenuLook.Bar.HEAD, 14, 32);
+        b.set(t(c.es, c.en), "");
+        b.setActivated(fold == c);
+        b.setTag(c);
+        b.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (asked) {
-                    launcher.run();
-                    return;
-                }
-                asked = true;
-                open.setText(t("Cerrar el juego y abrir el lanzador", "Close the game and open the launcher"));
-                paint(open, true);
-                says.setText(t("Lo que no hayas guardado se pierde. Toca otra vez para seguir.",
-                        "What you have not saved is lost. Tap again to go on."));
+                fold = fold == c ? null : c;
+                open = null;
+                fillAround(v);
             }
         });
+        list.addView(b, across(0, 0, 0, 0));
+        if (fold == c) settings(c.of(options));
     }
 
-    private void category(final Launcher.Category c) {
-        final TextView v = text((c == open ? "\u25BE  " : "\u25B8  ") + t(c.es, c.en), 3.6f, INK);
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setGravity(Gravity.CENTER_VERTICAL);
-        v.setMinHeight(9 * unit);
-        LinearLayout.LayoutParams p = wideRow();
-        p.topMargin = unit;
-        list.addView(v, p);
-        v.setTag(c);
-        v.setOnClickListener(new OnClickListener() {
+    /** Fills the list again. What was touched stays where it is, unless what is now below it needs the room. */
+    private void fillAround(View touched) {
+        final Object tag = touched.getTag();
+        final int before = touched.getTop() - scroll.getScrollY();
+        leaving(false);
+        fill();
+        scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
-            public void onClick(View was) {
-                final int before = was.getTop() - getScrollY();
-                open = c == open ? null : c;
-                fill();
-                final View now = list.findViewWithTag(c);
-                now.addOnLayoutChangeListener(new OnLayoutChangeListener() {  // the finger stays on it
-                    @Override
-                    public void onLayoutChange(View v, int l, int top, int r, int b, int ol, int ot, int or, int ob) {
-                        v.removeOnLayoutChangeListener(this);
-                        final int to = top - before;
-                        post(new Runnable() {
-                            @Override
-                            public void run() { scrollTo(0, to); }
-                        });
-                    }
-                });
+            public boolean onPreDraw() {
+                scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                View now = list.findViewWithTag(tag);
+                if (now == null) return true;
+                int end = tag.equals(open) && last != null ? last.getBottom() : now.getBottom();
+                scroll.scrollTo(0, Math.min(now.getTop(), Math.max(now.getTop() - before, end - scroll.getHeight())));
+                return true;
             }
         });
+        scroll.invalidate();
+    }
+
+    private void tests() {
+        heading(t("Prueba de rendimiento (solo esta sesión)", "Performance test (this session only)"));
+        LinearLayout row = new LinearLayout(getContext());
+        List<TextView> names = new ArrayList<>();
+        for (int k = 0; k < EN.length; k++) {
+            final int mode = k;
+            MenuLook.Bar b = new MenuLook.Bar(getContext(), MenuLook.Bar.BUTTON, 12.5f, 32);
+            b.set(t(ES[k], EN[k]), "");
+            b.setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            p.leftMargin = k == 0 ? 0 : px(4);
+            row.addView(b, p);
+            tests.add(b);
+            names.add(b.name);
+            b.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) { pickTest(mode); }
+            });
+        }
+        MenuLook.fit(names, px((WIDE - 38 - 16) / 5 - 4), 12.5f, 7);
+        list.addView(row, across(0, 0, 0, 0));
+        about = MenuLook.text(getContext(), "", 11.5f, INK);
+        list.addView(about, across(0, 0, 0, 2));
+        showTest(Live.testMode(), "");
+    }
+
+    private void export() {
+        MenuLook.Bar b = new MenuLook.Bar(getContext(), MenuLook.Bar.BUTTON, 14, 32);
+        b.set(t("Exportar registros", "Export logs"), "");
+        done = MenuLook.text(getContext(), "", 12, INK);
+        done.setVisibility(GONE);
+        final TextView says = done;
+        b.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) { export(says); }
+        });
+        list.addView(b, across(0, 0, 0, 0));
+        list.addView(done, across(0, 0, 0, 4));
     }
 
     private void pickTest(int mode) {
@@ -192,11 +307,12 @@ final class GameMenu extends ScrollView {
     }
 
     private void showTest(int on, String problem) {
-        for (int k = 0; k < tests.length; k++) paint(tests[k], k == on);
+        for (int k = 0; k < tests.size(); k++) tests.get(k).setSelected(k == on);
         String says = problem.isEmpty() && on >= 0 && on < test.values.length ? t(test.labelsEs[on], test.labelsEn[on]) : problem;
         if (problem.isEmpty() && (on == 1 || on == 2))
             says += "\n" + t("Mientras tanto decide ella varios de los ajustes de abajo.", "Meanwhile it decides several of the settings below.");
         about.setText(says);
+        about.setVisibility(says.isEmpty() ? GONE : VISIBLE);
     }
 
     // Into a file of its own each time: the ones before may not have been sent yet. The game goes on, so there is no share
@@ -204,6 +320,7 @@ final class GameMenu extends ScrollView {
     private void export(final TextView done) {
         if (exporting) return;
         exporting = true;
+        done.setVisibility(VISIBLE);
         done.setText(t("Exportando...", "Exporting..."));
         final Context app = getContext().getApplicationContext();
         final String name = new java.text.SimpleDateFormat("'nier-log-'yyyyMMdd-HHmmss'.txt'", java.util.Locale.ROOT).format(new java.util.Date());
@@ -230,47 +347,63 @@ final class GameMenu extends ScrollView {
         }.start();
     }
 
-    /** A name with its value below; each tap goes to the next value. */
-    private void setting(final Launcher.Option o, final boolean live) {
-        LinearLayout both = new LinearLayout(getContext());
-        both.setOrientation(LinearLayout.VERTICAL);
-        both.setBackgroundColor(BAR);
-        both.setPadding(2 * unit, unit, 2 * unit, unit);
-        both.setMinimumHeight(10 * unit);
-        both.setGravity(Gravity.CENTER_VERTICAL);
-        both.addView(text(t(o.es, o.en), 3.4f, INK));
-        final TextView value = text(t(o.labelsEs[o.pick], o.labelsEn[o.pick]), 2.8f, INK);
-        value.setTypeface(Typeface.DEFAULT_BOLD);
-        both.addView(value);
-        final boolean shows = o.key.equals(Launcher.DEVELOPER);  // only what is in this menu
-        if (!live && !shows) both.addView(text(t("Cambia con el próximo inicio del juego", "Changes with the next start of the game"), 2.4f, INK));
-        LinearLayout.LayoutParams p = wideRow();
-        p.topMargin = unit;
-        list.addView(both, p);
-        both.setOnClickListener(new OnClickListener() {
+    /** A name with its value. Touched, it shows its choices below it. */
+    private void setting(final Launcher.Option o) {
+        final boolean on = o.key.equals(open);
+        MenuLook.Bar b = new MenuLook.Bar(getContext(), MenuLook.Bar.ROW, 14, 32);
+        b.set(t(o.es, o.en), Launcher.split(t(o.labelsEs[o.pick], o.labelsEn[o.pick]))[0]);
+        b.setSelected(on);
+        b.setActivated(on);
+        b.setTag(o.key);
+        b.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                String before = o.values[o.pick];
-                o.pick = (o.pick + 1) % o.values.length;
-                String says = t(o.labelsEs[o.pick], o.labelsEn[o.pick]);
-                if (shows) {
-                    if (!keep(o)) {
-                        value.setText(says + " " + t("(no se pudo guardar)", "(could not be saved)"));
-                        return;
-                    }
-                    if (o.pick == 0 && Live.testMode() > 0) Live.set(TEST, "0");  // none goes on that nobody could see
-                    fill();
-                    if (o.pick == 1) scrollTo(0, 0);  // to the tests
-                    return;
-                }
-                boolean waits = !live || Live.set(o.key, o.values[o.pick]) != Live.NOW;
-                if (!keep(o)) says += " " + t("(no se pudo guardar)", "(could not be saved)");
-                // The runtime notes what changes at once.
-                if (waits) Live.log("SETTING: " + o.key + " " + before + " -> " + o.values[o.pick] + ", from the next start on");
-                if (waits && live) says += " " + t("(desde el próximo inicio)", "(from the next start)");
-                value.setText(says);
+                open = on ? null : o.key;
+                fillAround(v);
             }
         });
+        list.addView(b, across(0, 0, 0, 0));
+        String note = notes.get(o.key);
+        if (note != null) below(o, MenuLook.text(getContext(), note, 12, INK), 0);
+        if (!on) return;
+        for (int k = 0; k < o.values.length; k++) {
+            final int which = k;
+            String[] says = Launcher.split(t(o.labelsEs[k], o.labelsEn[k]));
+            MenuLook.Bar c = new MenuLook.Bar(getContext(), MenuLook.Bar.CHOICE, 13.5f, 34);
+            c.set(says[0], says[1]);
+            c.setSelected(k == o.pick);
+            c.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    choose(o, which);
+                    fillAround(list.findViewWithTag(o.key));
+                }
+            });
+            below(o, c, k == 0 ? 0 : -4);
+        }
+    }
+
+    // Belongs to the setting above it.
+    private void below(Launcher.Option o, View v, float top) {
+        if (o.key.equals(open)) last = v;
+        list.addView(v, across(14, top, 0, 0));
+    }
+
+    private void choose(Launcher.Option o, int which) {
+        if (which == o.pick) return;
+        String before = o.values[o.pick];
+        o.pick = which;
+        notes.remove(o.key);
+        if (o.key.equals(Launcher.DEVELOPER)) {
+            if (!keep(o)) notes.put(o.key, t("No se pudo guardar", "Could not be saved"));
+            else if (o.pick == 0 && Live.testMode() > 0) Live.set(TEST, "0");  // none goes on that nobody could see
+            return;
+        }
+        boolean waits = !live(o) || Live.set(o.key, o.values[o.pick]) != Live.NOW;
+        if (!keep(o)) notes.put(o.key, t("No se pudo guardar", "Could not be saved"));
+        else if (waits && live(o)) notes.put(o.key, t("Cambia con el próximo inicio del juego", "Changes with the next start of the game"));
+        // The runtime notes what changes at once.
+        if (waits) Live.log("SETTING: " + o.key + " " + before + " -> " + o.values[o.pick] + ", from the next start on");
     }
 
     // The file as it is now, with this one line changed and what follows from it.
@@ -285,42 +418,11 @@ final class GameMenu extends ScrollView {
     }
 
     private void heading(String s) {
-        TextView v = text(s, 3.2f, INK);
-        v.setPadding(0, 4 * unit, 0, unit);
-        list.addView(v);
-    }
-
-    private LinearLayout row() {
-        LinearLayout row = new LinearLayout(getContext());
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        return row;
-    }
-
-    private static LinearLayout.LayoutParams wide() { return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); }
-
-    private static LinearLayout.LayoutParams wideRow() {
-        return new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-    }
-
-    private TextView button(String s) {
-        TextView v = text(s, 3.4f, INK);
-        v.setGravity(Gravity.CENTER);
-        v.setMinHeight(9 * unit);
-        v.setPadding(4 * unit, 0, 4 * unit, 0);
-        paint(v, false);
-        return v;
-    }
-
-    private static void paint(TextView v, boolean on) {
-        v.setBackgroundColor(on ? INK : BAR);
-        v.setTextColor(on ? PAPER : INK);
-    }
-
-    private TextView text(String s, float size, int colour) {
-        TextView v = new TextView(getContext());
-        v.setText(s);
-        v.setTextColor(colour);
-        v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * unit);
-        return v;
+        list.addView(MenuLook.text(getContext(), s, 12.5f, INK), across(0, 6, 0, 2));
+        View line = new View(getContext());
+        line.setBackgroundColor(INK);
+        LinearLayout.LayoutParams p = across(0, 0, 0, 2);
+        p.height = Math.max(1, px(1));
+        list.addView(line, p);
     }
 }

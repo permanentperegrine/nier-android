@@ -119,12 +119,13 @@ a home screen shortcut with a picture of your own.
 chose a value yourself. The launcher still shows after a crash or a start that did not get into the game. To get back to it for saves,
 mods, the GPU driver or the game's files, press **Open the launcher** in the menu below, which has this setting too.
 
-During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in much the same categories,
-in a corner of the game's screen while the game goes on. The logs can be exported to Download from there. The performance test and most of the graphics settings change at once, the others with the next start. If your
+During play, **swipe in from the right edge of the screen** or press **Back** to open these settings in a panel
+at the side of the game's screen, while the game goes on. It has the launcher's tabs, and a first one, **Quick**, with what is changed most during play. Touch a setting to see its choices. In each tab, those that change at once come first,
+the others are below "From the next start of the game". The logs can be exported to Download from **Game and app**. If your
 controller has no minus button, set **Back button in the game** to **Minus button**: Back then opens the game's shortcut menu, and the
 swipe from the right edge still opens these settings.
 
-The performance tests are hidden. **Debug**, in the launcher under **Game and app** and a category of its own in the settings during play, shows them. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
+The performance tests are hidden. **Debug**, under **Game and app** in the launcher and in the settings during play, shows them; during play they and **Export logs** are then in the tab **Quick**. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the
 device's own performance mode where it can be read. The test **General** is there only for this: it changes and measures nothing.
 
