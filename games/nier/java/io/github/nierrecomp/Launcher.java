@@ -1333,10 +1333,16 @@ public class Launcher extends Activity {
             @Override
             String name() { return storageLabel(); }
         });
-        items.add(new Action(t("La otra copia de los archivos del juego", "The other copy of the game's files"), t("Borrar", "Delete"), new Runnable() {
+        items.add(new Action("", t("Borrar", "Delete"), new Runnable() {
             @Override
             public void run() { deleteSpare(); }
         }) {
+            @Override
+            String name() {  // says which one it is: "the other copy" is easily taken for the wrong one
+                return GameStorage.onCard(Launcher.this) ? t("Copia sin usar: almacenamiento interno", "Copy not in use: internal storage")
+                        : t("Copia sin usar: tarjeta SD", "Copy not in use: SD card");
+            }
+
             @Override
             boolean shown() { return hasAccess() && spare() != null; }
         });
@@ -1461,23 +1467,31 @@ public class Launcher extends Activity {
         final boolean internal = spare.equals(GameStorage.internal());
         String title = internal ? t("Borrar la copia del almacenamiento interno", "Delete the copy on internal storage")
                 : t("Borrar la copia de la tarjeta SD", "Delete the copy on the SD card");
-        String other = internal ? GameStorage.sharedWith(this) : null;
-        if (other != null) {
+        if (GameActivity.alive) {  // it may be playing from the one that goes
+            tell(title, t("El juego sigue abierto. Ciérralo antes de borrar la copia.", "The game is still running. Close it before you delete the copy."));
+            return;
+        }
+        String other = GameStorage.sharedWith(this);
+        if (internal && other != null) {
             tell(title, Lang.f("«%s» también está instalada y juega con esos archivos, así que no se borran. Si ya no la necesitas, desinstálala antes. "
                             + "Tus partidas no se pierden: están en la carpeta %s.",
                     "\"%s\" is installed too and plays from those files, so they are not deleted. If you no longer need it, uninstall it first. "
                             + "Your saves are not lost by that: they are in the folder %s.", other, DATA));
             return;
         }
-        new AlertDialog.Builder(this).setTitle(title)
-                .setMessage(t("Libera unos 11 GB. Hazlo cuando hayas jugado un rato desde la otra copia y todo vaya bien. Partidas y ajustes no se tocan.",
-                        "This frees about 11 GB. Do it once you have played from the other copy for a while and everything is fine. Saves and settings are not touched."))
-                .setPositiveButton(t("Borrar", "Delete"), new DialogInterface.OnClickListener() {
+        String text = internal ? t("Esta app juega desde la tarjeta SD. Se borra la copia del almacenamiento interno, lo que libera unos 11 GB. Hazlo cuando hayas jugado un rato desde la tarjeta y todo vaya bien. Partidas y ajustes no se tocan.",
+                "This app plays from the SD card. The copy on internal storage is deleted, which frees about 11 GB. Do it once you have played from the card for a while and everything is fine. Saves and settings are not touched.")
+                : t("Esta app juega desde el almacenamiento interno. Se borra la copia de la tarjeta SD, lo que libera unos 11 GB. Si quieres jugar desde la tarjeta, cancela y elígela antes con «Cambiar». Partidas y ajustes no se tocan.",
+                "This app plays from internal storage. The copy on the SD card is deleted, which frees about 11 GB. If you want to play from the card, cancel and choose it with \"Change\" first. Saves and settings are not touched.");
+        if (other != null) text += "\n\n" + Lang.f("«%s» también está instalada. Si juega desde la tarjeta SD, ya no encontrará el juego ahí.",
+                "\"%s\" is installed too. If it plays from the SD card, it will no longer find the game there.", other);
+        new AlertDialog.Builder(this).setTitle(title).setMessage(text)
+                .setPositiveButton(internal ? t("Borrar del almacenamiento interno", "Delete from internal storage") : t("Borrar de la tarjeta SD", "Delete from SD card"), new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int which) {
                         // The one that is played from must still be there: a card can be taken out while this is asked.
                         File again = spare();
-                        if (again == null || !again.equals(spare)) {
+                        if (again == null || !again.equals(spare) || GameActivity.alive) {
                             refresh();
                             return;
                         }
