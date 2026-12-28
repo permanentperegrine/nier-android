@@ -20,6 +20,9 @@
 // - Wholly outside: left out at once. It is still tested, and a vertex shader that puts pixels on the screen from there is not trusted again.
 // - Part of it came in over an edge since its last test: drawn, until a test has seen that part too.
 // - A cut to another picture: everything is drawn for the next kShowAll submits, before any result says so.
+// NX_SHOW_NEAR=1: when several show up at once only what is near them on the screen is drawn for the next kShowAll submits. Everything is
+// drawn only when kMany or more show up. In the city ruins after the
+// Goliath assault everything was drawn in 12-27% of the frames, ~400 draws more each, in a place where the GPU has nothing to spare.
 // NX_SKIP_HIDDEN=2: also what leaves no pixel in a shadow map (44-49% of its draws), by place and part of the map only. A shadow that
 // comes into view can be as late as an object.
 #include "nvn_skip_hidden.h"
@@ -40,6 +43,8 @@ using namespace vk;
 namespace {
 
 constexpr uint64_t kEvery = 4, kShowAll = 12;
+constexpr uint32_t kSeveral = 4, kMany = 24;
+constexpr float kNear = 0.1f;  // of half the screen, on every side (tests/skip_hidden_test.cpp: the least drawn for the same holes)
 constexpr uint8_t kNeeded = 3, kNeededMost = 96;
 constexpr uint32_t kQueries = 2048;
 constexpr int kSlots = 6;             // submits whose results can be under way
@@ -157,6 +162,12 @@ Slot g_slots[kSlots];
 Slot* g_slot = nullptr;    // the submit's; null: no tests in this one
 uint64_t g_submit = 1;
 uint64_t g_show_until = 0;
+struct Place {  // where something showed up
+    float edge[4];
+    uint64_t until;
+};
+std::vector<Place> g_near;     // NX_SHOW_NEAR
+uint64_t g_near_until = 0;
 Test g_testing;
 Mesh* g_testing_mesh = nullptr;     // of g_testing, until the next draw
 Placed* g_testing_place = nullptr;
@@ -164,8 +175,17 @@ bool g_test_next = false;  // the draw skip_draw just let through
 bool g_unseen = false;     // and it is not to be seen
 
 struct {
-    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0;
+    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0, near_frames = 0, near = 0;
 } g_stats;
+
+// Whether something showed up near it lately. What has no edges to go by is drawn.
+bool near_shown(const Seen& s) {
+    if (g_submit >= g_near_until || s.outside) return false;
+    if (!s.known || s.behind) return true;
+    return std::any_of(g_near.begin(), g_near.end(), [&](const Place& p) {
+        return g_submit < p.until && s.edge[0] < p.edge[1] && s.edge[1] > p.edge[0] && s.edge[2] < p.edge[3] && s.edge[3] > p.edge[2];
+    });
+}
 
 void read_results() {
     std::vector<uint64_t> pixels;
@@ -181,6 +201,7 @@ void read_results() {
             VK_SUCCESS)
             continue;
         uint32_t appeared = 0, shadows = 0;
+        std::vector<Place> places;
         for (size_t k = 0; k < pixels.size(); k++) {
             const Test& t = s->tests[k];
             bool came = false;
@@ -201,10 +222,21 @@ void read_results() {
                 if (Mesh* m = g_meshes.peek(t.mesh); m && t.object < m->objects.size() && m->objects[t.object].life == t.life)
                     result(m->objects[t.object]);
             if (t.shadow) shadows += alone;
-            else appeared += came;
+            else if (came) {
+                appeared++;
+                if (t.seen.known && !t.seen.behind)
+                    places.push_back({{t.seen.edge[0] - kNear, t.seen.edge[1] + kNear, t.seen.edge[2] - kNear, t.seen.edge[3] + kNear}, g_submit + kShowAll});
+            }
         }
         g_stats.appeared += appeared + shadows;
-        if (appeared >= 4) g_show_until = g_submit + kShowAll;
+        if (appeared < (g_submit < g_near_until ? 1 : kSeveral)) continue;
+        if (!perf_show_near() || appeared >= kMany || (places.empty() && appeared >= kSeveral)) {
+            g_show_until = g_submit + kShowAll;
+            continue;
+        }
+        std::erase_if(g_near, [](const Place& p) { return p.until <= g_submit; });
+        g_near.insert(g_near.end(), places.begin(), places.end());
+        if (appeared >= kSeveral) g_near_until = g_submit + kShowAll;
     }
 }
 
@@ -212,11 +244,12 @@ void report() {
     const double n = double(g_stats.submits);
     log("nvn: hidden objects per frame: left out %.0f of %.0f draws that fill the depth (%.0f with a known place), %.0f of %.0f of the scene, %.0f of %.0f "
         "into shadow maps; %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames; %.0f outside the view, %.1f drawn as they came in "
-        "over its edge, %llu cuts",
+        "over its edge, %llu cuts; %.0f%% of the frames with only what is near drawn, %.1f such draws",
         double(g_stats.left_out[1]) / n, double(g_stats.draws[1]) / n, double(g_stats.known) / n, double(g_stats.left_out[2]) / n,
         double(g_stats.draws[2]) / n, double(g_stats.left_out[3]) / n, double(g_stats.draws[3]) / n,
         double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n, double(g_stats.outside) / n,
-        double(g_stats.came_in) / n, (unsigned long long)g_stats.cuts);
+        double(g_stats.came_in) / n, (unsigned long long)g_stats.cuts,
+        100.0 * double(g_stats.near_frames) / n, double(g_stats.near) / n);
     g_stats = {};
 }
 
@@ -256,7 +289,7 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     if (!skip_hidden_on()) {
         if (was) {
             const auto all = [](const auto&) { return true; };
-            g_meshes.erase_if(all), g_placed.erase_if(all), g_camera_submit = 0;
+            g_meshes.erase_if(all), g_placed.erase_if(all), g_camera_submit = 0, g_near_until = 0;
         }
         was = false;
         return;
@@ -264,7 +297,7 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     was = true;
     g_submit++;
     read_results();
-    g_stats.show_all += g_submit < g_show_until;
+    g_stats.show_all += g_submit < g_show_until, g_stats.near_frames += g_submit < g_near_until;
     if (++g_stats.submits == 600) report();
     if (g_submit % 64 == 0) g_placed.erase_if([](const Placed& p) { return p.submit + 8 < g_submit; });
     if (g_submit % kForgotten == 0) g_meshes.erase_if([](const Mesh& m) { return m.submit + kForgotten < g_submit; });
@@ -308,6 +341,7 @@ bool skip_draw(const SkipDraw& d) {
             p->submit = g_submit;
             p->left_out = p->hidden >= p->needed && (g_submit >= g_show_until || d.pass == SkipPass::Shadow);
             if (p->left_out && came_in(p->seen, seen)) p->left_out = false, g_stats.came_in++;
+            if (p->left_out && d.pass != SkipPass::Shadow && near_shown(seen)) p->left_out = false, g_stats.near++;
             if (seen.outside) p->left_out = true, g_stats.outside++;
         }
     }
@@ -351,7 +385,7 @@ bool skip_draw(const SkipDraw& d) {
     const bool settled = n < m.before;
     bool left_out = p && p->left_out;
     if (!left_out && settled && m.left_out) {
-        left_out = !came_in(p && p->hidden ? p->seen : m.objects[n].seen, seen);
+        left_out = !came_in(p && p->hidden ? p->seen : m.objects[n].seen, seen) && !near_shown(seen);
         if (!left_out) m.kept = g_submit;  // the scene must not leave it out then
     }
     g_stats.known += p != nullptr;

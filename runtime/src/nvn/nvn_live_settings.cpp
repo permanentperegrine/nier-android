@@ -46,6 +46,7 @@ constexpr Switch kSwitches[] = {
     {"NX_LEAN_CALLS", 1, [](const char* s) { return int(s[0] != '0'); }},
     {"NX_STILL_LIGHT", 1, [](const char* s) { return int(s[0] != '0'); }},
     {"NX_QUICK_WAKE", 0, [](const char* s) { return int(s[0] == '1'); }},
+    {"NX_SHOW_NEAR", 0, one},
 };
 static_assert(std::size(kSwitches) == size_t(kCount));
 
