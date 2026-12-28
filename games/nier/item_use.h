@@ -41,6 +41,10 @@ uint64_t player();           // the address of the one played, as of the last fr
 bool player_present();       // whether the game has had someone to play for a second, in play. From any thread; cheap
 bool watched();                // whether the game has been played and its code is as expected
 bool in_event(uint32_t (&flags)[2]);  // whether the game plays a scene of its own, and the frame's flags. From any thread; cheap
+// Whether these of the frame's flags, at +4 and +0x24, are a load's, once the play has stopped. As recorded on a device in loads
+// of a save and in transports between access points: the first one's 8 comes before the play stops and goes a few frames
+// after, about when the other's 0x8000 comes, which stays until the first frame of play. No pause had either.
+constexpr bool load_flags(uint32_t at_4, uint32_t at_24) { return (at_4 & 8) || (at_24 & 0x8000); }
 bool loading();              // whether the game shows its loading screen. From any thread; cheap
 Answer answer(uint32_t& id);  // to the last request, for a few seconds
 

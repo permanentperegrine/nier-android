@@ -53,5 +53,11 @@ int main() {
         code[kUse] = kept; return ok; }());
     refused("another update", 0x58e4e4, 0xd503201f);
     refused("nothing where the item is taken", 0x64e21c, 0);
+    // The frame's flags as recorded with the play stopped.
+    using nier::use::load_flags;
+    check("a save's load", load_flags(0x02000008, 0x04800000) && load_flags(0, 0x04a08000));
+    check("a transport's", load_flags(0x00000008, 0x04a00000) && load_flags(0x02000008, 0x04a00000) && load_flags(0x00200000, 0x04a08000));
+    check("not a pause, nor the way out of one", !load_flags(0x02000002, 0x04a00000) && !load_flags(2, 0x04a03000) &&
+                                                     !load_flags(0, 0x04a06000) && !load_flags(0x02000000, 0x04800200));
     return failed != 0;
 }
