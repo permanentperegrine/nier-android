@@ -40,6 +40,7 @@ bool gear_code_known(const std::function<uint32_t(uint64_t)>& word);
 
 // The same for taking another pod.
 bool pod_code_known(const std::function<uint32_t(uint64_t)>& word);
+bool pod_box_known(const std::function<uint32_t(uint64_t)>& word);  // and for keeping the game's box for it away
 // The button to press for another pod, as in the player's pressed buttons, 0: none. `pods` has a bit for each that there is.
 uint32_t pod_button(uint32_t pods, uint32_t out, uint32_t wanted);
 

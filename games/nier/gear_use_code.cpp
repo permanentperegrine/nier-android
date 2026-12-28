@@ -80,6 +80,10 @@ bool pod_code_known(const std::function<uint32_t(uint64_t)>& word) {
     return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const Place& p) { return as_expected(word, p); });
 }
 
+bool pod_box_known(const std::function<uint32_t(uint64_t)>& word) {
+    return as_expected(word, {0x6fb4f0, 0x6fb898, 0x0c346b6d5f36d6daull});  // what shows it: when the box is to come
+}
+
 uint32_t pod_button(uint32_t pods, uint32_t out, uint32_t wanted) {
     constexpr uint32_t kNext = 0x200, kBefore = 0x400;
     if (out > 2 || wanted > 2 || out == wanted || !(pods >> wanted & 1)) return 0;
