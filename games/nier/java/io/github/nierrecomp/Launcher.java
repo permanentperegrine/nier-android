@@ -66,7 +66,7 @@ import java.util.Map;
  *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
- *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
+ *   main screen minimap  hidden while the second screen shows its map (NX_HIDE_MINIMAP=1, default, live.cpp) or shown (0)
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu). Off by default
  *   speed settings  several of these at once, as on the AYN Thor that this was measured on (ThorSettings). On a Thor they are
@@ -520,7 +520,7 @@ public class Launcher extends Activity {
         options.add(new Option("NX_HIDE_MINIMAP", "Minimapa en la pantalla principal", "Main screen minimap",
                 new String[] {"0", "1"},
                 new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},
-                new String[] {"Shown", "Hidden (while the second screen shows it)"}, 0));
+                new String[] {"Shown", "Hidden (while the second screen shows it)"}, 1));
         options.add(new Option("NX_BACK_MENU", "Botón Atrás en el juego", "Back button in the game", new String[] {"1", "0"},
                 new String[] {"Menú de ajustes", "Botón menos"}, new String[] {"Settings menu", "Minus button"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
@@ -699,7 +699,10 @@ public class Launcher extends Activity {
                     "The game closed with an error, so the launcher is shown this time.");
             return;
         }
-        if (thorSettings()) Toast.makeText(this, thorNotice, Toast.LENGTH_LONG).show();
+        hideMinimap();
+        thorSettings();
+        for (String s : new String[] {minimapNotice, thorNotice})
+            if (s != null) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
         getWindow().getDecorView().setAlpha(0);  // not seen for a moment before the game
         startGame();
     }
@@ -757,6 +760,7 @@ public class Launcher extends Activity {
             shownBecause = t("La tarjeta SD salió mientras jugabas, así que el juego se cerró. Lo que no estaba guardado se perdió.",
                     "The SD card went away while you were playing, so the game was closed. What was not saved is lost.");
         }
+        if (minimapNotice != null) status.setText(minimapNotice + "\n" + status.getText());
         if (thorNotice != null) status.setText(thorNotice + "\n" + status.getText());
         if (shownBecause != null) status.setText(shownBecause + "\n" + status.getText());
     }
@@ -1198,6 +1202,29 @@ public class Launcher extends Activity {
         }
     }
 
+    private static final String MINIMAP = "NX_HIDE_MINIMAP", MINIMAP_DECIDED = "MINIMAP_DECIDED";
+    private String minimapNotice;
+
+    /**
+     * Up to 1.0.1 the main screen's minimap was shown unless the player hid it, and config.txt has that "shown" for everyone, chosen
+     * or not. So it is hidden once, and after that only the player changes it.
+     */
+    private void hideMinimap() {
+        if (!hasAccess()) return;
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        if (now.containsKey(MINIMAP_DECIDED) || now.isEmpty() && file.length() > 0) return;  // not readable: nothing is to be lost
+        dataDir().mkdirs();
+        boolean shown = "0".equals(now.get(MINIMAP));
+        now.put(MINIMAP, "1");
+        now.put(MINIMAP_DECIDED, "1");
+        if (!writeConfig(file, now) || !shown) return;
+        android.hardware.display.DisplayManager d = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if ("0".equals(now.get("NX_SECOND_SCREEN")) || d.getDisplays().length < 2) return;
+        minimapNotice = t("El minimapa de la pantalla principal ahora se oculta mientras la segunda pantalla muestra el mapa. Se cambia en «Segunda pantalla».",
+                "The main screen's minimap is now hidden while the second screen shows the map. You can change that under \"Second screen\".");
+    }
+
     private String thorNotice;  // they were turned on since this screen was opened
 
     /**
@@ -1228,6 +1255,7 @@ public class Launcher extends Activity {
     private static String soc() { return Build.VERSION.SDK_INT >= 31 ? Build.SOC_MODEL : ""; }
 
     void refresh() {
+        hideMinimap();
         thorSettings();
         load();
         if (hasAccess() && dataReady()) {
