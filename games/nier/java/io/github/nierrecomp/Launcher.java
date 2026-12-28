@@ -172,7 +172,7 @@ public class Launcher extends Activity {
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
                     "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
-                    "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
+                    "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_SHADER_PREAMBLE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
             TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_GPU_TRAIL_SPLIT");
     static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, TESTS};
@@ -594,6 +594,10 @@ public class Launcher extends Activity {
                 "Compressed render targets (experimental)", new String[] {"1", "0"},
                 new String[] {"Desactivado", "Activado (puede ahorrar memoria de vídeo en Adreno; reinicia el juego)"},
                 new String[] {"Off", "On (may save GPU memory traffic on Adreno; from the next start)"}, 0));
+        options.add(new Option("NX_SHADER_PREAMBLE", "Shaders sin preámbulos (experimental)",
+                "Shaders without preambles (experimental)", new String[] {"1", "0"},
+                new String[] {"Desactivado", "Activado (puede ayudar con muchos objetos; solo con drivers Turnip; reinicia el juego)"},
+                new String[] {"Off", "On (may help where much is drawn; Turnip drivers only; from the next start)"}, 0));
         options.add(new Option("NX_TEXEL_LAYERS", "Corregir la luz ambiental",
                 "Ambient light fix", new String[] {"0", "1"},
                 new String[] {"Desactivada (sombras más duras)", "Activada (normal; cada lugar con su propia luz ambiental)"},
