@@ -21,7 +21,9 @@
 // - Part of it came in over an edge since its last test: drawn, until a test has seen that part too.
 // - A cut to another picture: everything is drawn for the next kShowAll submits, before any result says so.
 // NX_SKIP_HIDDEN=2: also what leaves no pixel in a shadow map (44-49% of its draws), by place and part of the map only. A shadow that
-// comes into view can be as late as an object.
+// comes into view can be as late as an object. In the far part of the map, which is drawn small, one submit of kFarEvery has the test.
+// NX_SKIP_HIDDEN=3: also what leaves fewer than kFaint texels in that far part, which has 1024x1024: small things far away lose
+// their shadows, and large ones keep them.
 #include "nvn_skip_hidden.h"
 
 #include <algorithm>
@@ -40,6 +42,7 @@ using namespace vk;
 namespace {
 
 constexpr uint64_t kEvery = 4, kShowAll = 12;
+constexpr uint64_t kFarEvery = 8, kFaint = 16;
 constexpr uint8_t kNeeded = 3, kNeededMost = 96;
 constexpr uint32_t kQueries = 2048;
 constexpr int kSlots = 6;             // submits whose results can be under way
@@ -146,6 +149,9 @@ struct Test {
     bool left_out = false;  // drawn for the test only
     Seen seen;
     const void* shader = nullptr;
+    bool far = false;
+    uint64_t enough = 1;    // pixels to be seen
+    uint32_t triangles = 0;
 };
 struct Slot {
     VkQueryPool pool = VK_NULL_HANDLE;
@@ -166,6 +172,11 @@ bool g_unseen = false;     // and it is not to be seen
 struct {
     uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0;
 } g_stats;
+// Of the draws tested in the far part of the shadow maps: how many left no texel, fewer than 4, 16, 64, 256, or more.
+constexpr uint64_t kSizes[] = {1, 4, 16, 64, 256, UINT64_MAX};
+struct {
+    uint64_t draws[6] = {}, triangles[6] = {};
+} g_far;
 
 void read_results() {
     std::vector<uint64_t> pixels;
@@ -187,7 +198,7 @@ void read_results() {
             if (pixels[k] && t.seen.outside && g_distrusted.insert(t.shader).second)
                 log("nvn: hidden objects: a mesh that should be outside the view left %llu pixels; its vertex shader's boxes are not used", (unsigned long long)pixels[k]);
             const auto result = [&](auto& o) {
-                if (!pixels[k]) {
+                if (pixels[k] < t.enough) {
                     o.hidden = std::min<uint8_t>(o.hidden + 1, o.needed), o.seen = t.seen;
                     return;
                 }
@@ -197,6 +208,10 @@ void read_results() {
             if (t.placed)
                 if (Placed* o = g_placed.peek(t.place); o && o->life == t.place_life) result(*o);
             const bool alone = came;
+            if (t.far) {
+                const size_t size = size_t(std::upper_bound(kSizes, kSizes + 5, pixels[k]) - kSizes);
+                g_far.draws[size]++, g_far.triangles[size] += t.triangles;
+            }
             if (t.in_mesh)
                 if (Mesh* m = g_meshes.peek(t.mesh); m && t.object < m->objects.size() && m->objects[t.object].life == t.life)
                     result(m->objects[t.object]);
@@ -218,6 +233,17 @@ void report() {
         double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n, double(g_stats.outside) / n,
         double(g_stats.came_in) / n, (unsigned long long)g_stats.cuts);
     g_stats = {};
+    uint64_t all = 0, triangles = 0;
+    for (int k = 0; k < 6; k++) all += g_far.draws[k], triangles += g_far.triangles[k];
+    if (all) {
+        const auto part = [](uint64_t v, uint64_t of) { return 100.0 * double(v) / double(std::max<uint64_t>(of, 1)); };
+        const auto line = [&](const uint64_t* v, uint64_t of, const char* what) {
+            log("nvn: far shadows: %% of the %s by the texels they leave: none %.0f, under 4 %.0f, under 16 %.0f, under 64 %.0f, under 256 %.0f, more %.0f",
+                what, part(v[0], of), part(v[1], of), part(v[2], of), part(v[3], of), part(v[4], of), part(v[5], of));
+        };
+        line(g_far.draws, all, "draws"), line(g_far.triangles, triangles, "triangles");
+        g_far = {};
+    }
 }
 
 uint64_t g_left_out = 0;  // in this submit
@@ -226,6 +252,7 @@ uint64_t g_left_out = 0;  // in this submit
 
 bool skip_hidden_on() { return perf_skip_hidden() > 0; }
 bool skip_shadows_on() { return perf_skip_hidden() > 1; }
+bool skip_faint_on() { return perf_skip_hidden() > 2; }
 uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of) {
     const auto* p = static_cast<const uint8_t*>(matrices);
     uint64_t h = of * 0x9E3779B97F4A7C15ull ^ size;
@@ -251,17 +278,15 @@ bool depth_write_dynamic() {
 }
 
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
-    static bool was = false;
+    static int was = 0;  // one that starts, or another strength: from nothing
+    const int now = perf_skip_hidden();
     g_test_next = g_unseen = false, g_slot = nullptr, g_left_out = 0;
-    if (!skip_hidden_on()) {
-        if (was) {
-            const auto all = [](const auto&) { return true; };
-            g_meshes.erase_if(all), g_placed.erase_if(all), g_camera_submit = 0;
-        }
-        was = false;
-        return;
+    if (now != was) {
+        const auto all = [](const auto&) { return true; };
+        g_meshes.erase_if(all), g_placed.erase_if(all), g_camera_submit = 0;
+        was = now;
     }
-    was = true;
+    if (!now) return;
     g_submit++;
     read_results();
     g_stats.show_all += g_submit < g_show_until;
@@ -311,11 +336,11 @@ bool skip_draw(const SkipDraw& d) {
             if (seen.outside) p->left_out = true, g_stats.outside++;
         }
     }
-    const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % kEvery == 0, room = g_slot && g_slot->tests.size() < kQueries;
+    const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % (d.far ? kFarEvery : kEvery) == 0, room = g_slot && g_slot->tests.size() < kQueries;
     g_testing_place = p;
     if (d.pass == SkipPass::Shadow) {
         if (!p) return false;
-        if (room && (turn || !p->tested)) g_test_next = true, g_unseen = p->left_out, g_testing = {{}, 0, 0, place, p->life, true, false, true, p->left_out, {}, nullptr};
+        if (room && (turn || !p->tested)) g_test_next = true, g_unseen = p->left_out, g_testing = {{}, 0, 0, place, p->life, true, false, true, p->left_out, {}, nullptr, d.far, d.far && skip_faint_on() ? kFaint : 1, d.count / 3 * d.instances};
         g_stats.left_out[3] += p->left_out && !g_test_next, g_left_out += p->left_out && !g_test_next;
         return p->left_out && !g_test_next;
     }
@@ -371,7 +396,8 @@ int32_t skip_test_begin(VkCommandBuffer cb) {
     g_test_next = false;
     if (g_testing.in_mesh) g_testing_mesh->objects[g_testing.object].tested = true;
     if (g_testing.placed) g_testing_place->tested = true;
-    p_vkCmdBeginQuery(cb, g_slot->pool, uint32_t(g_slot->tests.size()), 0);  // not precise: any pixel is enough
+    p_vkCmdBeginQuery(cb, g_slot->pool, uint32_t(g_slot->tests.size()),
+                      g_testing.far && vk_features().occlusionQueryPrecise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);  // else any pixel is enough
     g_slot->tests.push_back(g_testing);
     g_stats.tests++;
     return int32_t(g_slot->tests.size() - 1);

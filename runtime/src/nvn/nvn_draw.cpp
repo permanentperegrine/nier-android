@@ -752,6 +752,7 @@ SkipDraw skip_info(const Targets& t, const Cmd& c) {
     else if (const GpuImage* map = skip_shadows_on() && g_state.depth.depth_write ? image_of(t.depth) : nullptr;
              map && map->width == map->height && map->width >= 1024 && !(map->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) d.pass = SkipPass::Shadow;
     else return d;
+    d.far = d.pass == SkipPass::Shadow && (g_state.viewport[0] > 0 || g_state.viewport[1] > 0);  // as in shadow_draw_skipped
     d.indices = c.a[0], d.count = uint32_t(c.i[0]), d.base = c.i[1], d.instances = uint32_t(std::max(1, c.i[3]));
     const Range& r = g_state.uniforms[0][11];
     const uint64_t size = uint64_t(d.instances) * 64;

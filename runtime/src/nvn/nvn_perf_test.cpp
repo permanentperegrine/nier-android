@@ -79,12 +79,15 @@ struct PowerStep {
     int wake = -1;     // NX_QUICK_WAKE
     int clears = -1;   // NX_CLEARS_V2
     int far = -1;      // NX_FAR_DETAIL
+    int skip = -1;     // NX_SKIP_HIDDEN
 };
 // What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md), what was made cheaper with later ones. Now: the
-// detail of distant objects. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
+// shadow maps. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
 constexpr PowerStep kPower[] = {
-    {.name = "0: distant objects as the game has them (NX_FAR_DETAIL=0)", .far = 0},
-    {.name = "1: distant objects simpler sooner (NX_FAR_DETAIL=1)", .far = 1},
+    {.name = "0: every shadow drawn (NX_SKIP_HIDDEN=1)", .shadows = 1, .skip = 1},
+    {.name = "1: without what leaves nothing in the shadow maps (NX_SKIP_HIDDEN=2)", .shadows = 1, .skip = 2},
+    {.name = "2: nor what leaves next to nothing in their far part (NX_SKIP_HIDDEN=3)", .shadows = 1, .skip = 3},
+    {.name = "3: nearby shadows only (NX_SHADOWS=2)", .shadows = 2, .skip = 1},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -301,6 +304,7 @@ int perf_skip_hidden() {
     static const bool own_queries = std::getenv("NX_ZERO_DRAWS") != nullptr;
     const int test = live(Live::Test);
     if (own_queries || test == 3 || !skip_hidden_possible()) return 0;
+    if (const PowerStep* p = power(); p && p->skip >= 0) return p->skip;
     return test == 1 ? variant(g_variant).skip : live(Live::SkipHidden);
 }
 
