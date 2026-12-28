@@ -1290,17 +1290,13 @@ final class SecondScreen extends Presentation {
             return waits ? askedProgram : p[1];
         }
 
-        /** The one after the pod's own in the list, without those that other pods have; null: there is no other. */
+        /** The one after the pod's own in the list; null: there is no other. As in the game's menu, another pod may have the same. */
         private String[] nextProgram() {
             String[] p = aimedPod();
             if (p == null) return null;
             int n = live.programs.size(), at = -1;
             for (int k = 0; k < n; k++) if (live.programs.get(k)[2].equals(programOf(p))) at = k;
-            for (int k = 1; k <= n; k++) {
-                String[] program = live.programs.get((at + k + n) % n);
-                if (!program[2].equals(programOf(p)) && otherPod(program[2], p) == null) return program;
-            }
-            return null;
+            return n == 0 || n == 1 && at == 0 ? null : live.programs.get((at + 1) % n);
         }
 
         /** The name of another pod than p that has the program, null: none has. */
