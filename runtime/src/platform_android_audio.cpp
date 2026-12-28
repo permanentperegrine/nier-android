@@ -1,49 +1,22 @@
-#include <cstdlib>
-// Android host (NativeActivity): memory (mmap at fixed addresses), pthreads, the app's window (ANativeWindow),
-// game controllers + touch, AAudio, the Vulkan loader and android surface, a signal crash handler and
-// android_main. Game data lives in the app's external files dir (see docs/ANDROID.md):
-//   <files>/analysis/{main,sdk}.bin   module images (tools/nso2bin.py)
-//   <files>/extract/romfs/...         the RomFS
-//   <files>/user/...                  saves
-//   <files>/config.txt                optional: resolution=WxH
 #include <aaudio/AAudio.h>
-#include <android/log.h>
-#include <android/native_window.h>
-#include <android/window.h>
-#include <android_native_app_glue.h>
-#include <dlfcn.h>
-#include <fcntl.h>
-#include <jni.h>
-#include <pthread.h>
-#include <sched.h>
-#include <signal.h>
-#include <sys/mman.h>
 #include <time.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
-#include <cerrno>
-#include <cmath>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <filesystem>
-#include <fstream>
 #include <mutex>
-#include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
-#define VK_NO_PROTOTYPES
-#define VK_USE_PLATFORM_ANDROID_KHR
-#include <vulkan/vulkan.h>
-
-#include <nx/game.h>
 #include <nx/runtime.h>
 
 #include "diagnostics.h"
-#include "kernel.h"
 #include "platform.h"
-#include "platform_android.h"
 
 // Android audio out: AAudio (split from platform_android.cpp).
 namespace nx::plat {
@@ -62,8 +35,8 @@ struct Pending {
 };
 std::mutex g_audio;
 std::vector<uint32_t> g_ring(kRingFrames);  // one stereo s16 frame per element
-uint64_t g_written = 0, g_read = 0;         // frames, since the stream opened
-uint64_t g_device = 0;                      // frames the callback gave the device (silence included): AAudio's count
+uint64_t g_written = 0, g_read = 0;         // frames, since the game started
+uint64_t g_device = 0;                      // frames the callback gave this stream (silence included): AAudio's count
 std::atomic<uint64_t> g_latency_ns{0};      // audio_latency_ns
 std::deque<Pending> g_pending;
 std::atomic<uint32_t> g_delay_frames{0};
@@ -71,7 +44,17 @@ std::atomic<uint64_t> g_occ_min{~uint64_t(0)}, g_occ_max{0};
 std::atomic<uint64_t> g_truncations{0}, g_pending_max{0};
 std::atomic<uint64_t> g_latency_ok{0}, g_latency_early{0};
 AudioDone g_done = nullptr;
+// The open stream; none while the output changes (keep_stream). The device's callback may wait for a lock that the
+// caller of audio_submit holds, and stopping or closing a stream may wait for its callback. So the callbacks never take
+// g_stream_lock, audio_submit only tries it, and a stream is closed without it.
+std::mutex g_stream_lock;
 AAudioStream* g_stream = nullptr;
+bool g_paused = false;                         // audio_pause; under g_stream_lock
+std::atomic<bool> g_opened{false};             // audio_open had a device: keep_stream looks after it from then on
+std::atomic<AAudioStream*> g_lost{nullptr};    // a stream that reported an error or did not start
+std::atomic<uint64_t> g_last_pull{0};          // when the device last asked for sound (or was started)
+std::mutex g_wake_lock;
+std::condition_variable g_wake;                // g_lost was set
 // Per ~2 s, logged from the callback: how the device pulls (callbacks, frames per call) and how often the game's
 // buffers ran out (underruns: silence played, and the game's buffers come back late, its clock stalls).
 struct CbStats {
@@ -98,7 +81,8 @@ void cb_stats(int32_t frames, size_t missing_bytes) {
     s.from_ns = s.last_ns = now;
 }
 
-aaudio_data_callback_result_t audio_cb(AAudioStream*, void*, void* out, int32_t frames) {
+// The next `frames` of the ring (silence once it is empty), and the game's buffers that are due handed back.
+void pull(void* out, int32_t frames) {
 #if NX_DIAGNOSTICS_ON
     const uint64_t diag_start = monotonic_ns();
 #endif
@@ -130,14 +114,28 @@ aaudio_data_callback_result_t audio_cb(AAudioStream*, void*, void* out, int32_t 
 #if NX_DIAGNOSTICS_ON
     diag::audio_callback(diag_start, monotonic_ns(), frames, uint64_t(missing), occupancy_now, pending_now);
 #endif
+}
+
+aaudio_data_callback_result_t audio_cb(AAudioStream*, void*, void* out, int32_t frames) {
+    g_last_pull.store(monotonic_ns(), std::memory_order_relaxed);
+    pull(out, frames);
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
-}  // namespace
 
-bool audio_open(AudioDone done) {
-    g_done = done;
-    // NX_MUTE=1 (and headless test runs): no device, the callers pace themselves with a timer (as on Windows and macOS).
-    if (headless() || std::getenv("NX_MUTE")) return false;
+void lose(AAudioStream* s) {
+    {
+        std::lock_guard lk(g_wake_lock);
+        g_lost.store(s);
+    }
+    g_wake.notify_one();
+}
+
+// Android disconnects a stream for good when the output changes: headphones plugged in or out, Bluetooth connected or
+// gone. A stream may not be closed from its own callback: keep_stream does it.
+void error_cb(AAudioStream* s, void*, aaudio_result_t) { lose(s); }
+
+// Opens a stream on the current output and, unless the app is in the background, starts it.
+bool open_stream() {
     AAudioStreamBuilder* b = nullptr;
     if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return false;
     AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
@@ -145,21 +143,106 @@ bool audio_open(AudioDone done) {
     AAudioStreamBuilder_setSampleRate(b, 48000);
     AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
     AAudioStreamBuilder_setDataCallback(b, audio_cb, nullptr);
-    bool ok = AAudioStreamBuilder_openStream(b, &g_stream) == AAUDIO_OK && AAudioStream_requestStart(g_stream) == AAUDIO_OK;
+    AAudioStreamBuilder_setErrorCallback(b, error_cb, nullptr);
+    AAudioStream* s = nullptr;
+    const bool opened = AAudioStreamBuilder_openStream(b, &s) == AAUDIO_OK && s;
     AAudioStreamBuilder_delete(b);
+    if (!opened) return false;
+    {
+        std::lock_guard lk(g_audio);
+        g_device = 0;
+    }
+    g_latency_ns.store(0, std::memory_order_relaxed);  // another output, another latency
+    g_last_pull.store(monotonic_ns(), std::memory_order_relaxed);
+    bool ok = true;
+    {
+        std::lock_guard lk(g_stream_lock);
+        if (!g_paused) ok = AAudioStream_requestStart(s) == AAUDIO_OK;
+        if (ok) g_stream = s;
+    }
     if (ok)
         nx::log("audio: AAudio stream: %d frames per burst, buffer %d of %d frames, performance mode %d",
-                int(AAudioStream_getFramesPerBurst(g_stream)), int(AAudioStream_getBufferSizeInFrames(g_stream)),
-                int(AAudioStream_getBufferCapacityInFrames(g_stream)), int(AAudioStream_getPerformanceMode(g_stream)));
+                int(AAudioStream_getFramesPerBurst(s)), int(AAudioStream_getBufferSizeInFrames(s)),
+                int(AAudioStream_getBufferCapacityInFrames(s)), int(AAudioStream_getPerformanceMode(s)));
+    else
+        AAudioStream_close(s);
     return ok;
 }
 
+// Why the stream has to be replaced, or null.
+const char* stream_trouble() {
+    std::lock_guard lk(g_stream_lock);
+    if (!g_stream) return nullptr;
+    AAudioStream* lost = g_lost.load();
+    if (lost == g_stream) return "Android disconnected it";
+    if (lost) g_lost.compare_exchange_strong(lost, nullptr);  // one that is closed already
+    if (AAudioStream_getState(g_stream) == AAUDIO_STREAM_STATE_DISCONNECTED) return "it is disconnected";
+    // In case a device reports nothing. Bluetooth may take a while to start.
+    if (!g_paused && int64_t(monotonic_ns() - g_last_pull.load(std::memory_order_relaxed)) > 4'000'000'000ll)
+        return "it asked for no sound for 4 s";
+    return nullptr;
+}
+
+// Replaces the stream when the output changes. All of the game's sound, films included, goes through it. While there
+// is no stream the game's buffers are played to nowhere in real time, so that the game and its films do not wait.
+void keep_stream() {
+    using namespace std::chrono_literals;
+    for (;;) {
+        const char* why = nullptr;
+        while (!(why = stream_trouble())) {
+            std::unique_lock lk(g_wake_lock);
+            g_wake.wait_for(lk, 250ms, [] { return g_lost.load() != nullptr; });
+        }
+        const uint64_t from = monotonic_ns();
+        AAudioStream* old;
+        {
+            std::lock_guard lk(g_stream_lock);
+            old = std::exchange(g_stream, nullptr);
+        }
+        std::this_thread::sleep_for(10ms);  // the callback that reported it may still be returning
+        AAudioStream_close(old);
+        g_lost.store(nullptr);
+        nx::log("audio: the stream is gone (%s): opening another", why);
+        for (uint32_t tries = 1; !open_stream(); tries++) {
+            if (tries == 1) nx::log("audio: no output now: trying again twice a second");
+            auto next = std::chrono::steady_clock::now();
+            for (int k = 0; k < 50; k++) {
+                int16_t nowhere[480 * 2];
+                bool paused;
+                {
+                    std::lock_guard lk(g_stream_lock);
+                    paused = g_paused;
+                }
+                if (!paused) pull(nowhere, 480);
+                std::this_thread::sleep_until(next += 10ms);
+            }
+        }
+        nx::log("audio: the sound is back after %.0f ms", double(monotonic_ns() - from) / 1e6);
+    }
+}
+}  // namespace
+
+bool audio_open(AudioDone done) {
+    g_done = done;
+    // NX_MUTE=1 (and headless test runs): no device, the callers pace themselves with a timer (as on Windows and macOS).
+    if (headless() || std::getenv("NX_MUTE")) return false;
+    if (!open_stream()) return false;
+    g_opened.store(true);
+    std::thread(keep_stream).detach();
+    return true;
+}
+
 void audio_pause(bool paused) {
-    if (!g_stream) return;
-    if (paused)
+    std::lock_guard lk(g_stream_lock);
+    g_paused = paused;
+    if (!g_stream) return;  // open_stream starts it, or not
+    if (paused) {
         AAudioStream_requestPause(g_stream);
-    else
-        AAudioStream_requestStart(g_stream);
+        return;
+    }
+    g_last_pull.store(monotonic_ns(), std::memory_order_relaxed);
+    // The output may have changed while the app was in the background.
+    if (AAudioStream_requestStart(g_stream) != AAUDIO_OK) lose(g_stream);
 }
 
 // When the buffer starting at ring position `start` reaches the speaker: AAudio's last timestamp (a frame the device
@@ -169,10 +252,12 @@ static void measure_latency(uint64_t start, uint64_t read, uint64_t device) {
     static uint32_t n = 0;
     if (n++ % 8) return;
     int64_t pos = 0, at = 0;
-    if (AAudioStream_getTimestamp(g_stream, CLOCK_MONOTONIC, &pos, &at) != AAUDIO_OK || at <= 0) {
+    std::unique_lock lk(g_stream_lock, std::try_to_lock);  // never waits: see g_stream_lock
+    if (!lk || !g_stream || AAudioStream_getTimestamp(g_stream, CLOCK_MONOTONIC, &pos, &at) != AAUDIO_OK || at <= 0) {
         g_latency_early.fetch_add(1, std::memory_order_relaxed);
         return;
     }
+    lk.unlock();
     const int64_t frame = int64_t(device + (start - read));  // the device's index of the buffer's first frame
     const int64_t when = at + (frame - pos) * 1000000000ll / 48000;
     const int64_t now = int64_t(monotonic_ns());
@@ -186,7 +271,7 @@ static void measure_latency(uint64_t start, uint64_t read, uint64_t device) {
 }
 
 bool audio_submit(const void* data, size_t bytes, void* ctx) {
-    if (!g_stream) return false;
+    if (!g_opened.load(std::memory_order_relaxed)) return false;
     uint64_t start, read, device;
 #if NX_DIAGNOSTICS_ON
     uint64_t diag_pending = 0;
