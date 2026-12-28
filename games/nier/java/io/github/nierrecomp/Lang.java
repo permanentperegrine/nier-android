@@ -622,7 +622,7 @@ final class Lang {
         put("All Quests", "Toutes les quêtes", "Alle Aufträge", "Tutte le missioni", "Todas as missões", "すべて", "전체", "全部", "全部");
         put("Cleared Quests", "Quêtes terminées", "Erledigte Aufträge", "Missioni completate", "Missões concluídas", "クリア済み", "완료", "已完成", "已完成");
         put("Pod Programs", "Programmes de pod", "Pod-Programme", "Programmi pod", "Programas de pod", "ポッドプログラム", "포드 프로그램", "辅助机程序", "輔助機程式");
-        put("Chip Set %s", "Puces %s", "Chip-Set %s", "Set chip %s", "Chips %s", "チップセット%s", "칩 세트 %s", "芯片组 %s", "晶片組 %s");
+        put("Chip Set %s", "Puces %s", "Chip-Set %s", "Set chip %s", "Chips %s", "チップ%s", "칩 %s", "芯片组 %s", "晶片組 %s");
         put("%s (in use)", "%s (actif)", "%s (aktiv)", "%s (in uso)", "%s (em uso)", "%s（使用中）", "%s (사용 중)", "%s（使用中）", "%s（使用中）");
         put("POD", "POD", "POD", "POD", "POD", "ポッド", "포드", "辅助机", "輔助機");
         put("WEAPON", "ARME", "WAFFE", "ARMA", "ARMA", "武器", "무기", "武器", "武器");

@@ -1713,7 +1713,7 @@ final class SecondScreen extends Presentation {
                         fill.setColor(on ? PAPER : INK);
                         text.setColor(on ? PAPER : INK);
                         c.drawRect(5.5f * u, y + 2.2f * u, 8 * u, y + 4.7f * u, fill);
-                        fit(4, right, 0.6f * w);
+                        fit(4, right, 0.5f * w);
                         float wide = text.measureText(right);
                         c.drawText(right, w - 6 * u - wide, y + 4.8f * u, text);
                         fit(4, row[0], w - 18 * u - wide);
