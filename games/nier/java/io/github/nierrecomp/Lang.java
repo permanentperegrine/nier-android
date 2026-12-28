@@ -8,7 +8,8 @@ import java.util.Map;
  * The launcher's texts in the device's language. Callers keep their Spanish and English pair (t(es, en)); the other
  * languages are looked up here by the English text, which falls back to English when a text has no translation.
  * Texts with a variable part take it through String.format (%s, %d), so the key stays the same.
- * Only the launcher: the game picks its own text language (the "language" key of config.txt, or the device's).
+ * The game picks its own text language (the "language" key of config.txt, or the device's). The second screen shows the game's
+ * names between its own words, so those are in that language too (game(es, en)).
  */
 final class Lang {
     // The columns of the table, after the English key.
@@ -34,15 +35,33 @@ final class Lang {
         return "en";
     }
 
-    static String t(String spanish, String english) {
-        if (DEVICE.equals("es")) return spanish;
-        if (DEVICE.equals("en")) return english;
+    static String t(String spanish, String english) { return in(DEVICE, spanish, english); }
+
+    private static String in(String language, String spanish, String english) {
+        if (language.equals("es")) return spanish;
+        if (language.equals("en")) return english;
         String[] row = TABLE.get(english);
         if (row == null) return english;
         for (int k = 0; k < COLUMNS.length; k++)
-            if (COLUMNS[k].equals(DEVICE)) return row[k];
+            if (COLUMNS[k].equals(language)) return row[k];
         return english;
     }
+
+    private static volatile String texts = DEVICE;  // the language of the game's texts
+
+    /** @param setting config.txt's "language", null or "auto": the device's. */
+    static void gameTexts(String setting) {
+        texts = DEVICE;
+        String s = setting == null ? "" : setting.trim().toLowerCase(Locale.ROOT);
+        if (s.startsWith("es")) texts = "es";
+        else if (s.startsWith("en")) texts = "en";
+        else for (String c : COLUMNS) if (s.startsWith(c.toLowerCase(Locale.ROOT))) texts = c;
+    }
+
+    /** The same as t(), in the language of the game's texts: for what stands beside them. */
+    static String game(String spanish, String english) { return in(texts, spanish, english); }
+
+    static Locale gameLocale() { return Locale.forLanguageTag(texts); }
 
     static String f(String spanish, String english, Object... args) {
         return String.format(Locale.getDefault(), t(spanish, english), args);
@@ -574,5 +593,78 @@ final class Lang {
         put("Your prod.keys (and title.keys, if your dump needs it) is missing.", "Il manque votre prod.keys (et title.keys, si votre copie en a besoin).", "Deine prod.keys (und title.keys, falls deine Kopie sie braucht) fehlt.", "Manca il tuo prod.keys (e title.keys, se la tua copia lo richiede).", "Falta o seu prod.keys (e o title.keys, se a sua cópia precisar).", "prod.keys（吸い出しデータに必要ならtitle.keysも）がありません。", "prod.keys(덤프에 필요하면 title.keys도)가 없습니다.", "缺少你的 prod.keys（如果你的转储需要，还有 title.keys）。", "缺少你的 prod.keys（如果你的轉儲需要，還有 title.keys）。");
         put("update (inside)", "mise à jour (incluse)", "Update (enthalten)", "aggiornamento (incluso)", "atualização (dentro)", "更新データ（同梱）", "업데이트 (포함됨)", "更新（已包含）", "更新（已包含）");
         put("update 1.0.3 (inside)", "mise à jour 1.0.3 (incluse)", "Update 1.0.3 (enthalten)", "aggiornamento 1.0.3 (incluso)", "atualização 1.0.3 (dentro)", "更新データ1.0.3（同梱）", "업데이트 1.0.3 (포함됨)", "更新 1.0.3（已包含）", "更新 1.0.3（已包含）");
+        // The second screen
+        put("MAP", "CARTE", "KARTE", "MAPPA", "MAPA", "マップ", "지도", "地图", "地圖");
+        put("QUESTS", "QUÊTES", "AUFTRÄGE", "MISSIONI", "MISSÕES", "クエスト", "퀘스트", "任务", "任務");
+        put("ITEMS", "OBJETS", "OBJEKTE", "OGGETTI", "ITENS", "アイテム", "아이템", "道具", "道具");
+        put("WEAPONS", "ARMES", "WAFFEN", "ARMI", "ARMAS", "武器", "무기", "武器", "武器");
+        put("SKILLS", "TALENTS", "SKILLS", "ABILITÀ", "HABILIDADES", "スキル", "스킬", "技能", "技能");
+        put("ALL", "TOUT", "ALLE", "TUTTI", "TUDO", "すべて", "전체", "全部", "全部");
+        put("RESTORE", "SOINS", "HEILUNG", "CURA", "CURA", "回復", "회복", "恢复", "恢復");
+        put("ENHANCE", "RENFORT", "STÄRKUNG", "BONUS", "REFORÇO", "強化", "강화", "强化", "強化");
+        put("SUPPORT", "SOUTIEN", "SUPPORT", "SUPPORTO", "APOIO", "補助", "보조", "辅助", "輔助");
+        put("MATERIAL", "MATÉRIAUX", "MATERIAL", "MATERIALI", "MATERIAIS", "素材", "소재", "素材", "素材");
+        put("KEY ITEMS", "OBJETS CLÉS", "SCHLÜSSEL", "CHIAVE", "CHAVE", "重要", "중요", "重要", "重要");
+        put("FISH", "POISSONS", "FISCHE", "PESCI", "PEIXES", "魚", "물고기", "鱼类", "魚類");
+        put("OTHER", "AUTRES", "ANDERE", "ALTRO", "OUTROS", "その他", "기타", "其他", "其他");
+        put("Active Quests", "Quêtes en cours", "Aktive Aufträge", "Missioni attive", "Missões ativas", "進行中", "진행 중", "进行中", "進行中");
+        put("All Quests", "Toutes les quêtes", "Alle Aufträge", "Tutte le missioni", "Todas as missões", "すべて", "전체", "全部", "全部");
+        put("Cleared Quests", "Quêtes terminées", "Erledigte Aufträge", "Missioni completate", "Missões concluídas", "クリア済み", "완료", "已完成", "已完成");
+        put("Pod Programs", "Programmes de pod", "Pod-Programme", "Programmi pod", "Programas de pod", "ポッドプログラム", "포드 프로그램", "辅助机程序", "輔助機程式");
+        put("Chip Set %s", "Puces %s", "Chip-Set %s", "Set chip %s", "Chips %s", "チップセット%s", "칩 세트 %s", "芯片组 %s", "晶片組 %s");
+        put("%s (in use)", "%s (actif)", "%s (aktiv)", "%s (in uso)", "%s (em uso)", "%s（使用中）", "%s (사용 중)", "%s（使用中）", "%s（使用中）");
+        put("POD", "POD", "POD", "POD", "POD", "ポッド", "포드", "辅助机", "輔助機");
+        put("WEAPON", "ARME", "WAFFE", "ARMA", "ARMA", "武器", "무기", "武器", "武器");
+        put("ITEM", "OBJET", "OBJEKT", "OGGETTO", "ITEM", "アイテム", "아이템", "道具", "道具");
+        put("MARKED IN THE LOG: %d", "NOTÉ DANS LE JOURNAL : %d", "IM PROTOKOLL MARKIERT: %d", "SEGNATO NEL LOG: %d", "MARCADO NO LOG: %d", "ログに記録しました：%d", "로그에 표시함: %d", "已在日志中标记：%d", "已在記錄中標記：%d");
+        put("NOT MARKED: THERE IS NO LOG", "NON NOTÉ : AUCUN JOURNAL", "NICHT MARKIERT: KEIN PROTOKOLL", "NON SEGNATO: NESSUN LOG", "NÃO MARCADO: NÃO HÁ LOG", "記録できません：ログがありません", "표시하지 못함: 로그가 없음", "未标记：没有日志", "未標記：沒有記錄");
+        put("Quest %s", "Quête %s", "Auftrag %s", "Missione %s", "Missão %s", "クエスト%s", "퀘스트 %s", "任务 %s", "任務 %s");
+        put("Pod %s", "Pod %s", "Pod %s", "Pod %s", "Pod %s", "ポッド%s", "포드 %s", "辅助机 %s", "輔助機 %s");
+        put("Weapon %s", "Arme %s", "Waffe %s", "Arma %s", "Arma %s", "武器%s", "무기 %s", "武器 %s", "武器 %s");
+        put("Program %s", "Programme %s", "Programm %s", "Programma %s", "Programa %s", "プログラム%s", "프로그램 %s", "程序 %s", "程式 %s");
+        put("Chip %s", "Puce %s", "Chip %s", "Chip %s", "Chip %s", "チップ%s", "칩 %s", "芯片 %s", "晶片 %s");
+        put("Item %s", "Objet %s", "Objekt %s", "Oggetto %s", "Item %s", "アイテム%s", "아이템 %s", "道具 %s", "道具 %s");
+        put("Bare Fists", "Mains nues", "Bloße Fäuste", "Mani nude", "Mãos nuas", "素手", "맨손", "空手", "空手");
+        put("Use this chip set", "Utiliser ce set de puces", "Dieses Chip-Set verwenden", "Usa questo set di chip", "Usar este set de chips", "このチップセットを使う", "이 칩 세트 사용", "使用此芯片组", "使用此晶片組");
+        put("Controller input taken from the game: %d", "Actions de manette prises au jeu : %d", "Dem Spiel entgangene Controller-Eingaben: %d", "Input del controller sottratti al gioco: %d", "Comandos do controle tirados do jogo: %d", "ゲームに届かなかったコントローラー入力：%d", "게임에 전달되지 않은 컨트롤러 입력: %d", "未传到游戏的手柄输入：%d", "未傳到遊戲的控制器輸入：%d");
+        put("Tap a slot to change it", "Touchez un emplacement pour le changer", "Zum Ändern einen Platz antippen", "Tocca uno slot per cambiarlo", "Toque em um espaço para mudá-lo", "変更するスロットをタップ", "바꿀 슬롯을 누르세요", "点按要更改的栏位", "點按要變更的欄位");
+        put("Now tap a weapon", "Touchez maintenant une arme", "Jetzt eine Waffe antippen", "Ora tocca un'arma", "Agora toque em uma arma", "武器をタップ", "이제 무기를 누르세요", "现在点按一把武器", "現在點按一把武器");
+        put("Tap a pod to change it", "Touchez un pod pour le changer", "Zum Ändern einen Pod antippen", "Tocca un pod per cambiarlo", "Toque em um pod para mudá-lo", "変更するポッドをタップ", "바꿀 포드를 누르세요", "点按要更改的辅助机", "點按要變更的輔助機");
+        put("Now tap a program", "Touchez maintenant un programme", "Jetzt ein Programm antippen", "Ora tocca un programma", "Agora toque em um programa", "プログラムをタップ", "이제 프로그램을 누르세요", "现在点按一个程序", "現在點按一個程式");
+        put("No items", "Aucun objet", "Keine Objekte", "Nessun oggetto", "Sem itens", "アイテムなし", "아이템 없음", "没有道具", "沒有道具");
+        put("%s left", "Reste : %s", "Noch %s", "Rimasti: %s", "Restam: %s", "残り%s", "%s개 남음", "剩余 %s", "剩餘 %s");
+        put("Set %d", "Set %d", "Set %d", "Set %d", "Set %d", "セット%d", "세트 %d", "套装 %d", "套裝 %d");
+        put("Pod program", "Programme du pod", "Pod-Programm", "Programma del pod", "Programa do pod", "ポッドプログラム", "포드 프로그램", "辅助机程序", "輔助機程式");
+        put("Weapon set", "Set d'armes", "Waffenset", "Set di armi", "Set de armas", "武器セット", "무기 세트", "武器套装", "武器套裝");
+        put("Item on this button", "Objet de ce bouton", "Objekt auf dieser Taste", "Oggetto di questo pulsante", "Item deste botão", "このボタンのアイテム", "이 버튼의 아이템", "此按钮的道具", "此按鈕的道具");
+        put("Tap a pod, then its program", "Touchez un pod, puis son programme", "Erst einen Pod, dann sein Programm antippen", "Tocca un pod, poi il suo programma", "Toque em um pod e depois no programa", "ポッド、プログラムの順にタップ", "포드를 누른 뒤 프로그램을 누르세요", "先点按辅助机，再点按程序", "先點按輔助機，再點按程式");
+        put("Tap one to switch to it", "Touchez pour l'utiliser", "Zum Wechseln antippen", "Tocca per usarlo", "Toque para usar", "タップで切り替え", "눌러서 바꾸기", "点按即可切换", "點按即可切換");
+        put("Tap one to put it on the button", "Touchez pour le mettre sur le bouton", "Antippen, um es auf die Taste zu legen", "Tocca per metterlo sul pulsante", "Toque para colocar no botão", "タップでボタンに登録", "눌러서 버튼에 등록", "点按即可放到按钮上", "點按即可放到按鈕上");
+        put("No items to use.", "Aucun objet à utiliser.", "Keine Objekte zum Benutzen.", "Nessun oggetto da usare.", "Nenhum item para usar.", "使えるアイテムがありません。", "사용할 아이템이 없습니다.", "没有可用的道具。", "沒有可用的道具。");
+        put("Your quests will be shown here once a save is loaded. This can take a minute.", "Vos quêtes s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Aufträge erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "Le tue missioni appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Suas missões aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここにクエストが表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 퀘스트가 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的任务。可能需要一分钟。", "載入存檔後，這裡會顯示你的任務。可能需要一分鐘。");
+        put("Your items will be shown here once a save is loaded. This can take a minute.", "Vos objets s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Objekte erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "I tuoi oggetti appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Seus itens aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここにアイテムが表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 아이템이 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的道具。可能需要一分钟。", "載入存檔後，這裡會顯示你的道具。可能需要一分鐘。");
+        put("Your weapons will be shown here once a save is loaded. This can take a minute.", "Vos armes s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Waffen erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "Le tue armi appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Suas armas aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここに武器が表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 무기가 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的武器。可能需要一分钟。", "載入存檔後，這裡會顯示你的武器。可能需要一分鐘。");
+        put("Your pod programs and chips will be shown here once a save is loaded. This can take a minute.", "Vos programmes de pod et vos puces s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Pod-Programme und Chips erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "I tuoi programmi pod e i chip appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Seus programas de pod e chips aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここにポッドプログラムとチップが表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 포드 프로그램과 칩이 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的辅助机程序和芯片。可能需要一分钟。", "載入存檔後，這裡會顯示你的輔助機程式和晶片。可能需要一分鐘。");
+        put("No quests yet.", "Aucune quête pour l'instant.", "Noch keine Aufträge.", "Ancora nessuna missione.", "Nenhuma missão ainda.", "クエストはまだありません。", "아직 퀘스트가 없습니다.", "还没有任务。", "還沒有任務。");
+        put("No weapons yet.", "Aucune arme pour l'instant.", "Noch keine Waffen.", "Ancora nessuna arma.", "Nenhuma arma ainda.", "武器はまだありません。", "아직 무기가 없습니다.", "还没有武器。", "還沒有武器。");
+        put("No programs yet.", "Aucun programme pour l'instant.", "Noch keine Programme.", "Ancora nessun programma.", "Nenhum programa ainda.", "プログラムはまだありません。", "아직 프로그램이 없습니다.", "还没有程序。", "還沒有程式。");
+        put("Nothing here.", "Rien ici.", "Hier ist nichts.", "Non c'è niente qui.", "Nada aqui.", "何もありません。", "아무것도 없습니다.", "这里什么都没有。", "這裡什麼都沒有。");
+        put("This set is empty.", "Ce set est vide.", "Dieses Set ist leer.", "Questo set è vuoto.", "Este set está vazio.", "このセットは空です。", "이 세트는 비어 있습니다.", "此组为空。", "此組為空。");
+        put("TAP AGAIN TO USE", "RETOUCHER POUR UTILISER", "ZUM BENUTZEN NOCHMAL ANTIPPEN", "TOCCA DI NUOVO PER USARE", "TOQUE DE NOVO PARA USAR", "もう一度タップで使用", "한 번 더 눌러 사용", "再次点按以使用", "再次點按以使用");
+        put("Lv. %s", "Niv. %s", "Lv. %s", "Liv. %s", "Nv. %s", "Lv. %s", "Lv. %s", "Lv. %s", "Lv. %s");
+        put("Cost %s", "Coût %s", "Kosten %s", "Costo %s", "Custo %s", "コスト %s", "비용 %s", "消耗 %s", "消耗 %s");
+        put("Weapon Set %d", "Set d'armes %d", "Waffenset %d", "Set di armi %d", "Set de armas %d", "武器セット%d", "무기 세트 %d", "武器套装 %d", "武器套裝 %d");
+        put("IN USE", "ACTIF", "AKTIV", "IN USO", "EM USO", "使用中", "사용 중", "使用中", "使用中");
+        put("TAP TO USE", "UTILISER", "ANTIPPEN", "USA", "USAR", "タップで使用", "눌러서 사용", "点按使用", "點按使用");
+        put("TAP", "TOUCHER", "ANTIPPEN", "TOCCA", "TOCAR", "タップ", "누르기", "点按", "點按");
+        put("EQUIPPED", "ÉQUIPÉE", "ANGELEGT", "EQUIPAGGIATA", "EQUIPADA", "装備中", "장착 중", "已装备", "已裝備");
+        put("Light", "Légère", "Leicht", "Leggero", "Leve", "弱攻撃", "약공격", "轻攻击", "輕攻擊");
+        put("Heavy", "Lourde", "Schwer", "Pesante", "Pesado", "強攻撃", "강공격", "重攻击", "重攻擊");
+        put("Used: %s", "Utilisé : %s", "Benutzt: %s", "Usato: %s", "Usado: %s", "使用しました：%s", "사용함: %s", "已使用：%s", "已使用：%s");
+        put("It cannot be changed right now", "Impossible de changer pour l'instant", "Kann gerade nicht geändert werden", "Ora non si può cambiare", "Não dá para mudar agora", "今は変更できません", "지금은 바꿀 수 없습니다", "现在无法更改", "現在無法變更");
+        put("It cannot be used right now", "Impossible à utiliser pour l'instant", "Kann gerade nicht benutzt werden", "Ora non si può usare", "Não dá para usar agora", "今は使用できません", "지금은 사용할 수 없습니다", "现在无法使用", "現在無法使用");
+        put("Close the game's menu first", "Fermez d'abord le menu du jeu", "Schließ zuerst das Menü des Spiels", "Chiudi prima il menu del gioco", "Feche antes o menu do jogo", "先にゲームのメニューを閉じてください", "먼저 게임 메뉴를 닫으세요", "请先关闭游戏菜单", "請先關閉遊戲選單");
+        put("Looking for your items", "Recherche de vos objets", "Deine Objekte werden gesucht", "Ricerca dei tuoi oggetti", "Procurando seus itens", "アイテムを探しています", "아이템을 찾는 중", "正在查找你的道具", "正在尋找你的道具");
+        put("No items found. Load a save first", "Aucun objet. Chargez d'abord une sauvegarde", "Keine Objekte. Lade zuerst einen Spielstand", "Nessun oggetto. Carica prima un salvataggio", "Nenhum item. Carregue antes um jogo salvo", "アイテムがありません。先にセーブデータをロードしてください", "아이템이 없습니다. 먼저 저장 데이터를 불러오세요", "没有找到道具。请先载入存档", "沒有找到道具。請先載入存檔");
     }
 }

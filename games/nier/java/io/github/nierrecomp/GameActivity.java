@@ -85,6 +85,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         if (card && !GameFiles.ready(romfs)) toLauncher(false);  // Android can open this screen again without the launcher
         java.util.Map<String, String> config = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt"));
         backMenu = !"0".equals(config.get("NX_BACK_MENU"));
+        Lang.gameTexts(config.get("language"));
         try {
             android.system.Os.setenv("NX_BACK_MENU", backMenu ? "1" : "0", true);  // the runtime then leaves Back to us
             if (card) android.system.Os.setenv("NX_ROMFS_DIR", romfs.getPath(), true);  // romfs_dir.h

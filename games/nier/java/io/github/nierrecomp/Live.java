@@ -450,31 +450,48 @@ final class Live {
             fists = "";
             for (String row : text.split("\n")) {
                 String[] f = row.split("\t", -1);
-                if (f[0].equals("status") && f.length > 1) status = f[1];
+                if (f[0].equals("status") && f.length > 1) status = said(f[1]);
                 else if (f[0].equals("money") && f.length > 1) money = f[1];
                 else if (f[0].equals("item") && f.length > 5)
                     items.add(new String[] {name(f[1], f[3]), f[2], f[4], f[1], f[5]});
                 else if (f[0].equals("quest") && f.length > 4)
-                    quests.add(new String[] {f[3].isEmpty() ? "Quest " + f[1] : f[3], f[4], f[2], f[1]});
+                    quests.add(new String[] {f[3].isEmpty() ? numbered("Misión %s", "Quest %s", f[1]) : f[3], f[4], f[2], f[1]});
                 else if (f[0].equals("loadout") && f.length > 2) {
                     loadout = Integer.parseInt(f[1]);
                     loadouts = f[2];
                 } else if (f[0].equals("set") && f.length > 4) sets.add(new String[] {f[1], f[2], f[3], f[4]});
                 else if (f[0].equals("fists") && f.length > 1) fists = f[1];
                 else if (f[0].equals("pod") && f.length > 3)
-                    pods.add(new String[] {f[3].isEmpty() ? "Pod " + (char) ('A' + Integer.parseInt(f[1])) : f[3], f[2], f[1], f.length > 4 ? f[4] : "0"});
+                    pods.add(new String[] {f[3].isEmpty() ? numbered("Pod %s", "Pod %s", String.valueOf((char) ('A' + Integer.parseInt(f[1])))) : f[3], f[2], f[1], f.length > 4 ? f[4] : "0"});
                 else if (f[0].equals("weapon") && f.length > 3)
-                    weapons.add(new String[] {f[3].isEmpty() ? "Weapon " + f[1] : f[3], f[2], f[1]});
+                    weapons.add(new String[] {f[3].isEmpty() ? numbered("Arma %s", "Weapon %s", f[1]) : f[3], f[2], f[1]});
                 else if (f[0].equals("program") && f.length > 3)
-                    programs.add(new String[] {f[3].isEmpty() ? "Program " + f[1] : f[3], f[2], f[1]});
+                    programs.add(new String[] {f[3].isEmpty() ? numbered("Programa %s", "Program %s", f[1]) : f[3], f[2], f[1]});
                 else if (f[0].equals("chip") && f.length > 4)
-                    chips.add(new String[] {f[4].isEmpty() ? "Chip " + f[1] : f[4], f[2], f[3], f[1]});
+                    chips.add(new String[] {f[4].isEmpty() ? numbered("Chip %s", "Chip %s", f[1]) : f[4], f[2], f[3], f[1]});
+            }
+        }
+
+        private static String numbered(String spanish, String english, String n) {
+            return String.format(java.util.Locale.ROOT, Lang.game(spanish, english), n);
+        }
+
+        // What live.cpp says to players; what it says while it records something for the logs stays as it is.
+        private static String said(String s) {
+            if (s.startsWith("Used: ")) return numbered("Usado: %s", "Used: %s", s.substring(6));
+            switch (s) {
+                case "It cannot be changed right now": return Lang.game("No se puede cambiar ahora", s);
+                case "It cannot be used right now": return Lang.game("No se puede usar ahora", s);
+                case "Close the game's menu first": return Lang.game("Cierra antes el menú del juego", s);
+                case "Looking for your items": return Lang.game("Buscando tus objetos", s);
+                case "No items found. Load a save first": return Lang.game("No hay objetos. Carga antes una partida", s);
+                default: return s;
             }
         }
 
         // The game's own name for the item, or when that was not found the one in its scripts.
         private static String name(String id, String script) {
-            if (script.isEmpty()) return "Item " + id;
+            if (script.isEmpty()) return numbered("Objeto %s", "Item %s", id);
             return script.startsWith("item_") ? script.substring(5).replace('_', ' ') : script;
         }
     }

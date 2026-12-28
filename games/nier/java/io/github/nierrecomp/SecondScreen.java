@@ -22,6 +22,13 @@ import android.view.WindowManager;
  * its tab is open, for the rest twice a second, and draws only when something changed.
  */
 final class SecondScreen extends Presentation {
+    // In the language of the game's texts, whose names are beside these.
+    private static String t(String spanish, String english) { return Lang.game(spanish, english); }
+
+    private static String f(String spanish, String english, Object... args) {
+        return String.format(java.util.Locale.ROOT, t(spanish, english), args);
+    }
+
     private Panel panel;
     private Veil veil;
     private Logo logo;
@@ -217,7 +224,8 @@ final class SecondScreen extends Presentation {
                     holding = false;
                     marked = true;
                     int number = Live.markMoment((int) (now - down));
-                    text = number > 0 ? "MARKED IN THE LOG: " + number : "NOT MARKED: THERE IS NO LOG";
+                    text = number > 0 ? f("MARCADO EN EL REGISTRO: %d", "MARKED IN THE LOG: %d", number)
+                            : t("SIN MARCAR: NO HAY REGISTRO", "NOT MARKED: THERE IS NO LOG");
                     said = now;
                     performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
                 }
@@ -422,16 +430,19 @@ final class SecondScreen extends Presentation {
     static final class Panel extends View {
         static final int PAPER = 0xFFCDC8B0, BAR = 0xFFB4AF9A, INK = 0xFF4B4841, PICKED = 0xFF635F54, FAINT = 0x334B4841;
         static final int CROSSED = 0xFFC0BBA5, CROSS = 0xFF8C8979;  // noMap()
-        static final String[] TABS = {"MAP", "QUESTS", "ITEMS", "WEAPONS", "SKILLS"};
+        final String[] TABS = {t("MAPA", "MAP"), t("MISIONES", "QUESTS"), t("OBJETOS", "ITEMS"), t("ARMAS", "WEAPONS"), t("HABILIDADES", "SKILLS")};
         // The items' kinds, after live_scan.h's ItemKind; the last ones only when the player has any.
-        static final String[] KINDS = {"RESTORE", "ENHANCE", "SUPPORT", "MATERIAL", "KEY ITEMS", "FISH", "OTHER"};
+        final String[] KINDS = {t("CURACIÓN", "RESTORE"), t("MEJORA", "ENHANCE"), t("APOYO", "SUPPORT"), t("MATERIAL", "MATERIAL"),
+                t("CLAVE", "KEY ITEMS"), t("PECES", "FISH"), t("OTROS", "OTHER")};
 
         // The quests' states, after live_scan.h's QuestState, and the lists of them that the game's menu has.
         static final int RUNNING = 1, FAILED = 2, DONE = 3;
-        static final String[] QUESTS = {"Active Quests", "All Quests", "Cleared Quests"};
+        final String[] QUESTS = {t("Misiones activas", "Active Quests"), t("Todas las misiones", "All Quests"), t("Misiones completadas", "Cleared Quests")};
         static final int ACTIVE = 0, ALL = 1, CLEARED = 2;
 
-        static final String[] SKILLS = {"Pod Programs", "Chip Set A", "Chip Set B", "Chip Set C"};
+        final String[] SKILLS = {t("Programas de pod", "Pod Programs"), chipSet("A"), chipSet("B"), chipSet("C")};
+
+        private static String chipSet(String letter) { return f("Chips %s", "Chip Set %s", letter); }
 
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG),
                 line = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -611,7 +622,17 @@ final class SecondScreen extends Presentation {
         // Sizes follow the shorter side, so one layout fits a nearly place lower screen and a wide external one.
         private float u() { return Math.min(getWidth(), getHeight()) / 100f; }
 
-        private float tabLeft(int k) { return 4 * u() + k * (getWidth() - 7.4f * u()) / TABS.length; }
+        private final float[] tabParts = parts(false);  // where each begins, of all of their width
+
+        // All tabs are as wide, unless their names differ too much for it: then a longer name has a wider one.
+        private float[] parts(boolean byName) {
+            float[] out = new float[TABS.length + 1];
+            for (int k = 0; k < TABS.length; k++) out[k + 1] = out[k] + (byName ? TABS[k].length() + 2.5f : 1);
+            for (int k = 0; k <= TABS.length; k++) out[k] /= out[TABS.length];
+            return out;
+        }
+
+        private float tabLeft(int k) { return 4 * u() + tabParts[k] * (getWidth() - 7.4f * u()); }
 
         private float tabRight(int k) { return tabLeft(k + 1) - 0.6f * u(); }
 
@@ -624,9 +645,16 @@ final class SecondScreen extends Presentation {
         private Lettering names, titles;  // on the tabs, and large below them
 
         private void letterTabs() {
-            float u = u(), room = tabRight(0) - tabLeft(0) - 4.6f * u;
-            names = u > 0 && room > 0 ? new Lettering(TABS, 2.6f * u, room, 11, 36) : null;
-            titles = u > 0 ? new Lettering(TABS, 6.6f * u, getWidth() - 8 * u, 11, 50) : null;
+            float u = u();
+            names = null;
+            for (int pass = 0; pass < 2 && u > 0; pass++) {
+                System.arraycopy(parts(pass > 0), 0, tabParts, 0, tabParts.length);
+                float[] room = new float[TABS.length];
+                for (int k = 0; k < room.length; k++) room[k] = Math.max(1, tabRight(k) - tabLeft(k) - 4.6f * u);
+                names = new Lettering(TABS, 2.6f * u, room, 11, 36);
+                if (names.height > 1.9f * u) break;
+            }
+            titles = u > 0 ? new Lettering(TABS, 6.6f * u, Math.min(62 * u, getWidth() - 8 * u), 11, 50) : null;
             shortcutNames = u > 0 ? new Lettering(SHORTCUTS, 2.2f * u, (SHORTCUT - 5) * u, 11, 36) : null;
         }
 
@@ -705,16 +733,19 @@ final class SecondScreen extends Presentation {
 
         private String[] wrap(String s, float width) {
             java.util.ArrayList<String> out = new java.util.ArrayList<>();
-            String line = "";
-            for (String word : s.trim().split("\\s+")) {
-                String longer = line.isEmpty() ? word : line + " " + word;
-                if (!line.isEmpty() && text.measureText(longer) > width) {
-                    out.add(line);
-                    longer = word;
+            s = s.trim().replaceAll("\\s+", " ");
+            // Where a line may end: Japanese and Chinese have no spaces between words.
+            java.text.BreakIterator ends = java.text.BreakIterator.getLineInstance(Lang.gameLocale());
+            ends.setText(s);
+            int from = 0, last = 0;
+            for (int at = ends.next(); at != java.text.BreakIterator.DONE; at = ends.next()) {
+                if (last > from && text.measureText(s.substring(from, at).trim()) > width) {
+                    out.add(s.substring(from, last).trim());
+                    from = last;
                 }
-                line = longer;
+                last = at;
             }
-            out.add(line);
+            out.add(s.substring(from).trim());
             return out.toArray(new String[0]);
         }
 
@@ -760,7 +791,7 @@ final class SecondScreen extends Presentation {
 
         private String programName(String id) {
             for (String[] p : live.programs) if (p[2].equals(id)) return p[0];
-            return id.equals("0") ? "-" : "Program " + id;
+            return id.equals("0") ? "-" : f("Programa %s", "Program %s", id);
         }
 
         /** Whether the pod that a tap would change has this program; with several pods and none chosen, whether any has it. */
@@ -779,7 +810,7 @@ final class SecondScreen extends Presentation {
         private java.util.List<String[]> skillRows() {
             if (skillList == 0) return live.programs;
             java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
-            if (skillList - 1 != live.loadout && live.loadouts.charAt(skillList - 1) == '1') out.add(new String[] {"Use this chip set"});
+            if (skillList - 1 != live.loadout && live.loadouts.charAt(skillList - 1) == '1') out.add(new String[] {t("Usar este set de chips", "Use this chip set")});
             for (String[] chip : live.chips) if (chip[2].charAt(skillList - 1) == '1') out.add(chip);
             return out;
         }
@@ -1009,16 +1040,21 @@ final class SecondScreen extends Presentation {
             else skills(c);
 
             text.setColor(INK);
-            text.setTextSize(3.2f * u);
-            String s = stolen > 0 ? "Controller input taken from the game: " + stolen : live.status;
-            if (s.isEmpty() && tab == 3 && canChange()) s = slot < 0 ? "Tap a slot to change it" : "Now tap a weapon";
-            if (s.isEmpty() && tab == 4 && skillList == 0 && canChange() && live.pods.size() > 1) s = pod == null ? "Tap a pod to change it" : "Now tap a program";
+            String s = stolen > 0 ? f("Entradas del mando quitadas al juego: %d", "Controller input taken from the game: %d", stolen) : live.status;
+            if (s.isEmpty() && tab == 3 && canChange()) s = slot < 0 ? t("Toca un hueco para cambiarlo", "Tap a slot to change it") : t("Ahora toca un arma", "Now tap a weapon");
+            if (s.isEmpty() && tab == 4 && skillList == 0 && canChange() && live.pods.size() > 1) s = pod == null ? t("Toca un pod para cambiarlo", "Tap a pod to change it") : t("Ahora toca un programa", "Now tap a program");
             if (tab == 0) {
+                fit(3.2f, s, place.width() - 8 * u);
                 label(c, s);
                 text.setTextSize(4 * u);
                 if (opened >= 0) list(c);
             }
-            else c.drawText(s, w - 4 * u - text.measureText(s), 28 * u, text);
+            else {
+                android.graphics.RectF title = new android.graphics.RectF();
+                if (titles != null) titles.words[tab].computeBounds(title, false);
+                fit(3.2f, s, w - 12 * u - title.right);
+                c.drawText(s, w - 4 * u - text.measureText(s), 28 * u, text);
+            }
         }
 
         /** The status in a corner of the map. */
@@ -1030,9 +1066,9 @@ final class SecondScreen extends Presentation {
             c.drawText(s, left + 2 * u, bottom - 1.9f * u, text);
         }
 
-        private void lines(Canvas c, String... rows) {
+        private void lines(Canvas c, String words) {
             float y = listTop() + 5 * u();
-            for (String row : rows) {
+            for (String row : wrap(words, getWidth() - 8 * u())) {
                 c.drawText(row, 4 * u(), y, text);
                 y += 6.5f * u();
             }
@@ -1102,7 +1138,7 @@ final class SecondScreen extends Presentation {
 
         // The buttons beside the map. A tap uses the item, or takes the other weapon set or the pod's next program; holding one
         // opens a list over the map, to choose from. A swipe on the pod's takes the next pod.
-        static final String[] SHORTCUTS = {"POD", "WEAPON", "ITEM"};
+        final String[] SHORTCUTS = {t("POD", "POD"), t("ARMA", "WEAPON"), t("OBJETO", "ITEM")};
         static final int POD = 0, WEAPON = 1, ITEM = 2;
         private static final float SHORTCUT = 20;  // their width
         private static final float LIST = 50, LIST_ROW = 8.6f, SET_ROW = 17;
@@ -1274,7 +1310,7 @@ final class SecondScreen extends Presentation {
             String id = kept.getString("shortcut_item", null);
             if (id == null) return items.isEmpty() ? null : items.get(0);
             for (String[] item : items) if (item[3].equals(id)) return item;
-            return new String[] {kept.getString("shortcut_item_name", "Item " + id), "0", "0", id, "0"};
+            return new String[] {kept.getString("shortcut_item_name", f("Objeto %s", "Item %s", id)), "0", "0", id, "0"};
         }
 
         /** 0 or 1, -1: neither. */
@@ -1395,10 +1431,10 @@ final class SecondScreen extends Presentation {
                 }
                 sign(c, k, mid, middle - 2.6f * u, colour);
                 if (k == ITEM) {
-                    word(c, item == null ? "No items" : item[0], mid, middle + 4.9f * u, 2.6f, colour);
-                    if (item != null) word(c, item[1] + " left", mid, middle + 9.2f * u, 2.8f, colour);
+                    word(c, item == null ? t("Sin objetos", "No items") : item[0], mid, middle + 4.9f * u, 2.6f, colour);
+                    if (item != null) word(c, f("Quedan: %s", "%s left", item[1]), mid, middle + 9.2f * u, 2.8f, colour);
                 } else if (k == WEAPON && any) {
-                    word(c, set < 0 ? "-" : "Set " + (set + 1), mid, middle + 3.9f * u, 3.2f, colour);
+                    word(c, set < 0 ? "-" : f("Set %d", "Set %d", set + 1), mid, middle + 3.9f * u, 3.2f, colour);
                     for (int j = 0; j < 2 && set >= 0; j++) {
                         String id = live.sets.get(set)[j];
                         if (!id.equals("-")) word(c, weaponName(id), mid, middle + (7.2f + 2.7f * j) * u, 2.2f, colour);
@@ -1491,15 +1527,18 @@ final class SecondScreen extends Presentation {
             line.setStrokeWidth(0.4f * u);
             c.drawRect(at, line);
             float left = at.left + 2 * u, right = at.right - 2 * u;
-            String[] titles = {"Pod program", "Weapon set", "Item on this button"};
-            String[] help = {listPods() > 0 ? "Tap a pod, then its program" : "Tap one to switch to it", "Tap one to switch to it", "Tap one to put it on the button"};
-            String[] none = {"No programs yet.", "No weapons yet.", "No items to use."};
-            text.setTextSize(3.6f * u);
+            String[] titles = {t("Programa de pod", "Pod program"), t("Set de armas", "Weapon set"), t("Objeto de este botón", "Item on this button")};
+            String change = t("Toca uno para usarlo", "Tap one to switch to it");
+            String[] help = {listPods() > 0 ? t("Toca un pod y luego su programa", "Tap a pod, then its program") : change, change,
+                    t("Toca uno para ponerlo en el botón", "Tap one to put it on the button")};
+            String[] none = {noPrograms(), noWeapons(), t("No hay objetos para usar.", "No items to use.")};
+            fit(3.6f, titles[opened], right - left);
             c.drawText(titles[opened], left, at.top + 6 * u, text);
             line.setStrokeWidth(0.3f * u);
             c.drawLine(left, at.top + 7.6f * u, right, at.top + 7.6f * u, line);
-            text.setTextSize(2.7f * u);
-            c.drawText(listRows() == 0 ? none[opened] : help[opened], left, at.bottom - 2.4f * u, text);
+            String below = listRows() == 0 ? none[opened] : help[opened];
+            fit(2.7f, below, right - left);
+            c.drawText(below, left, at.bottom - 2.4f * u, text);
             text.setTextSize(4 * u);
             listScroll = Math.max(0, Math.min(listScrollMost(), listScroll));
             c.save();
@@ -1513,7 +1552,7 @@ final class SecondScreen extends Presentation {
                     bar(c, left, right, y, i[3].equals(item[3]), i[0], i[1]);
                 } else if (opened == WEAPON) {
                     boolean on = k == setInUse();
-                    bar(c, left, right, y, on, "Weapon Set " + (k + 1), on ? "IN USE" : "");
+                    bar(c, left, right, y, on, weaponSet(k), on ? inUse() : "");
                     text.setTextSize(3.2f * u);
                     for (int j = 0; j < 2; j++) {
                         String id = live.sets.get(k)[j];
@@ -1526,7 +1565,7 @@ final class SecondScreen extends Presentation {
                 } else {
                     String[] program = live.programs.get(k - listPods());
                     String other = pod == null ? null : otherPod(program[2], pod);
-                    bar(c, left, right, y, pod != null && program[2].equals(programOf(pod)), program[0], other != null ? other : "Lv. " + program[1]);
+                    bar(c, left, right, y, pod != null && program[2].equals(programOf(pod)), program[0], other != null ? other : level(program[1]));
                 }
             }
             c.restore();
@@ -1593,7 +1632,7 @@ final class SecondScreen extends Presentation {
         private void quests(Canvas c) {
             float u = u(), w = getWidth();
             if (live.money == null && live.quests.isEmpty()) {
-                lines(c, "Your quests will be shown here once a save", "is loaded. This can take a minute.");
+                lines(c, t("Aquí verás tus misiones cuando se cargue una partida. Puede tardar un minuto.", "Your quests will be shown here once a save is loaded. This can take a minute."));
                 return;
             }
             // The game's three lists in one row; an empty one is faint, as in its menu.
@@ -1616,7 +1655,7 @@ final class SecondScreen extends Presentation {
             }
             text.setColor(INK);
             text.setTextSize(4 * u);
-            if (quests.isEmpty()) c.drawText("No quests yet.", 4 * u, itemsTop() + 5 * u, text);
+            if (quests.isEmpty()) c.drawText(t("Aún no hay misiones.", "No quests yet."), 4 * u, itemsTop() + 5 * u, text);
             c.save();
             c.clipRect(0, itemsTop(), w, listBottom());
             for (QuestRow row : quests) {
@@ -1640,7 +1679,7 @@ final class SecondScreen extends Presentation {
         private void items(Canvas c) {
             float u = u(), w = getWidth();
             if (live.money == null) {
-                lines(c, "Your items will be shown here once a save", "is loaded. This can take a minute.");
+                lines(c, t("Aquí verás tus objetos cuando se cargue una partida. Puede tardar un minuto.", "Your items will be shown here once a save is loaded. This can take a minute."));
                 return;
             }
             // The kinds, as many as the game's menu has, in one row.
@@ -1649,14 +1688,14 @@ final class SecondScreen extends Presentation {
                 float left = kindLeft(k), right = kindLeft(k + 1) - u;
                 back(c, left, 31 * u, right, 37 * u, on);
                 text.setColor(on ? PAPER : INK);
-                String name = k == 0 ? "ALL" : KINDS[k - 1];
+                String name = k == 0 ? t("TODO", "ALL") : KINDS[k - 1];
                 text.setTextSize(2.9f * u);
                 text.setTextSize(2.9f * u * Math.min(1, (right - left - 1.2f * u) / text.measureText(name)));
                 c.drawText(name, (left + right - text.measureText(name)) / 2, 35 * u, text);
             }
             text.setColor(INK);
             text.setTextSize(4 * u);
-            if (rows.isEmpty()) c.drawText("Nothing here.", 4 * u, itemsTop() + 5 * u, text);
+            if (rows.isEmpty()) c.drawText(t("No hay nada aquí.", "Nothing here."), 4 * u, itemsTop() + 5 * u, text);
             c.save();
             c.clipRect(0, itemsTop() - u, w, listBottom());  // the line above a chosen first one
             float y = itemsTop() - scroll;
@@ -1669,13 +1708,17 @@ final class SecondScreen extends Presentation {
                         c.drawLine(4 * u, y + 6.5f * u, w - 4 * u, y + 6.5f * u, line);
                     } else {
                         boolean on = row[3].equals(chosen);
-                        String right = on ? "TAP AGAIN TO USE   " + row[1] : row[1];
+                        String right = on ? t("TOCA OTRA VEZ PARA USAR", "TAP AGAIN TO USE") + "   " + row[1] : row[1];
                         back(c, 4 * u, y, w - 4 * u, y + 6.8f * u, on);
                         fill.setColor(on ? PAPER : INK);
                         text.setColor(on ? PAPER : INK);
                         c.drawRect(5.5f * u, y + 2.2f * u, 8 * u, y + 4.7f * u, fill);
+                        fit(4, right, 0.6f * w);
+                        float wide = text.measureText(right);
+                        c.drawText(right, w - 6 * u - wide, y + 4.8f * u, text);
+                        fit(4, row[0], w - 18 * u - wide);
                         c.drawText(row[0], 10 * u, y + 4.8f * u, text);
-                        c.drawText(right, w - 6 * u - text.measureText(right), y + 4.8f * u, text);
+                        text.setTextSize(4 * u);
                         text.setColor(INK);
                     }
                 }
@@ -1693,7 +1736,7 @@ final class SecondScreen extends Presentation {
             fill.setColor(on ? PAPER : INK);
             text.setColor(on ? PAPER : INK);
             c.drawRect(left + 1.5f * u, y + 2.2f * u, left + 4 * u, y + 4.7f * u, fill);
-            text.setTextSize(3.4f * u);
+            fit(3.4f, end, 0.5f * (right - left));
             float wide = end.isEmpty() ? 0 : text.measureText(end) + 2 * u;
             c.drawText(end, right - 2 * u - text.measureText(end), y + 4.7f * u, text);
             text.setTextSize(4 * u);
@@ -1703,26 +1746,43 @@ final class SecondScreen extends Presentation {
             text.setColor(INK);
         }
 
+        // Words that more than one of the tabs and lists has.
+        private static String level(String n) { return f("Nv. %s", "Lv. %s", n); }
+
+        private static String weaponSet(int k) { return f("Set de armas %d", "Weapon Set %d", k + 1); }
+
+        private static String inUse() { return t("EN USO", "IN USE"); }
+
+        private static String noWeapons() { return t("Aún no hay armas.", "No weapons yet."); }
+
+        private static String noPrograms() { return t("Aún no hay programas.", "No programs yet."); }
+
+        /** Sets the text's size, in hundredths of the screen, or as much smaller as s needs. */
+        private void fit(float size, String s, float width) {
+            text.setTextSize(size * u());
+            text.setTextSize(size * u() * Math.min(1, width / Math.max(1, text.measureText(s))));
+        }
+
         private String weaponName(String id) {
             for (String[] w : live.weapons) if (w[2].equals(id)) return w[0];
-            return id.equals("0") ? live.fists.isEmpty() ? "Bare Fists" : live.fists : "Weapon " + id;
+            return id.equals("0") ? live.fists.isEmpty() ? t("Puños", "Bare Fists") : live.fists : f("Arma %s", "Weapon %s", id);
         }
 
         private void weapons(Canvas c) {
             float u = u(), w = getWidth();
             if (live.loadout < 0) {
-                lines(c, "Your weapons will be shown here once a save", "is loaded. This can take a minute.");
+                lines(c, t("Aquí verás tus armas cuando se cargue una partida. Puede tardar un minuto.", "Your weapons will be shown here once a save is loaded. This can take a minute."));
                 return;
             }
             for (int k = 0; k < live.sets.size(); k++) {
                 String[] set = live.sets.get(k);
                 boolean on = set[2].equals("1");
                 float left = k == 0 ? 4 * u : w / 2 + u, right = k == 0 ? w / 2 - u : w - 4 * u;
-                bar(c, left, right, 30.6f * u, on, "Weapon Set " + (k + 1), on ? "IN USE" : canChange() ? "TAP TO USE" : "");
+                bar(c, left, right, 30.6f * u, on, weaponSet(k), on ? inUse() : canChange() ? t("USAR", "TAP TO USE") : "");
                 for (int j = 0; j < 2; j++)
-                    if (!set[j].equals("-")) bar(c, left, right, (39.6f + ROW * j) * u, slot == 2 * k + j, weaponName(set[j]), j == 0 ? "Light" : "Heavy");
+                    if (!set[j].equals("-")) bar(c, left, right, (39.6f + ROW * j) * u, slot == 2 * k + j, weaponName(set[j]), j == 0 ? t("Ligero", "Light") : t("Pesado", "Heavy"));
             }
-            if (live.weapons.isEmpty()) c.drawText("No weapons yet.", 4 * u, weaponsTop() + 5 * u, text);
+            if (live.weapons.isEmpty()) c.drawText(noWeapons(), 4 * u, weaponsTop() + 5 * u, text);
             c.save();
             c.clipRect(0, weaponsTop(), w, listBottom());
             float y = weaponsTop() - scroll;
@@ -1730,7 +1790,7 @@ final class SecondScreen extends Presentation {
                 boolean worn = false;
                 for (String[] set : live.sets) worn |= !weapon[2].equals("0") && (set[0].equals(weapon[2]) || set[1].equals(weapon[2]));
                 if (y > weaponsTop() - ROW * u && y < listBottom())
-                    bar(c, 4 * u, w - 4 * u, y, false, weapon[0], (worn ? "EQUIPPED   " : "") + "Lv. " + weapon[1]);
+                    bar(c, 4 * u, w - 4 * u, y, false, weapon[0], (worn ? t("EQUIPADA", "EQUIPPED") + "   " : "") + level(weapon[1]));
                 y += ROW * u;
             }
             c.restore();
@@ -1786,7 +1846,7 @@ final class SecondScreen extends Presentation {
         private void skills(Canvas c) {
             float u = u(), w = getWidth();
             if (live.loadout < 0) {
-                lines(c, "Your pod programs and chips will be shown here", "once a save is loaded. This can take a minute.");
+                lines(c, t("Aquí verás tus programas de pod y chips cuando se cargue una partida. Puede tardar un minuto.", "Your pod programs and chips will be shown here once a save is loaded. This can take a minute."));
                 return;
             }
             for (int k = 0; k < SKILLS.length; k++) {
@@ -1794,7 +1854,7 @@ final class SecondScreen extends Presentation {
                 float left = skillLeft(k), right = skillLeft(k + 1) - u;
                 back(c, left, 31 * u, right, 37 * u, on);
                 text.setColor(on ? PAPER : INK);
-                String name = SKILLS[k] + (k == live.loadout + 1 ? " (in use)" : "");
+                String name = k == live.loadout + 1 ? f("%s (en uso)", "%s (in use)", SKILLS[k]) : SKILLS[k];
                 text.setTextSize(3.4f * u);
                 text.setTextSize(3.4f * u * Math.min(1, (right - left - 2 * u) / text.measureText(name)));
                 c.drawText(name, (left + right - text.measureText(name)) / 2, 35.2f * u, text);
@@ -1802,7 +1862,7 @@ final class SecondScreen extends Presentation {
             text.setColor(INK);
             text.setTextSize(4 * u);
             java.util.List<String[]> rows = skillRows();
-            if (rows.isEmpty()) c.drawText(skillList == 0 ? "No programs yet." : "This set is empty.", 4 * u, itemsTop() + 5 * u, text);
+            if (rows.isEmpty()) c.drawText(skillList == 0 ? noPrograms() : t("Este set está vacío.", "This set is empty."), 4 * u, itemsTop() + 5 * u, text);
             c.save();
             c.clipRect(0, itemsTop() - u, w, listBottom());
             float y = itemsTop() - scroll;
@@ -1814,8 +1874,8 @@ final class SecondScreen extends Presentation {
             y += programsDown();
             for (String[] row : rows) {
                 if (y > itemsTop() - (ROW + 1) * u && y < listBottom())
-                    if (row.length == 1) bar(c, 4 * u, w - 4 * u, y, true, row[0], "TAP");
-                    else bar(c, 4 * u, w - 4 * u, y, skillList == 0 && inPod(row[2]), row[0], (skillList == 0 ? "Lv. " : "Cost ") + row[1]);
+                    if (row.length == 1) bar(c, 4 * u, w - 4 * u, y, true, row[0], t("TOCAR", "TAP"));
+                    else bar(c, 4 * u, w - 4 * u, y, skillList == 0 && inPod(row[2]), row[0], skillList == 0 ? level(row[1]) : f("Coste %s", "Cost %s", row[1]));
                 y += ROW * u;
             }
             c.restore();
