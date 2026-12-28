@@ -59,6 +59,10 @@ final class SaveBackupsTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 0) {
+            new SaveBackups(new File(args[0])).take();
+            return;
+        }
         top = Files.createTempDirectory("save_backups").toFile();
 
         File u = user("a");
@@ -81,7 +85,7 @@ final class SaveBackupsTest {
         check(all(u).equals(first), "going back: every file is as it was, and the slot from later is gone");
         check(b.list().size() == 2, "what was there had a backup already");
         check(b.take() == null, "the restored saves have one too");
-        check(!new File(u, "save_restore").exists() && !new File(u, "save_backups/part").exists(), "nothing is left lying around");
+        check(!new File(u, "save_restore").exists() && new File(u, "save_backups").list().length == b.list().size(), "nothing is left lying around");
         b.restore(b.list().get(0));
         check(all(u).equals(third), "and forward again");
 
@@ -138,6 +142,25 @@ final class SaveBackupsTest {
         w.end();
         w.join(5000);
         check(!w.isAlive() && b.list().size() == 3, "and one from just before the end");
+
+        // Two installed versions with the same folder, at the same moment: two processes, so without the lock between them.
+        u = user("d");
+        save(u, "SlotData_0", 1);
+        List<Process> two = new ArrayList<>();
+        for (int k = 0; k < 4; k++)
+            two.add(new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-cp", System.getProperty("java.class.path"),
+                    SaveBackupsTest.class.getName(), u.getPath()).inheritIO().start());
+        boolean fine = true;
+        for (Process p : two) fine &= p.waitFor() == 0;
+        b = new SaveBackups(u);
+        String then = all(u);
+        fine &= !b.list().isEmpty();
+        for (File f : b.list()) {
+            save(u, "SlotData_0", 9);
+            b.restore(f);
+            fine &= all(u).equals(then);
+        }
+        check(fine, "two apps at once leave only complete backups");
 
         System.out.println(failed == 0 ? "all passed" : failed + " failed");
         System.exit(failed == 0 ? 0 : 1);

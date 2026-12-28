@@ -174,8 +174,11 @@ final class SaveBackups {
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot make " + dir);
         File out;
         while ((out = new File(dir, format().format(new Date(when)))).exists()) when += 1000;
-        // Under another name until it is complete.
-        File part = new File(dir, "part");
+        // Under another name until it is complete: one of its own, as another installed version may be making one here too.
+        File[] kids = dir.listFiles();
+        if (kids != null) for (File k : kids)  // left by an app that was closed meanwhile
+            if (k.getName().endsWith(".part") && Math.abs(System.currentTimeMillis() - k.lastModified()) > 600_000) k.delete();
+        File part = File.createTempFile("save", ".part", dir);
         try (FileOutputStream file = new FileOutputStream(part)) {
             ZipOutputStream z = new ZipOutputStream(file);
             for (Map.Entry<String, byte[]> f : now.entrySet()) {
