@@ -357,12 +357,11 @@ final class Lang {
                 "An (weniger Einbrüche beim Laufen; manches erscheint etwas später)", "Attivato (meno cali mentre corri; qualcosa può apparire un po' più tardi)",
                 "Ativado (menos quedas ao correr; algo pode aparecer um pouco mais tarde)", "オン（走行中の低下が減る。物が少し遅れて見えることがある）",
                 "켬 (달릴 때 끊김 감소, 물체가 조금 늦게 보일 수 있음)", "开（奔跑时掉帧更少；物体可能稍晚出现）", "開（奔跑時掉幀更少；物體可能稍晚出現）");
-        put("Detailed (normal)", "Détaillé (normal)", "Ausführlich (normal)", "Dettagliata (normale)",
-                "Detalhado (normal)", "詳細（標準）", "자세히 (기본)", "详细（默认）", "詳細（預設）");
-        put("Reduced (faster, experimental)", "Réduit (plus rapide, expérimental)", "Reduziert (schneller, experimentell)", "Ridotta (più veloce, sperimentale)",
-                "Reduzido (mais rápido, experimental)", "簡易（高速、実験的）", "간단히 (더 빠름, 실험적)", "精简（更快，实验性）", "精簡（更快，實驗性）");
-        put("Off (fastest, experimental)", "Désactivé (le plus rapide, expérimental)", "Aus (am schnellsten, experimentell)", "Disattivata (la più veloce, sperimentale)",
-                "Desativado (o mais rápido, experimental)", "オフ（最速、実験的）", "끔 (가장 빠름, 실험적)", "关（最快，实验性）", "關（最快，實驗性）");
+        put("Off (normal)", "Désactivé (normal)", "Aus (normal)", "Disattivato (normale)", "Desativado (normal)", "オフ（標準）", "끔 (기본)", "关（默认）", "關（預設）");
+        put("Reduced (to report a freeze)", "Réduit (pour signaler un blocage)", "Reduziert (um einen Hänger zu melden)", "Ridotta (per segnalare un blocco)",
+                "Reduzido (para relatar um travamento)", "簡易（フリーズの報告用）", "간단히 (멈춤 현상 보고용)", "精简（用于报告卡死）", "精簡（用於回報當機）");
+        put("Detailed (more exact, slower)", "Détaillé (plus précis, plus lent)", "Ausführlich (genauer, langsamer)", "Dettagliata (più precisa, più lenta)",
+                "Detalhado (mais preciso, mais lento)", "詳細（より正確、低速）", "자세히 (더 정확함, 더 느림)", "详细（更精确，更慢）", "詳細（更精確，更慢）");
         put("GPU at full clock", "GPU à fréquence maximale", "GPU mit vollem Takt", "GPU alla massima frequenza",
                 "GPU na frequência máxima", "GPUを最大クロックで動作", "GPU 최대 클럭", "GPU 最高频率", "GPU 最高頻率");
         put("On (more heat and battery use)", "Activé (plus de chaleur et de batterie)", "An (mehr Wärme und Akkuverbrauch)", "Attivato (più calore e consumo)",

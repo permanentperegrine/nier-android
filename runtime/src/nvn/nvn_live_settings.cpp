@@ -30,7 +30,7 @@ constexpr Switch kSwitches[] = {
     {"NX_LATE_RESULTS", 0, one},
     {"NX_EARLY_SUBMIT", 0, [](const char* s) { return std::clamp(whole(s), 0, 3); }},
     {"NX_PASS_TRIM", 0, one},
-    {"NX_HANG_DIAGNOSIS", 2, whole},
+    {"NX_HANG_DIAGNOSIS", 0, whole},
     {"NX_HOLD_FPS", 0, [](const char* s) { return s[0] == '2' && !s[1] ? 2 : int(whole(s) > 0); }},
     {"NX_SHADOWS", 1, [](const char* s) { return s[0] == '0' || s[0] == '2' ? s[0] - '0' : 1; }},
     {"NX_MAP_RATE", 60, [](const char* s) { return std::clamp(whole(s), 5, 60); }},

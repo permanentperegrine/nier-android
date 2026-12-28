@@ -1,4 +1,4 @@
-# Nier Automata Duo
+# Nier Duo
 
 An **unofficial fan project**: NieR:Automata on Android handhelds with two screens, with a live companion screen in the style of the game's own menu.
 
@@ -51,7 +51,7 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
 1. Copy to the phone (the Download folder is fine): your **base game** (`.xci`, `.nsp` or a compressed `.nsz` / `.xcz`, US `010056B015FE8000`),
    **update 1.0.3** (`.nsp` or `.nsz`, `010056B015FE8800`, v131072, about 24 MB; not needed if the base game's file has it inside; another region's copy needs its own region's update, e.g. `0100B8E016F76800` for the Asian `0100B8E016F76000`) and your `prod.keys` (and `title.keys` if your
    dump needs it).
-2. Install **Nier Automata Duo** from the [Releases](../../releases) page and open it; allow "All files access".
+2. Install **Nier Duo** (up to 1.0.1: Nier Automata Duo) from the [Releases](../../releases) page and open it; allow "All files access".
 3. In **Game setup**, choose your **Base game**, your **Keys** and **Update 1.0.3** (or just press the big button: it asks for what
    is missing, in that order).
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
@@ -139,7 +139,7 @@ device's own performance mode where it can be read. The test **General** is ther
 | GPU and driver | |
 |---|---|
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
-| Adreno 740 with the system's driver | **Tested briefly**: a few minutes in the City Ruins, 60 fps, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
+| Adreno 740 with the system's driver | **Tested briefly**: the prologue, and a few minutes in the City Ruins, 60 fps there, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
 | Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
 | Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → GPU driver → Import driver**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
@@ -215,7 +215,7 @@ no lo mantiene. Solo se ha probado a fondo en una AYN Thor Max; un jugador infor
 
 1. Copia al móvil (por ejemplo a Descargas) tu **juego base** (`.xci` o `.nsp`, EE. UU. `010056B015FE8000`), la
    **actualización 1.0.3** (`.nsp`, v131072, unos 24 MB) y tu `prod.keys` (y `title.keys` si tu volcado lo necesita).
-2. Instala **Nier Automata Duo** desde [Releases](../../releases), ábrelo y permite el acceso a todos los archivos.
+2. Instala **Nier Duo** desde [Releases](../../releases), ábrelo y permite el acceso a todos los archivos.
 3. **Juego base → Elegir**, **Actualización 1.0.3 → Elegir**, **Claves → Elegir** (o pulsa el botón grande: te pide lo
    que falta, en ese orden).
 4. Pulsa **Preparar el juego** y deja la app abierta: copia el juego con su actualización a
