@@ -705,17 +705,6 @@ float default_render_scale() {
 // ---- Vulkan ---------------------------------------------------------------------------------------------------
 
 #if defined(NX_CUSTOM_DRIVER)
-// NX_SHADER_PREAMBLE=0: Turnip (and PurpleVK) builds shaders without preambles, the part that works out once for each draw what
-// all its pixels share. With many small draws that can cost more than it saves. The driver's compiler reads its environment
-// once, as its first device is made, so this counts from the next start; what it compiled is cached apart by the driver.
-void shader_preambles() {
-    const char* e = getenv("NX_SHADER_PREAMBLE");
-    if (!e || e[0] != '0') return;
-    const char* had = getenv("IR3_SHADER_DEBUG");
-    setenv("IR3_SHADER_DEBUG", had && *had ? (std::string(had) + ",nopreamble").c_str() : "nopreamble", 1);
-    nx::log("gpu driver: shaders without preambles asked for (IR3_SHADER_DEBUG=%s)", getenv("IR3_SHADER_DEBUG"));
-}
-
 // libadrenotools in place of the system driver. <files>/gpu_driver/active.txt holds the driver's file name; without
 // it, or with NX_SYSTEM_DRIVER=1 in config.txt, or if the driver fails to open, the system libvulkan.so is used.
 void* open_custom_vulkan() {
@@ -733,7 +722,6 @@ void* open_custom_vulkan() {
     if (!dladdr(reinterpret_cast<void*>(&open_custom_vulkan), &info) || !info.dli_fname) return nullptr;
     std::string libdir = info.dli_fname;  // .../lib/arm64/libnier.so: the hook libraries are next to it
     libdir = libdir.substr(0, libdir.rfind('/') + 1);
-    shader_preambles();
     nx::log("gpu driver: opening custom driver %s%s (hooks in %s)", dir.c_str(), name.c_str(), libdir.c_str());
     void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, libdir.c_str(),
                                          dir.c_str(), name.c_str(), nullptr, nullptr);
