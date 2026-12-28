@@ -69,6 +69,11 @@ struct UiQuadWatch {
     std::function<bool()> spot_wanted;
     std::function<bool(const float box[4])> spot;
     std::function<void(UiPicture&&)> spot_picture;
+    // The whole texture of this size and format that such a quad is drawn from, as it is in the game's memory (tiled, `gobs`: its
+    // block height, 0: the default): for finding pictures in it that are not drawn now. Each once in a while, while wanted.
+    std::function<bool()> sheet_wanted;
+    uint32_t sheet_side = 0, sheet_format = 0;
+    std::function<void(const uint8_t* tiled, uint64_t size, uint32_t gobs)> sheet;
     // On the thread that replays the game's commands.
     std::function<void(const UiFrame&)> frame;
     std::function<void(UiPicture&&)> picture;

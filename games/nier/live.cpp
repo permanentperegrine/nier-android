@@ -41,6 +41,7 @@
 #include "map_looks.h"
 #include "map_pieces.h"
 #include "map_store.h"
+#include "menu_symbols.h"
 #include "movie_rate.h"
 #include "nvn/nvn_frame_rows.h"
 #include "nvn/nvn_live_settings.h"
@@ -869,6 +870,42 @@ void read_logo() {
     if (g_logo.ink.empty()) g_logo = std::move(logo), g_logo_until = 0;
 }
 
+// ---- the symbols of the menu's tabs (menu_symbols.h) ----
+
+struct Sheet {  // as the game has it in its memory
+    std::vector<uint8_t> tiled;
+    uint32_t gobs = 0;
+};
+std::mutex g_sheet_lock;
+std::vector<Sheet> g_sheets;               // not looked at yet
+std::atomic<uint64_t> g_symbols_until{0};  // they are looked for until then
+
+// On the thread that replays the game's drawing: only a copy.
+void take_sheet(const uint8_t* tiled, uint64_t size, uint32_t gobs) {
+    std::lock_guard lk(g_sheet_lock);
+    if (g_sheets.size() < 4) g_sheets.push_back({{tiled, tiled + size}, gobs});
+}
+
+// From one thread at a time, until they are found.
+LogoPicture find_symbols() {
+    g_symbols_until = plat::monotonic_ns() + 1000 * kMs;
+    std::vector<Sheet> sheets;
+    {
+        std::lock_guard lk(g_sheet_lock);
+        sheets.swap(g_sheets);
+    }
+    for (const Sheet& s : sheets) {
+        std::string why;
+        LogoPicture found = menu_symbols(s.tiled, s.gobs, why);
+        log("live: the menu's symbols: %s at frame %llu, ink, at the edge, uneven:%s", found.ink.empty() ? "not in this texture" : "found",
+            (unsigned long long)g_frame.load(), why.c_str());
+        if (found.ink.empty()) continue;
+        g_symbols_until = 0;
+        return found;
+    }
+    return {};
+}
+
 // Before a save is loaded and while the game loads. After that until the game draws its map, or, where it has none, until
 // there is someone to play; in the main menu there may be too, so that counts only after a load.
 bool idle() {
@@ -991,6 +1028,9 @@ void watch_quads() {
     w.spot_wanted = [] { return plat::monotonic_ns() < g_logo_until.load(); };
     w.spot = logo_spot;
     w.spot_picture = take_logo_part;
+    w.sheet_wanted = [] { return plat::monotonic_ns() < g_symbols_until.load(); };
+    w.sheet_side = kSheetSide, w.sheet_format = kSheetFormat;
+    w.sheet = take_sheet;
     w.frame = [](const nvn::UiFrame& frame) { take_quads(frame), look_for_logo(frame); };
     w.picture = take_picture;
     nvn::set_ui_quad_watch(std::move(w));
@@ -1469,6 +1509,16 @@ extern "C" JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Live_logo(JNIEn
     env->SetIntArrayRegion(size, 0, 2, wh);
     jintArray out = env->NewIntArray(jsize(texels.size()));
     if (out) env->SetIntArrayRegion(out, 0, jsize(texels.size()), texels.data());
+    return out;
+}
+
+// The symbols of the menu's tabs next to each other, each as wide as the picture is high: their ink, 0 to 255. Null until the
+// game has drawn something from their texture, which is watched for while this is asked. From one thread at a time.
+extern "C" JNIEXPORT jbyteArray JNICALL Java_io_github_nierrecomp_Live_symbols(JNIEnv* env, jclass) {
+    const nier::live::LogoPicture p = nx::find_symbols();
+    if (p.ink.empty()) return nullptr;
+    jbyteArray out = env->NewByteArray(jsize(p.ink.size()));
+    if (out) env->SetByteArrayRegion(out, 0, jsize(p.ink.size()), reinterpret_cast<const jbyte*>(p.ink.data()));
     return out;
 }
 

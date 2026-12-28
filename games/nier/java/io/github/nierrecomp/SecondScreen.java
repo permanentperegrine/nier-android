@@ -495,9 +495,15 @@ final class SecondScreen extends Presentation {
 
         private long ready;  // since when the game has been in play, 0: it is not
 
+        private volatile TabSymbols symbols;  // null: not known yet
+
         private final Runnable follow = new Runnable() {
             @Override
             public void run() {
+                if (symbols == null && (symbols = TabSymbols.find(getContext())) != null) post(new Runnable() {
+                    @Override
+                    public void run() { invalidate(); }
+                });
                 boolean stopped = Live.isPaused(), scene = Live.isScene();
                 boolean none = Live.isIdle();
                 // The map's pictures take a moment: the logo stays until there is a map below it, though not for long.
@@ -1003,6 +1009,7 @@ final class SecondScreen extends Presentation {
                 c.drawRect(tabLeft(k), tabTop(), tabRight(k), on ? tabLine() : tabBottom(), fill);
                 fill.setColor(on ? PAPER : INK);
                 c.drawRect(tabLeft(k) + 0.8f * u, mid - 1.15f * u, tabLeft(k) + 3.1f * u, mid + 1.15f * u, fill);
+                if (symbols != null) symbols.draw(c, k, tabLeft(k) + 0.8f * u, mid - 1.15f * u, 2.3f * u, on ? INK : BAR);
                 if (names == null) continue;
                 c.save();
                 c.translate(tabLeft(k) + 3.9f * u, mid + names.height / 2);

@@ -28,6 +28,8 @@ constexpr size_t kLooks = 6;        // pictures of one part of a texture in diff
 constexpr size_t kMostPictures = 400;
 constexpr uint32_t kMaskEvery = 20;  // a mask's picture is made again after so many of its draws
 constexpr size_t kMostSpots = 300;  // pictures made for UiQuadWatch::spot in all
+constexpr uint32_t kSheetEvery = 600;  // a texture is handed to UiQuadWatch::sheet again after so many of its draws
+constexpr int kMostSheets = 20;     // in all
 
 std::mutex g_lock;  // g_forget
 std::vector<uint64_t> g_forget;
@@ -352,6 +354,21 @@ void spot_drawn(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c, c
     }
 }
 
+// UiQuadWatch::sheet.
+void sheet_drawn() {
+    static std::map<uint64_t, uint32_t> draws;  // by texture
+    static int given = 0;
+    if (given >= kMostSheets) return;
+    uint64_t texture = 0, mask = 0;
+    textures_of(texture, mask);
+    if (!texture) return;
+    const Texture& x = *get<Texture>(texture);
+    if (x.width != g_watch.sheet_side || x.height != g_watch.sheet_side || x.format != g_watch.sheet_format || !x.memory || !x.storage_size) return;
+    if (draws[texture]++ % kSheetEvery != 0) return;
+    given++;
+    g_watch.sheet(reinterpret_cast<const uint8_t*>(x.memory), x.storage_size, x.block_height_gobs);
+}
+
 }  // namespace
 
 void set_ui_quad_watch(UiQuadWatch watch) {
@@ -427,6 +444,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         return;
     }
     if (vs->hash == w.vs && mode == 4 && w.spot_wanted && w.spot_wanted()) spot_drawn(cb, mode, indexed, c, shaders, vs, fs, layout);
+    if (vs->hash == w.vs && mode == 4 && w.sheet_wanted && w.sheet_wanted()) sheet_drawn();
     const bool icons = fs->hash == w.icons_fs;
     if ((!icons && fs->hash != w.fs) || vs->hash != w.vs || mode != 4 || !w.wanted()) return;
     const int count = indexed ? c.i[0] : c.i[1];

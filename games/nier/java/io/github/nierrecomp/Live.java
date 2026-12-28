@@ -39,6 +39,8 @@ final class Live {
 
     private static native int[] logo(int[] size);
 
+    private static native byte[] symbols();
+
     private static native int minimap(int last, int[] pixels, int[] size);
 
     private static native int map(float[] quads, long[] ids);
@@ -118,6 +120,9 @@ final class Live {
 
     private static android.graphics.Bitmap logo;
     private static boolean logoRead;
+
+    /** The menu's symbols for TabSymbols, null until the game has shown its minimap or its menu. From one thread at a time. */
+    static byte[] menuSymbols() { return loaded ? symbols() : null; }
 
     /** Has the game use one of the player's items; what became of it is in the next states. */
     static void useItem(int id) { if (loaded) use(id); }
