@@ -177,19 +177,19 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         }
         android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
         View game = getWindow().getDecorView();
-        int unit = Math.max(1, Math.min(game.getWidth(), game.getHeight()) / 100);
-        d.setContentView(new GameMenu(this, unit, new Runnable() {
+        GameMenu content = new GameMenu(this, game.getWidth(), game.getHeight(), new Runnable() {
             @Override
             public void run() { closeMenu(); }
         }, new Runnable() {
             @Override
             public void run() { showLauncher(); }
-        }));
+        });
+        d.setContentView(content);
         d.setCancelable(false);
         Window w = d.getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-        w.setLayout(GameMenu.WIDE * unit, WindowManager.LayoutParams.WRAP_CONTENT);
+        w.setLayout(content.wide(), WindowManager.LayoutParams.MATCH_PARENT);
         w.setGravity(Gravity.TOP | Gravity.END);
         d.show();
         menu = d;
