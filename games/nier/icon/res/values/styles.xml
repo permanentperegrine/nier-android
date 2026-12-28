@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher and the screen that prepares the game: their dialogs have the menu's paper and ink (MenuLook.java). The window
+         itself is dark, for the moment before the game when the launcher is skipped. -->
+    <style name="MenuLook" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#181714</item>
+        <item name="android:statusBarColor">#CDC8B0</item>
+        <item name="android:navigationBarColor">#CDC8B0</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#4B4841</item>
+        <item name="android:alertDialogTheme">@style/MenuLookDialog</item>
+    </style>
+    <style name="MenuLookDialog" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorBackground">#CDC8B0</item>
+        <item name="android:colorBackgroundFloating">#CDC8B0</item>
+        <item name="android:colorAccent">#4B4841</item>
+        <item name="android:colorControlHighlight">#40635F54</item>
+        <item name="android:textColorPrimary">#4B4841</item>
+        <item name="android:textColorAlertDialogListItem">#4B4841</item>
+    </style>
+</resources>

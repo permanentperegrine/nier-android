@@ -52,13 +52,13 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
    **update 1.0.3** (`.nsp` or `.nsz`, `010056B015FE8800`, v131072, about 24 MB; not needed if the base game's file has it inside; another region's copy needs its own region's update, e.g. `0100B8E016F76800` for the Asian `0100B8E016F76000`) and your `prod.keys` (and `title.keys` if your
    dump needs it).
 2. Install **Nier Automata Duo** from the [Releases](../../releases) page and open it; allow "All files access".
-3. **Base game → Choose**, **Update 1.0.3 → Choose**, **Keys → Choose** (or just press the big button: it asks for what
+3. In **Game setup**, choose your **Base game**, your **Keys** and **Update 1.0.3** (or just press the big button: it asks for what
    is missing, in that order).
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
 5. On an AYN Thor with the Snapdragon 8 Gen 2, the speed settings are turned on by themselves (from 1.0.1 on). On a similar device, or with 1.0.0, set **Performance → Speed settings** to "AYN Thor and similar".
-6. Optional, on an Adreno GPU: **Game setup → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
+6. Optional, on an Adreno GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
    app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
 7. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
@@ -119,11 +119,12 @@ a home screen shortcut with a picture of your own.
 chose a value yourself. The launcher still shows after a crash or a start that did not get into the game. To get back to it for saves,
 mods, the GPU driver or the game's files, press **Open the launcher** in the menu below, which has this setting too.
 
-During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in the same categories,
+During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in much the same categories,
 in a corner of the game's screen while the game goes on. The logs can be exported to Download from there. The performance test and most of the graphics settings change at once, the others with the next start. If your
-controller has no other minus button, set **Back button in the game** to it.
+controller has no minus button, set **Back button in the game** to **Minus button**: Back then opens the game's shortcut menu, and the
+swipe from the right edge still opens these settings.
 
-The performance tests are hidden. The **Debug** category, in the launcher and in the settings during play, shows them. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
+The performance tests are hidden. **Debug**, in the launcher under **Game and app** and a category of its own in the settings during play, shows them. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the
 device's own performance mode where it can be read. The test **General** is there only for this: it changes and measures nothing.
 
@@ -139,7 +140,7 @@ device's own performance mode where it can be read. The test **General** is ther
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
 | Adreno 740 with the system's driver | **Tested briefly**: a few minutes in the City Ruins, 60 fps, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
 | Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
-| Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → Import driver**) |
+| Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → GPU driver → Import driver**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
 | Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
 
@@ -168,7 +169,7 @@ game and other versions of the game are untested. Of other devices there is one 
 - The companion screen's own words are in English. The names of items, quests and weapons are in the game's language.
 
 Reports are welcome in [Issues](../../issues): your device, Android version, GPU driver, what happened, and the log
-(**Export logs** in the launcher or in the settings during play). A log holds your device's model, settings and what the port did, but no keys and none of
+(**Export logs**, in the launcher under **Game and app → Debug** or in the settings during play). A log holds your device's model, settings and what the port did, but no keys and none of
 the game's files. Please do not take problems with this fork to the original author.
 
 ## How it works
