@@ -79,12 +79,19 @@ struct PowerStep {
     int wake = -1;     // NX_QUICK_WAKE
     int clears = -1;   // NX_CLEARS_V2
     int far = -1;      // NX_FAR_DETAIL
+    int split = -1;    // NX_GPU_TRAIL_SPLIT
+    bool top_clock = false;  // the GPU at its highest clock, as with NX_GPU_TURBO=1
 };
-// What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md), what was made cheaper with later ones. Now: the
-// detail of distant objects. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
+// What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md), what was made cheaper with later ones. Now: where
+// the GPU's time goes that neither pixels nor triangles nor shadows account for. At its top clock against its own choice tells whether it has more to
+// give, and whether a lower clock hides what is saved; whole passes what the ~50 cuts for the hang diagnosis cost. The passes are timed for each
+// step. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
 constexpr PowerStep kPower[] = {
-    {.name = "0: distant objects as the game has them (NX_FAR_DETAIL=0)", .far = 0},
-    {.name = "1: distant objects simpler sooner (NX_FAR_DETAIL=1)", .far = 1},
+    {.name = "0: as set, passes cut for the hang diagnosis", .split = 1},
+    {.name = "1: 3D resolution at 50%", .scale = 5000, .split = 1},
+    {.name = "2: GPU at its top clock", .split = 1, .top_clock = true},
+    {.name = "3: GPU at its top clock, 3D resolution at 50%", .scale = 5000, .split = 1, .top_clock = true},
+    {.name = "4: passes whole (NX_GPU_TRAIL_SPLIT=0)", .split = 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -106,7 +113,7 @@ struct Sums {
     uint64_t frames = 0, period_ns = 0, replay_ns = 0, gpu_ns = 0, gpu_frames = 0, draws = 0, slow = 0, watts_n = 0;
     Triangles triangles;
     uint64_t chosen[FarDetail::kLevels] = {};  // FarDetail::chosen
-    double watts = 0, clocks[3] = {};  // clocks: MHz, summed over the samples of watts
+    double watts = 0, clocks[3] = {}, gpu_clock = 0;  // clocks: MHz, summed over the samples of watts
 };
 Sums g_sums[kMost];
 std::atomic<int> g_variant{0};  // written by the replay, read by the game's thread too
@@ -142,7 +149,7 @@ void report() {
         const double n = double(s.frames), ms = double(s.period_ns) / 1e6 / n;
         char watts[128] = "";
         if (const double w = double(s.watts_n); w > 0)
-            std::snprintf(watts, sizeof watts, ", %.2f W, CPU at %.0f/%.0f/%.0f MHz", s.watts / w, s.clocks[0] / w, s.clocks[1] / w, s.clocks[2] / w);
+            std::snprintf(watts, sizeof watts, ", %.2f W, CPU at %.0f/%.0f/%.0f MHz, GPU at %.0f", s.watts / w, s.clocks[0] / w, s.clocks[1] / w, s.clocks[2] / w, s.gpu_clock / w);
         const Sums& first = g_sums[0];
         if (k && power_test() && s.watts_n && first.watts_n)
             std::snprintf(watts + std::strlen(watts), sizeof watts - std::strlen(watts), ", %+.2f W against 0",
@@ -157,7 +164,7 @@ void report() {
             "detail level: %.0f / %.0f / %.0f / %.0f / %.0f, not drawn for their size %.0f", thousands(s.triangles.shadow), thousands(s.triangles.depth),
             thousands(s.triangles.colour), each(1), each(2), each(3), each(4), each(5), each(0));
     }
-    gpu_trail_log_times();
+    for (int k = 0; k < variants(); k++) gpu_trail_log_times(k, power_test() ? step_name(k) : nullptr);
 }
 
 // NX_REPLAY_THREAD=2, or the variant: the fastest core left to the replay (plat::leave_fastest_core_to), which may still run
@@ -204,6 +211,7 @@ void place_threads() {
 }  // namespace
 
 bool perf_trail_split() {
+    if (const PowerStep* p = power(); p && p->split >= 0) return p->split != 0;
     return speed_test() ? variant(g_variant).trail_split : live(Live::TrailSplit) != 0;
 }
 
@@ -357,7 +365,8 @@ void perf_log_settings(const char* prefix, uint64_t at, uint64_t before_ns) {
         log("%s: %+.1f to %+.1f s: %s test, %s", prefix, seconds(s.from), seconds(s.to), power_test() ? "power" : "speed",
             step_name(s.setting));
 }
-bool perf_time_passes() { return live(Live::Test) == 4 || test_on() && !power_test() && g_variant == 2 && counted(); }
+bool perf_time_passes() { return live(Live::Test) == 4 || test_on() && (power_test() || g_variant == 2) && counted(); }
+int perf_timed_step() { return power_test() ? int(g_variant) : 0; }
 
 static void step();
 
@@ -397,8 +406,10 @@ static void take_changes() {
 
 void perf_begin_submit() {
     take_changes();
-    if (g_log_passes.exchange(false)) gpu_trail_log_times(), gpu_trail_clear_times();
+    if (g_log_passes.exchange(false)) gpu_trail_log_times(0, nullptr), gpu_trail_clear_times();
     if (test_on()) step(), g_history.note(g_variant, plat::monotonic_ns());
+    const PowerStep* const p = power();
+    plat::gpu_top_clock(p && p->top_clock);
     hle_short_calls(perf_lean_calls());
     kernel_quick_wake(perf_quick_wake());
     set_far_detail();
@@ -422,11 +433,6 @@ static void step() {
         g_variant = at < count ? at : 2 * count - 1 - at;
         if (at == 0) {
             report();
-            // Of every thread, once, after the first round.
-            if (!g_profiled && power_test() && g_step >= uint64_t(2 * count)) {
-                g_profiled = true, g_profile_until = now + 23'000'000'000ull;
-                profile_threads(20);
-            }
             // The profile waits until some of it was busy.
             if (!g_profiled && !power_test() && g_step >= uint64_t(2 * count) && g_sums[1].frames >= 120) {
                 g_profiled = true, g_variant = 1, g_profile_until = now + 12'000'000'000ull;
@@ -463,6 +469,7 @@ void perf_end_submit(uint64_t draws, uint64_t replay_ns) {
     if (now - g_step_from > watts_after_ns()) {
         s.watts += watts, s.watts_n++;
         for (int k = 0; k < 3; k++) s.clocks[k] += plat::cpu_clock(k);
+        s.gpu_clock += plat::gpu_clock();
     }
     g_watts_seen = samples;
 }

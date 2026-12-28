@@ -17,8 +17,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 #include <nx/runtime.h>
@@ -76,15 +79,19 @@ int64_t g_target = 16'666'667;
 // and the value 0. The 30-fps lock lowered the GPU clock and frames then took longer (MEASUREMENTS.md, phase 4).
 // The setting outlives the process (the GPU stayed at its top clock with the game closed), so every start sets it:
 // off with NX_GPU_TURBO=1, back on (the driver's normal clock control) otherwise.
-void gpu_turbo() {
-    const char* e = std::getenv("NX_GPU_TURBO");
-    const bool turbo = e && e[0] == '1';
+namespace {
+bool turbo_set() {
+    static const bool v = std::getenv("NX_GPU_TURBO") && std::getenv("NX_GPU_TURBO")[0] == '1';
+    return v;
+}
+void set_turbo(bool turbo) {
     struct Property {
         unsigned int type;
         void* value;
         size_t sizebytes;
     };
-    int fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC);
+    static int fd = -1;  // stays open: the driver ties the setting to it
+    if (fd < 0) fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         log("gpu turbo: /dev/kgsl-3d0 not opened (errno %d)", errno);
         return;
@@ -92,10 +99,67 @@ void gpu_turbo() {
     unsigned int enable = turbo ? 0 : 1;
     Property p{0xE, &enable, sizeof enable};
     int r = ioctl(fd, _IOW(0x09, 0x32, Property), &p);
-    log("gpu turbo: KGSL power control %s: %s (errno %d)", turbo ? "off (NX_GPU_TURBO=1)" : "on (normal)",
+    log("gpu turbo: KGSL power control %s: %s (errno %d)", turbo ? "off (top clock)" : "on (normal)",
         r == 0 ? "done" : "refused", r == 0 ? 0 : errno);
-    if (!turbo) close(fd);
-    // The descriptor stays open: the driver ties the setting to it.
+}
+
+std::mutex& g_top_lock = *new std::mutex;
+bool g_top = false;  // under the lock
+std::atomic<int64_t> g_top_asked{0};
+int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void top(bool on) {
+    std::lock_guard lk(g_top_lock);
+    if (on == g_top) return;
+    g_top = on;
+    if (!turbo_set()) set_turbo(on);
+}
+}  // namespace
+
+void gpu_turbo() { set_turbo(turbo_set()); }
+
+// The game can be paused or left in the middle of a step, and the clock would stay up: a thread looks after it.
+void gpu_top_clock(bool on) {
+    static bool was = false;
+    if (on) g_top_asked = now_ms();
+    if (on == was && !on) return;
+    was = on;
+    top(on);
+    static std::once_flag once;
+    if (on) std::call_once(once, [] {
+        std::thread([] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                if (now_ms() - g_top_asked > 1000) top(false);
+            }
+        }).detach();
+    });
+}
+
+int gpu_clock() {
+    struct Source {
+        const char* path;
+        double per_mhz;
+    };
+    static constexpr Source kSources[] = {{"/sys/class/kgsl/kgsl-3d0/gpuclk", 1e6}, {"/sys/class/kgsl/kgsl-3d0/clock_mhz", 1},
+                                          {"/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq", 1e6}, {"/sys/kernel/gpu/gpu_clock", 1}};
+    const auto read = [](const Source& s) {
+        FILE* f = std::fopen(s.path, "r");
+        if (!f) return 0;
+        double v = 0;
+        if (std::fscanf(f, "%lf", &v) != 1) v = 0;
+        std::fclose(f);
+        return int(v / s.per_mhz);
+    };
+    static const Source* const source = [&]() -> const Source* {
+        for (const Source& s : kSources) {
+            errno = 0;
+            const int v = read(s);
+            log("gpu clock: %s: %d MHz (errno %d)", s.path, v, errno);
+            if (v > 0) return &s;
+        }
+        return nullptr;
+    }();
+    return source ? read(*source) : 0;
 }
 
 std::atomic<int> g_share{100};
@@ -141,6 +205,8 @@ void perf_hint_target(int64_t ns) {
 }
 #else
 void gpu_turbo() {}
+void gpu_top_clock(bool) {}
+int gpu_clock() { return 0; }
 void perf_hint_thread() {}
 void perf_hint_frame(int64_t) {}
 void perf_hint_target(int64_t) {}

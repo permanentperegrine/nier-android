@@ -108,6 +108,8 @@ int cpu_clock(int kind);  // MHz at the last battery sample; 0: the slowest kind
 // The game presents at most `fps` frames a second: the panel's refresh is asked for to fit (platform_android.cpp).
 void display_rate_for(int fps);
 void gpu_turbo();  // NX_GPU_TURBO=1: the Adreno GPU at its highest clock (perf_hint.cpp; Android)
+void gpu_top_clock(bool on);  // the same for a step of the power test: once per submit; off again by itself a second after the last call
+int gpu_clock();              // MHz now; 0 where the system does not tell
 // Frame threads and present intervals (frame_stats.cpp): the cores they run on, their CPU time, NX_AFFINITY.
 // role 0: the thread that replays and presents (frame_presented ticks it); 1: the game's main thread.
 void frame_thread_tick(int role);

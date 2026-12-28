@@ -263,6 +263,7 @@ void frame_early_begin(uint64_t draws);  // a submit's replay begins
 // The switches that NX_PERF_TEST changes while the game runs, and what it measures (nvn_perf_test.cpp).
 bool perf_trail_split();
 int perf_shadows();        // NX_SHADOWS: 0 none, 1 all, 2 the nearest cascade only (nvn_draw.cpp)
+int perf_timed_step();     // the power test's step, whose passes are kept apart; else 0
 bool perf_time_passes();   // this submit's passes are timed for the report (nvn_gpu_trail.cpp)
 bool perf_test_on();       // NX_PERF_TEST=1
 int perf_early_parts();
@@ -428,7 +429,7 @@ void gpu_trail_loops(const struct ShaderInfo* s, uint32_t loops);  // from any t
 void gpu_trail_report();
 // Once the slot's fences passed: how long each pass took, for the performance test (nvn_perf_test.cpp).
 void gpu_trail_retired(uint32_t slot);
-void gpu_trail_log_times();
+void gpu_trail_log_times(int step, const char* name);  // step: perf_timed_step; name: null for none
 void gpu_trail_clear_times();
 void gpu_busy_part_begin(uint32_t slot, uint32_t part, VkCommandBuffer cb);
 void gpu_busy_part_end(uint32_t slot, uint32_t part, VkCommandBuffer cb);

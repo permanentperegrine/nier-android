@@ -25,6 +25,7 @@ using namespace nx::vk;
 namespace {
 
 constexpr uint32_t kSlots = 8, kMarks = 1024;
+constexpr int kSteps = 8;
 
 using Draw = TrailDraw;
 struct Mark {
@@ -43,6 +44,7 @@ struct Trail {
     uint64_t order = 0, frame = 0;  // order 0: never used
     bool timed = false;             // for the performance test
     bool trimmed = false;  // begun with NX_PASS_TRIM
+    int step = 0;          // perf_timed_step
     std::vector<Mark> marks;
     std::vector<Draw> draws;
 };
@@ -148,7 +150,7 @@ void gpu_trail_begin(uint32_t slot, VkCommandBuffer cb) {
     if (used) p_vkCmdResetQueryPool(cb, t.pool, 0, used);
     t.order = ++g_order, t.frame = g_frame.load();
     t.marks.clear(), t.draws.clear();
-    t.timed = perf_time_passes(), t.trimmed = perf_pass_trim();
+    t.timed = perf_time_passes(), t.trimmed = perf_pass_trim(), t.step = std::clamp(perf_timed_step(), 0, kSteps - 1);
     g_now = &t;
     gpu_trail_mark(cb, "start");
 }
@@ -198,7 +200,7 @@ struct PassTime {
 struct Times {
     std::map<std::string, PassTime> passes;  // by the pass's size and formats and its most used fragment shader
     uint64_t frames = 0;
-} g_times[2];  // without and with NX_PASS_TRIM
+} g_times[kSteps][2];  // without and with NX_PASS_TRIM
 }  // namespace
 
 void gpu_trail_retired(uint32_t slot) {
@@ -210,7 +212,7 @@ void gpu_trail_retired(uint32_t slot) {
     if (p_vkGetQueryPoolResults(vk_device(), t.pool, 0, uint32_t(r.size()), r.size() * 8, r.data(), 8,
                                 VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
         return;
-    Times& times = g_times[t.trimmed];
+    Times& times = g_times[t.step][t.trimmed];
     times.frames++;
     for (size_t k = 0; k + 1 < t.marks.size(); k++) {
         const size_t from = t.marks[k].first_draw, to = t.marks[k + 1].first_draw;
@@ -224,22 +226,26 @@ void gpu_trail_retired(uint32_t slot) {
 }
 
 void gpu_trail_clear_times() {
-    for (Times& t : g_times) t = {};
+    for (auto& step : g_times)
+        for (Times& t : step) t = {};
 }
 
-void gpu_trail_log_times() {
+void gpu_trail_log_times(int step, const char* name) {
+    if (step >= kSteps) return;
     VkPhysicalDeviceProperties props{};
     p_vkGetPhysicalDeviceProperties(vk_physical(), &props);
     for (int trimmed = 0; trimmed < 2; trimmed++) {
-        const Times& times = g_times[trimmed];
+        const Times& times = g_times[step][trimmed];
         if (!times.frames) continue;
         const double n = double(times.frames), ms = props.limits.timestampPeriod / 1e6 / n;
         std::vector<std::pair<std::string, PassTime>> v(times.passes.begin(), times.passes.end());
         std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.ticks > b.second.ticks; });
         double all = 0;
         for (const auto& p : v) all += double(p.second.ticks) * ms;
-        log("perf passes: %.2f ms of GPU per frame over %llu busy frames, passes whole%s", all, (unsigned long long)times.frames,
-            trimmed ? ", unused targets skipped" : "");
+        double passes = 0;
+        for (const auto& p : v) passes += double(p.second.passes) / n;
+        log("perf passes: %.2f ms of GPU per frame over %llu busy frames, %.0f parts%s%s%s", all, (unsigned long long)times.frames, passes,
+            trimmed ? ", unused targets skipped" : "", name ? ", step " : "", name ? name : "");
         for (size_t k = 0; k < v.size() && k < 40; k++)
             log("perf passes:   %6.3f ms  %s (per frame: %.1f passes, %.0f draws)", double(v[k].second.ticks) * ms,
                 v[k].first.c_str(), double(v[k].second.passes) / n, double(v[k].second.draws) / n);
