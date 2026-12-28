@@ -288,7 +288,7 @@ static void set_far_detail() {
     FarDetail& f = far_detail();
     const int how = perf_far_detail();
     __atomic_store_n(&f.counting, uint32_t(test_on()), __ATOMIC_RELAXED);
-    float size = how == 2 ? 0.35f : how == 1 ? 0.6f : 1.0f, from = 25.0f;
+    float size = how == 2 ? 0.45f : how == 1 ? 0.6f : 1.0f, from = 25.0f;
     __atomic_store(&f.from, &from, __ATOMIC_RELAXED);
     __atomic_store(&f.size, &size, __ATOMIC_RELAXED);
 }

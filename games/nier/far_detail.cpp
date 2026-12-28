@@ -2,7 +2,10 @@
 // sphere takes up, as a share of half the view's, against a list the object brings (its first entry that the share reaches is the
 // level; below the last it is the simplest, or for some objects nothing at all). Two instructions of it go through a stub here:
 //   main+8c0fa8  fdiv s0, s1, s0   radius over distance: beyond FarDetail::from the radius counts as FarDetail::size of itself
-//   main+8c1294  cmp w8, w20       the level is decided: counted while a test runs
+//   main+8c1294  cmp w8, w20       the level is decided. What would vanish for that smaller size, but not for its own, gets the
+//                                  simplest level instead, or large things would be missing from a long view;
+//                                  counted while a test runs
+// The first leaves the share it used at [sp, #0x20] for the second: the function has the distance's point there, and is done with it.
 // Nothing of the game's files or its lists changes, and with a size of 1 the choice is exactly the game's.
 #include "far_detail.h"
 
@@ -31,7 +34,8 @@ void install(uint64_t main, uint64_t size) {
         log("nier: the choice of detail levels is not known in this version: left as it is");
         return;
     }
-    // x16 = &far_detail(): x16, x17, s2 and s3 hold nothing of the function's in either place.
+    // x16 = &far_detail(): x16, x17, s2 and s3 hold nothing of the function's in either place. In the second x9 is the number
+    // of limits, x11 where they are, s0 what the last one was compared with, w20 the simplest level.
     std::vector<uint32_t> address;
     const uint64_t p = reinterpret_cast<uint64_t>(&nvn::far_detail());
     for (uint32_t k = 0; k < 4; k++)
@@ -41,23 +45,38 @@ void install(uint64_t main, uint64_t size) {
     std::vector<uint32_t> smaller = address, count = address;
     smaller.insert(smaller.end(), {
         0xbd400202,  // ldr s2, [x16]
+        0x1e2e1003,  // fmov s3, #1
         0x1e222000,  // fcmp s0, s2
         0x5400006d,  // b.le 1f
-        0xbd400602,  // ldr s2, [x16, #4]
-        0x1e220821,  // fmul s1, s1, s2
-        0x1e201820,  // 1: fdiv s0, s1, s0
+        0xbd400603,  // ldr s3, [x16, #4]
+        0x1e230821,  // fmul s1, s1, s3
+        0xbd0023e3,  // 1: str s3, [sp, #32]
+        0x1e201820,  // fdiv s0, s1, s0
     });
     count.insert(count.end(), {
-        0xb9400a11,  // ldr w17, [x16, #8]
-        0x34000111,  // cbz w17, 1f
+        0x3100051f,  // cmn w8, #1
+        0x54000181,  // b.ne 2f
+        0x7100053f,  // cmp w9, #1
+        0x5400014b,  // b.lt 2f
+        0xbd4023e2,  // ldr s2, [sp, #32]
+        0x1e2e1003,  // fmov s3, #1
+        0x1e232040,  // fcmp s2, s3
+        0x540000ca,  // b.ge 2f
+        0x8b294971,  // add x17, x11, w9, uxtw #2
+        0xbc5fc223,  // ldur s3, [x17, #-4]
+        0x1e220863,  // fmul s3, s3, s2
+        0x1e232000,  // fcmp s0, s3
+        0x1a88a288,  // csel w8, w20, w8, ge
+        0xb9400a11,  // 2: ldr w17, [x16, #8]
+        0x34000111,  // cbz w17, 3f
         0x11000511,  // add w17, w8, #1
         0x7100163f,  // cmp w17, #5
-        0x540000a8,  // b.hi 1f
+        0x540000a8,  // b.hi 3f
         0x8b314a10,  // add x16, x16, w17, uxtw #2
         0xb9400e11,  // ldr w17, [x16, #12]
         0x11000631,  // add w17, w17, #1
         0xb9000e11,  // str w17, [x16, #12]
-        0x6b14011f,  // 1: cmp w8, w20
+        0x6b14011f,  // 3: cmp w8, w20
     });
     const bool ok = patch_instruction(main + kSize + 4, smaller.data(), smaller.size()) &&
                     patch_instruction(main + kLevel + 4, count.data(), count.size());
