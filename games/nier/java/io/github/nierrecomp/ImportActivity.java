@@ -2,8 +2,6 @@ package io.github.nierrecomp;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -12,7 +10,6 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -38,7 +35,7 @@ public class ImportActivity extends Activity {
 
     TextView status;
     ProgressBar bar;
-    Button back;
+    MenuLook.Bar back;
     final Handler ui = new Handler(Looper.getMainLooper());
     volatile boolean running, stop;
     private volatile long[] at = {0, 0, 0};  // phase, done, total of the copy
@@ -54,17 +51,11 @@ public class ImportActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Launcher.BACKGROUND);
-        int pad = dp(32);
-        root.setPadding(pad, pad, pad, pad);
-        TextView title = new TextView(this);
+        MenuLook.Title title = new MenuLook.Title(this);
         final boolean convert = getIntent().hasExtra(EXTRA_CONVERT), copy = getIntent().hasExtra(EXTRA_COPY_FROM);
-        title.setText(copy ? t("Copiando los archivos del juego", "Copying the game's files") : convert ? t("Convirtiendo a .nsp", "Converting to .nsp") : t("Preparando el juego", "Preparing the game"));
-        title.setTextColor(Launcher.PARCHMENT);
-        title.setTextSize(28);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.set(copy ? t("Copiando los archivos del juego", "Copying the game's files") : convert ? t("Convirtiendo a .nsp", "Converting to .nsp") : t("Preparando el juego", "Preparing the game"));
         root.addView(title);
-        TextView note = new TextView(this);
+        TextView note = MenuLook.text(this, "", 15, MenuLook.INK);
         note.setText(copy ? t("Deja la app abierta hasta que termine. Copia unos 11 GB y luego los comprueba; según la tarjeta, puede tardar bastante. "
                         + "La copia de origen no se borra. Si lo paras, la próxima vez sigue donde estaba.",
                 "Keep the app open until it ends. It copies about 11 GB and then checks them, which can take a long time with a slow card. "
@@ -73,22 +64,18 @@ public class ImportActivity extends Activity {
                         + "actualización (unos 12 GB) y traduce sus shaders, unos minutos.",
                 "This is needed only once. Keep the app open until it ends: it writes the game with its update (about "
                         + "12 GB) and translates its shaders, a few minutes."));
-        note.setTextColor(Color.rgb(200, 200, 200));
-        note.setTextSize(15);
         note.setPadding(0, dp(8), 0, dp(20));
         root.addView(note);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1000);
+        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(MenuLook.INK));
+        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(MenuLook.INK));
         root.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24)));
-        status = new TextView(this);
-        status.setTextColor(Color.WHITE);
-        status.setTextSize(17);
+        status = MenuLook.text(this, "", 17, MenuLook.INK);
         status.setPadding(0, dp(12), 0, dp(12));
         root.addView(status);
-        back = new Button(this);
-        back.setAllCaps(false);
-        back.setTextSize(18);
-        back.setText(t("Volver", "Back"));
+        back = new MenuLook.Bar(this, MenuLook.Bar.STRONG, 18, 44);
+        back.set(t("Volver", "Back"), "");
         back.setVisibility(View.GONE);
         back.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -100,7 +87,18 @@ public class ImportActivity extends Activity {
             }
         });
         root.addView(back);
-        setContentView(root);
+        // Between the lines with their dots, and to scroll where a note is long and the screen low.
+        LinearLayout all = new LinearLayout(this);
+        all.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.topMargin = dp(20);
+        all.addView(new MenuLook.Ornament(this), p);
+        p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1);
+        p.leftMargin = p.rightMargin = dp(28);
+        p.topMargin = p.bottomMargin = dp(12);
+        all.addView(MenuLook.scroll(this, root), p);
+        all.addView(new MenuLook.Ornament(this));
+        setContentView(MenuLook.page(this, all));
         if (copy) copy();
         else if (convert) convert();
         else start();
@@ -120,7 +118,7 @@ public class ImportActivity extends Activity {
     void copy() {
         final File from = new File(getIntent().getStringExtra(EXTRA_COPY_FROM)), to = new File(getIntent().getStringExtra(EXTRA_COPY_TO));
         running = true;
-        back.setText(t("Parar", "Stop"));
+        back.set(t("Parar", "Stop"), "");
         back.setVisibility(View.VISIBLE);
         new Thread(new Runnable() {
             @Override
@@ -153,7 +151,7 @@ public class ImportActivity extends Activity {
                     public void run() {
                         running = false;
                         back.setEnabled(true);
-                        back.setText(t("Volver", "Back"));
+                        back.set(t("Volver", "Back"), "");
                         if (message != null) {
                             status.setText(message);
                             return;

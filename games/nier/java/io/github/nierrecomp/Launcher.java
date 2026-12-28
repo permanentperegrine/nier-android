@@ -12,8 +12,6 @@ import android.content.pm.ShortcutManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
@@ -25,7 +23,6 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -90,7 +87,9 @@ import java.util.Map;
  *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
  *   gamepad     physical controller buttons by position, Nintendo (NX_GAMEPAD_LAYOUT=0, default: the bottom button is
  *               B) or by label, Xbox / PC (1: the bottom button is A)
- * They are shown by category (CATEGORIES), here and in the menu during play.
+ * They are shown by category (CATEGORIES), here and in the menu during play. Here each has a tab, in the look of the game's
+ * menu (MenuLook): its settings are on the left, and the choices of the selected one on the right. "Advanced performance" and
+ * "Debug" are below the settings of the tabs "Performance" and "Game and app".
  * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), installs
  * or turns on and off the mods (mods/<Name>/romfs, Mods.java) and exports the logs (logcat tag "nier" and nx.log) to
  * Download/nier-log.txt.
@@ -104,10 +103,6 @@ import java.util.Map;
  */
 public class Launcher extends Activity {
     static final String DATA = "NieR Automata";
-
-    // The launcher's colours: dark warm grey, the menus' parchment and their dark ink.
-    static final int BACKGROUND = Color.rgb(24, 23, 20), PARCHMENT = Color.rgb(218, 212, 187),
-            INK = Color.rgb(52, 49, 42);
 
     static final class Option {
         final String key, es, en;
@@ -180,9 +175,6 @@ public class Launcher extends Activity {
 
     final List<Option> options = new ArrayList<>();
     final Map<String, String> config = new LinkedHashMap<>();
-    TextView status;
-    Button play;
-    TextView driverName, driverAdvice;
     static final int PICK_ZIP = 1, PICK_FOLDER = 2, PICK_ICON = 3, PICK_MOD = 4, PICK_DRIVER = 5, PICK_BASE = 6, PICK_UPDATE = 7,
             PICK_KEYS = 8, PREPARE = 9, PICK_CONVERT = 10, COPY = 11;
 
@@ -657,18 +649,15 @@ public class Launcher extends Activity {
         return "1".equals(config.get(DEVELOPER));
     }
 
-    private final Map<Option, View> rows = new LinkedHashMap<>();
+    /** Whether the developers' settings are shown. */
+    private boolean developer() {
+        for (Option o : options) if (o.key.equals(DEVELOPER)) return o.pick == 1;
+        return false;
+    }
 
-    // Hides or shows the developers' rows. Hidden, no test is left on that nobody could see.
-    private void showRows() {
-        boolean all = true;
-        for (Option o : options) if (o.key.equals(DEVELOPER)) all = o.pick == 1;
-        for (Option o : options) {
-            if (!FOR_DEVELOPERS.contains(o.key)) continue;
-            View row = rows.get(o);
-            if (row != null) row.setVisibility(all ? View.VISIBLE : View.GONE);
-            if (!all && o.key.equals(TEST)) o.pick = o.normal;
-        }
+    // While its row is hidden, no test is left on that nobody could see.
+    private void hideTest() {
+        for (Option o : options) if (o.key.equals(TEST) && !developer()) o.pick = o.normal;
     }
 
     @Override
@@ -676,6 +665,8 @@ public class Launcher extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         options.addAll(allOptions());
+        tab = state == null ? -1 : state.getInt("tab", -1);  // -1: refresh() picks one
+        if (state != null && state.getIntArray("rows") != null) selected = state.getIntArray("rows");
         build();
         if (state == null) skip();  // else Android brings us back, as when the game was left
     }
@@ -777,87 +768,222 @@ public class Launcher extends Activity {
             shownBecause = t("La tarjeta SD salió mientras jugabas, así que el juego se cerró. Lo que no estaba guardado se perdió.",
                     "The SD card went away while you were playing, so the game was closed. What was not saved is lost.");
         }
-        if (minimapNotice != null) status.setText(minimapNotice + "\n" + status.getText());
-        if (thorNotice != null) status.setText(thorNotice + "\n" + status.getText());
-        if (shownBecause != null) status.setText(shownBecause + "\n" + status.getText());
+        showState();
     }
 
-    void build() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BACKGROUND);
-        int pad = dp(24);
-        root.setPadding(pad, pad, pad, pad);
+    // ---- the screen: a tab for each category, its list on the left, and on the right what belongs to the selected line ----
 
-        TextView title = new TextView(this);
-        title.setText("NieR:Automata");
-        title.setTextColor(PARCHMENT);
-        title.setTextSize(30);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+    static final int SETUP = 0;
+    private int tab = -1;
+    private int[] selected = new int[7];  // the line of each tab
+    private final List<Item> items = new ArrayList<>();  // the open tab's
+    private boolean advancedOpen, debugOpen = true;
+    private boolean ready;        // the game can be started
+    private String state = "";    // what there is to do, or where the game is
+    private boolean building;     // focus that moves meanwhile was not moved by the player
+    private MenuLook.Tabs tabs;
+    private MenuLook.Title title;
+    private MenuLook.Bar play;
+    private LinearLayout list, side;
+    private ScrollView listScroll, sideScroll;
+    private TextView status;
 
-        status = new TextView(this);
-        status.setTextColor(Color.rgb(220, 220, 220));
-        status.setTextSize(14);
-        status.setPadding(0, dp(6), 0, dp(14));
-        root.addView(status);
+    /** A line of a tab's list. */
+    private abstract class Item {
+        final MenuLook.Bar bar = new MenuLook.Bar(Launcher.this, kind(), 15, 40);
 
-        LinearLayout part = section(root, t("Preparar el juego", "Game setup"), true);
-        addRow(part, t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pick(PICK_BASE, "*/*", false);
+        int kind() { return MenuLook.Bar.ROW; }
+
+        abstract String name();
+
+        String value() { return ""; }
+
+        boolean shown() { return true; }
+
+        /** Fills the right side, with heading(), note() and offer(). */
+        void side() {}
+
+        /** It was tapped or pressed, and is the selected one now. */
+        void press() { toSide(); }
+    }
+
+    private final class Setting extends Item {
+        final Option o;
+
+        Setting(Option o) { this.o = o; }
+
+        @Override
+        String name() { return t(o.es, o.en); }
+
+        @Override
+        String value() { return split(label(o))[0]; }
+
+        @Override
+        boolean shown() { return developer() || !FOR_DEVELOPERS.contains(o.key); }
+
+        @Override
+        void side() {
+            heading(name());
+            for (int k = 0; k < o.values.length; k++) {
+                final int which = k;
+                String[] says = split(t(o.labelsEs[k], o.labelsEn[k]));
+                MenuLook.Bar b = offer(MenuLook.Bar.CHOICE, says[0], says[1], new Runnable() {
+                    @Override
+                    public void run() { choose(o, which); }
+                });
+                b.setSelected(k == o.pick);
             }
-        });
-        addRow(part, t("Actualización 1.0.3 (.nsp / .nsz)", "Update 1.0.3 (.nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pick(PICK_UPDATE, "*/*", false);
-            }
-        });
-        addRow(part, t("Claves (prod.keys)", "Keys (prod.keys)"), t("Elegir", "Choose"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pick(PICK_KEYS, "*/*", true);
-            }
-        });
+        }
+    }
 
-        if (adreno()) addDriverRow(part);
-        addStorageRows(part);
+    /** A line that does something at once. */
+    private class Action extends Item {
+        private final String name, value;
+        private final Runnable run;
 
-        addRow(part, t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showInside();
-            }
-        });
-
-        addRow(part, t("Convertir un .nsz a .nsp", "Convert a .nsz to .nsp"), t("Elegir", "Choose"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (hasAccess()) pick(PICK_CONVERT, "*/*", false);
-                else askAccess();
-            }
-        });
-
-        for (Category c : CATEGORIES) {
-            part = section(root, t(c.es, c.en), c != ADVANCED);
-            addOptions(part, c);
-            if (c == GAME) addIconRow(part);
-            else if (c == CONTROLS) addPositionRow(part);
-            else if (c == SECOND_SCREEN) addSavesAndMods(section(root, t("Partidas y mods", "Saves and mods"), true));
-            else if (c == ADVANCED && !adreno()) addDriverRow(part);  // only says that there is none to import
-            else if (c == TESTS) addLogsRow(part);
+        Action(String name, String value, Runnable run) {
+            this.name = name;
+            this.value = value;
+            this.run = run;
         }
 
-        play = new Button(this);
-        play.setTextSize(20);
-        play.setAllCaps(false);
-        play.setBackgroundColor(PARCHMENT);
-        play.setTextColor(INK);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64));
-        lp.topMargin = dp(18);
-        root.addView(play, lp);
+        @Override
+        String name() { return name; }
+
+        @Override
+        String value() { return value; }
+
+        @Override
+        void press() { run.run(); }
+    }
+
+    /** A line for picking a file, which shows the one that was picked. */
+    private final class FileAction extends Action {
+        private final int request;
+
+        FileAction(String name, final int request) {
+            super(name, t("Elegir", "Choose"), new Runnable() {
+                @Override
+                public void run() { pick(request, "*/*", request == PICK_KEYS); }
+            });
+            this.request = request;
+        }
+
+        @Override
+        void side() {
+            String file = request == PICK_KEYS ? hasKeys() ? "prod.keys \u2713" : "" : gameName(request == PICK_UPDATE);
+            if (!file.isEmpty()) note(file);
+        }
+    }
+
+    /** A heading in a list, which folds what is below it. */
+    private abstract class Fold extends Item {
+        final Category c;
+
+        Fold(Category c) { this.c = c; }
+
+        @Override
+        int kind() { return MenuLook.Bar.HEAD; }
+
+        @Override
+        String name() { return t(c.es, c.en); }
+
+        abstract boolean open();
+
+        abstract void turn();
+
+        @Override
+        void press() {
+            turn();
+            update();
+        }
+    }
+
+    /** A choice's name, and what is in brackets at its end: why one would pick it. */
+    static String[] split(String label) {
+        String s = label.trim();
+        int open = Math.max(s.indexOf(" ("), s.indexOf('\uFF08'));
+        if (open <= 0 || !s.endsWith(")") && !s.endsWith("\uFF09")) return new String[] {s, ""};
+        String why = s.substring(open).trim();
+        return new String[] {s.substring(0, open).trim(), why.substring(1, why.length() - 1)};
+    }
+
+    private int px(float dp) { return Math.round(dp * MenuLook.unit(this)); }
+
+    private String tabName(int k) {
+        return k == SETUP ? t("Preparar el juego", "Game setup") : k == 6 ? t("Partidas y mods", "Saves and mods") : t(TABS[k].es, TABS[k].en);
+    }
+
+    private static final Category[] TABS = {null, GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, null};
+
+    void build() {
+        LinearLayout all = new LinearLayout(this);
+        all.setOrientation(LinearLayout.VERTICAL);
+        final int across = LinearLayout.LayoutParams.MATCH_PARENT, own = LinearLayout.LayoutParams.WRAP_CONTENT, edge = px(28);
+        boolean low = getResources().getDisplayMetrics().heightPixels < px(450);  // a phone on its side
+
+        tabs = new MenuLook.Tabs(this);
+        for (int k = 0; k < TABS.length; k++) {
+            final int which = k;
+            TextView v = tabs.add(tabName(k));
+            v.setId(View.generateViewId());
+            v.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) { openTab(which); }
+            });
+            v.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean on) {
+                    if (on && !building && tab != which) openTab(which);
+                }
+            });
+        }
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(across, own);
+        p.leftMargin = p.rightMargin = edge;
+        all.addView(tabs, p);
+        all.addView(new MenuLook.Ornament(this));
+
+        LinearLayout both = new LinearLayout(this);
+        p = new LinearLayout.LayoutParams(across, 0, 1);
+        p.leftMargin = edge;
+        p.rightMargin = edge - px(10);  // where the right side's scrollbar is
+        p.topMargin = px(low ? 4 : 12);
+        p.bottomMargin = px(6);
+        all.addView(both, p);
+        all.addView(new MenuLook.Ornament(this));
+
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        both.addView(left, new LinearLayout.LayoutParams(0, across, 58));
+        title = new MenuLook.Title(this);
+        left.addView(title);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        listScroll = MenuLook.scroll(this, list);
+        p = new LinearLayout.LayoutParams(across, 0, 1);
+        p.topMargin = px(low ? 3 : 10);
+        left.addView(listScroll, p);
+        status = MenuLook.text(this, "", 12.5f, MenuLook.INK);
+        status.setPadding(0, px(6), px(10), px(4));
+        left.addView(status);
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        p = new LinearLayout.LayoutParams(0, across, 42);
+        p.leftMargin = px(12);
+        both.addView(right, p);
+        side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        sideScroll = MenuLook.scroll(this, side);
+        p = new LinearLayout.LayoutParams(across, 0, 1);
+        p.topMargin = px(low ? 0 : 46);  // beside the list, below the title
+        right.addView(sideScroll, p);
+        play = new MenuLook.Bar(this, MenuLook.Bar.STRONG, 18, 40);
+        play.setId(View.generateViewId());
+        p = new LinearLayout.LayoutParams(across, own);
+        p.topMargin = px(4);
+        p.rightMargin = px(10);
+        right.addView(play, p);
         play.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -878,103 +1004,383 @@ public class Launcher extends Activity {
                 startGame();
             }
         });
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root);
-        setContentView(scroll);
+        setContentView(MenuLook.page(this, all));
     }
 
-    /** A category's heading, which folds what is below it, and the place for that. */
-    private LinearLayout section(LinearLayout root, final String title, boolean open) {
-        final TextView head = new TextView(this);
-        head.setTextColor(PARCHMENT);
-        head.setTextSize(20);
-        head.setTypeface(Typeface.DEFAULT_BOLD);
-        head.setPadding(0, dp(18), 0, dp(6));
-        head.setFocusable(true);
-        final LinearLayout part = new LinearLayout(this);
-        part.setOrientation(LinearLayout.VERTICAL);
-        part.setVisibility(open ? View.VISIBLE : View.GONE);
-        head.setText((open ? "\u25BE  " : "\u25B8  ") + title);
-        head.setOnClickListener(new View.OnClickListener() {
+    // What the open tab's list has.
+    private void addItems() {
+        if (tab == SETUP) {
+            items.add(new FileAction(t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), PICK_BASE));
+            items.add(new FileAction(t("Claves (prod.keys)", "Keys (prod.keys)"), PICK_KEYS));
+            items.add(new FileAction(t("Actualización 1.0.3 (.nsp / .nsz)", "Update 1.0.3 (.nsp / .nsz)"), PICK_UPDATE));
+            if (adreno()) items.add(new Driver());
+            addStorage();
+            items.add(new Action(t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new Runnable() {
+                @Override
+                public void run() { showInside(); }
+            }));
+            items.add(new Action(t("Convertir un .nsz a .nsp", "Convert a .nsz to .nsp"), t("Elegir", "Choose"), withAccess(new Runnable() {
+                @Override
+                public void run() { pick(PICK_CONVERT, "*/*", false); }
+            })));
+        } else if (tab == TABS.length - 1) {
+            addSavesAndMods();
+        } else {
+            for (Option o : TABS[tab].of(options)) items.add(new Setting(o));
+        }
+        if (TABS[tab] == GAME) {
+            items.add(new Action(t("Icono", "Icon"), t("Elegir imagen", "Choose a picture"), new Runnable() {
+                @Override
+                public void run() { pick(PICK_ICON, "image/*", false); }
+            }));
+            Fold debug = new Fold(TESTS) {
+                @Override
+                boolean open() { return debugOpen; }
+
+                @Override
+                void turn() { debugOpen = !debugOpen; }
+            };
+            fold(debug);
+            // Logs: logcat (the runtime's tag is the game id) and nx.log, into one text file in Download to send.
+            items.add(new Action(t("Registros de depuración", "Debug logs"), t("Exportar registros", "Export logs"), withAccess(new Runnable() {
+                @Override
+                public void run() { exportLogs(); }
+            })) {
+                @Override
+                boolean shown() { return debugOpen; }
+            });
+        } else if (TABS[tab] == PERFORMANCE) {
+            fold(new Fold(ADVANCED) {
+                @Override
+                boolean open() { return advancedOpen; }
+
+                @Override
+                void turn() { advancedOpen = !advancedOpen; }
+            });
+            if (!adreno()) items.add(new Driver() {  // only says that there is none to import
+                @Override
+                boolean shown() { return advancedOpen; }
+            });
+        } else if (TABS[tab] == CONTROLS) {
+            items.add(new Action(t("Posición de los controles", "Controls position"), t("Mover", "Move"), withAccess(new Runnable() {
+                @Override
+                public void run() {
+                    save();
+                    startActivity(new Intent(Launcher.this, ControlsEditor.class));
+                }
+            })));
+        }
+    }
+
+    // A category below another's settings.
+    private void fold(final Fold head) {
+        items.add(head);
+        for (Option o : head.c.of(options)) {
+            final Setting s = new Setting(o);
+            items.add(new Item() {
+                @Override
+                String name() { return s.name(); }
+
+                @Override
+                String value() { return s.value(); }
+
+                @Override
+                boolean shown() { return head.open() && s.shown(); }
+
+                @Override
+                void side() { s.side(); }
+            });
+        }
+    }
+
+    private Runnable withAccess(final Runnable run) {
+        return new Runnable() {
             @Override
-            public void onClick(View v) {
-                boolean now = part.getVisibility() != View.VISIBLE;
-                part.setVisibility(now ? View.VISIBLE : View.GONE);
-                head.setText((now ? "\u25BE  " : "\u25B8  ") + title);
+            public void run() {
+                if (hasAccess()) run.run();
+                else askAccess();
+            }
+        };
+    }
+
+    void openTab(int which) {
+        boolean inList = list.hasFocus() || side.hasFocus();
+        building = true;
+        tab = which;
+        tabs.open(which);
+        title.set(tabName(which));
+        items.clear();
+        list.removeAllViews();
+        addItems();
+        for (int k = 0; k < items.size(); k++) {
+            final int at = k;
+            final Item item = items.get(k);
+            item.bar.setId(View.generateViewId());
+            item.bar.setNextFocusLeftId(item.bar.getId());
+            item.bar.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    select(at);
+                    item.press();
+                }
+            });
+            item.bar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean on) {
+                    if (on && !building) select(at);
+                }
+            });
+            list.addView(item.bar);
+        }
+        items.get(0).bar.setNextFocusUpId(tabs.getChildAt(which).getId());
+        listScroll.scrollTo(0, 0);
+        sideScroll.scrollTo(0, 0);
+        update();
+        if (inList) item().bar.requestFocus();
+        building = false;
+        showState();
+        listScroll.post(new Runnable() {  // to the selected line, once everything has its place
+            @Override
+            public void run() {
+                View v = item().bar;
+                if (v.getBottom() > listScroll.getScrollY() + listScroll.getHeight()) listScroll.scrollTo(0, v.getBottom() - listScroll.getHeight());
             }
         });
-        root.addView(head);
-        root.addView(part);
-        return part;
+    }
+
+    private Item item() { return items.get(selected[tab]); }
+
+    private void select(int which) {
+        if (which == selected[tab]) return;
+        selected[tab] = which;
+        sideScroll.scrollTo(0, 0);
+        update();
+    }
+
+    /** Everything in the open tab, as it is now. */
+    private void update() {
+        boolean was = building;
+        if (selected[tab] >= items.size() || !items.get(selected[tab]).shown()) selected[tab] = 0;
+        for (int k = 0; k < items.size(); k++) {
+            Item i = items.get(k);
+            i.bar.set(i.name(), i.value());
+            i.bar.setVisibility(i.shown() ? View.VISIBLE : View.GONE);
+            i.bar.setSelected(k == selected[tab]);
+            i.bar.setFocusedByDefault(k == selected[tab]);
+            if (i instanceof Fold) i.bar.setActivated(((Fold) i).open());
+        }
+        // The right side is made anew: what had the focus there gets it back.
+        building = true;
+        int focus = side.hasFocus() ? side.indexOfChild(side.getFocusedChild()) : -1;
+        side.removeAllViews();
+        if (tab == SETUP && !ready) note(state);
+        item().side();
+        int line = item().bar.getId(), first = play.getId();
+        for (int k = side.getChildCount() - 1; k >= 0; k--) {
+            View v = side.getChildAt(k);
+            if (!(v instanceof MenuLook.Bar)) continue;
+            v.setNextFocusLeftId(line);
+            v.setNextFocusRightId(v.getId());
+            first = v.getId();
+        }
+        for (int k = 0; k < side.getChildCount(); k++)
+            if (side.getChildAt(k) instanceof MenuLook.Bar && side.getChildAt(k).isSelected()) first = side.getChildAt(k).getId();
+        item().bar.setNextFocusRightId(first);
+        play.setNextFocusLeftId(line);
+        for (int k = 0; k < tabs.getChildCount(); k++) tabs.getChildAt(k).setNextFocusDownId(line);
+        if (focus >= 0) {
+            View v = focus < side.getChildCount() ? side.getChildAt(focus) : null;
+            if (v == null || !v.requestFocus()) item().bar.requestFocus();
+        }
+        building = was;
+    }
+
+    // With a gamepad a press on a line goes on to what is on its right. A finger goes there by itself.
+    private void toSide() {
+        if (item().bar.isInTouchMode()) return;
+        View v = findViewById(item().bar.getNextFocusRightId());
+        if (v != null && v != play) v.requestFocus();
+    }
+
+    private void heading(String s) {
+        side.addView(MenuLook.text(this, s, 18, MenuLook.INK));
+        View line = new View(this);
+        line.setBackgroundColor(MenuLook.INK);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, px(1.3f)));
+        p.topMargin = px(3);
+        p.bottomMargin = px(5);
+        side.addView(line, p);
+    }
+
+    private void note(String s) {
+        TextView v = MenuLook.text(this, s, 14, MenuLook.INK);
+        v.setPadding(0, px(3), 0, px(8));
+        side.addView(v);
+    }
+
+    private MenuLook.Bar offer(int kind, String name, String below, final Runnable run) {
+        MenuLook.Bar b = new MenuLook.Bar(this, kind, kind == MenuLook.Bar.CHOICE ? 14 : 15, 42);
+        b.set(name, below);
+        b.setId(View.generateViewId());
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { run.run(); }
+        });
+        side.addView(b);
+        return b;
+    }
+
+    private void offer(String name, Runnable run) { offer(MenuLook.Bar.BUTTON, name, "", run); }
+
+    // What there is to do is beside the files that it is about. Anywhere else, and when all is ready, it is below the list,
+    // with what is told once.
+    private void showState() {
+        StringBuilder s = new StringBuilder();
+        for (String told : new String[] {shownBecause, thorNotice, minimapNotice, tab == SETUP && !ready ? null : state})
+            if (told != null && !told.isEmpty()) s.append(s.length() == 0 ? "" : "\n").append(told);
+        status.setText(s);
+        status.setVisibility(s.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     private boolean skipChosen;  // the player changed it here
 
-    private void addOptions(LinearLayout root, Category c) {
-        for (final Option o : c.of(options)) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(4), 0, dp(4));
-            TextView name = new TextView(this);
-            name.setText(t(o.es, o.en));
-            name.setTextColor(Color.WHITE);
-            name.setTextSize(17);
-            row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            final Button value = new Button(this);
-            value.setAllCaps(false);
-            value.setMinWidth(dp(180));
-            row.addView(value);
-            value.setOnClickListener(new View.OnClickListener() {
+    private void choose(Option o, int which) {
+        o.pick = which;
+        if ("SPEED_SETTINGS".equals(o.key)) setFastest(o.pick == 1);
+        showFastest();
+        hideTest();
+        if (SKIP.equals(o.key)) skipChosen = true;
+        save();
+        update();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("tab", tab);
+        state.putIntArray("rows", selected);
+    }
+
+    // The shoulder buttons go through the tabs, as in the game's menu.
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        int by = e.getKeyCode() == android.view.KeyEvent.KEYCODE_BUTTON_L1 ? -1 : e.getKeyCode() == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0;
+        if (by == 0 || tab < 0) return super.dispatchKeyEvent(e);
+        if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            openTab((tab + by + TABS.length) % TABS.length);
+            if (tabs.hasFocus()) tabs.getChildAt(tab).requestFocus();
+        }
+        return true;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (side.hasFocus() && item().bar.requestFocus()) return;  // from the choices back to the setting
+        super.onBackPressed();
+    }
+
+    /** The GPU driver (libadrenotools): which one, what is recommended, and a file in. Turnip is only for Adreno GPUs. */
+    private class Driver extends Item {
+        @Override
+        String name() { return driverLabel(); }
+
+        @Override
+        String value() { return adreno() ? t("Importar driver", "Import driver") : ""; }
+
+        @Override
+        void side() {
+            if (!ownDriver()) note(driverAdvice());
+            if (!adreno()) return;
+            if (testedGpu() && !ownDriver()) offer(t("Descargar PurpleVK", "Get PurpleVK"), new Runnable() {
                 @Override
-                public void onClick(View v) {
-                    o.pick = (o.pick + 1) % o.values.length;
-                    if ("SPEED_SETTINGS".equals(o.key)) setFastest(o.pick == 1);
-                    showFastest();
-                    showRows();
-                    updateButtons(getWindow().getDecorView());
-                    if (SKIP.equals(o.key)) skipChosen = true;
-                    save();
+                public void run() {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PURPLE_VK)));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        tell("PurpleVK", PURPLE_VK);
+                    }
                 }
             });
-            value.setTag(o);
-            root.addView(row);
-            rows.put(o, row);
+            offer(t("Importar driver", "Import driver"), new Runnable() {
+                @Override
+                public void run() { pick(PICK_DRIVER, "*/*", false); }
+            });
+            if (ownDriver()) offer(t("Quitar", "Remove"), new Runnable() {
+                @Override
+                public void run() { removeDriver(); }
+            });
         }
+    }
+
+    private void addStorage() {
+        items.add(new Action("", t("Cambiar", "Change"), withAccess(new Runnable() {
+            @Override
+            public void run() { changeStorage(); }
+        })) {
+            @Override
+            String name() { return storageLabel(); }
+        });
+        items.add(new Action(t("La otra copia de los archivos del juego", "The other copy of the game's files"), t("Borrar", "Delete"), new Runnable() {
+            @Override
+            public void run() { deleteSpare(); }
+        }) {
+            @Override
+            boolean shown() { return hasAccess() && spare() != null; }
+        });
+    }
+
+    private void addSavesAndMods() {
+        // Saves: in from a ZIP or a folder (a Switch backup or another player's), out to a ZIP in Download.
+        items.add(new Item() {
+            @Override
+            String name() { return t("Partidas guardadas", "Saves"); }
+
+            @Override
+            String value() { return t("Importar", "Import") + " / " + t("Exportar", "Export"); }
+
+            @Override
+            void side() {
+                heading(name());
+                offer(t("Importar", "Import"), withAccess(new Runnable() {
+                    @Override
+                    public void run() { askImport(); }
+                }));
+                offer(t("Exportar", "Export"), withAccess(new Runnable() {
+                    @Override
+                    public void run() { exportSaves(); }
+                }));
+            }
+        });
+        // Mods: a ZIP (its romfs/ folder) or a .cpk in, and each mod in mods/ turned on or off.
+        items.add(new Item() {
+            @Override
+            String name() { return t("Mods", "Mods"); }
+
+            @Override
+            String value() { return t("Instalar", "Install") + " / " + t("Gestionar", "Manage"); }
+
+            @Override
+            void side() {
+                heading(name());
+                offer(t("Instalar", "Install"), withAccess(new Runnable() {
+                    @Override
+                    public void run() { pick(PICK_MOD, "*/*", false); }
+                }));
+                offer(t("Gestionar", "Manage"), withAccess(new Runnable() {
+                    @Override
+                    public void run() { manageMods(); }
+                }));
+            }
+        });
     }
 
     // ---- the game's files on an SD card (GameStorage) ----
 
-    private TextView storageName;
-    private View spareRow;
     private boolean lookAgain;  // that is what the button says, and not "Play"
 
     private String storageLabel() {
         return GameStorage.onCard(this) ? t("Archivos del juego: tarjeta SD (experimental)", "Game's location: SD card (experimental)")
                 : t("Archivos del juego: almacenamiento interno", "Game's location: internal storage");
-    }
-
-    private void addStorageRows(LinearLayout root) {
-        LinearLayout where = row(storageLabel());
-        storageName = (TextView) where.getChildAt(0);
-        where.addView(button(t("Cambiar", "Change"), 180, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (hasAccess()) changeStorage();
-                else askAccess();
-            }
-        }));
-        root.addView(where);
-        LinearLayout spare = row(t("La otra copia de los archivos del juego", "The other copy of the game's files"));
-        spare.addView(button(t("Borrar", "Delete"), 180, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                deleteSpare();
-            }
-        }));
-        spareRow = spare;
-        root.addView(spare);
     }
 
     // The complete copy that is not played from; null: there is none.
@@ -983,11 +1389,6 @@ public class Launcher extends Activity {
         if (!GameFiles.ready(at)) return null;
         File other = at.equals(internal) ? card : internal;
         return other != null && GameFiles.ready(other) ? other : null;
-    }
-
-    private void showStorage() {
-        storageName.setText(storageLabel());
-        spareRow.setVisibility(hasAccess() && spare() != null ? View.VISIBLE : View.GONE);
     }
 
     private void changeStorage() {
@@ -1085,134 +1486,7 @@ public class Launcher extends Activity {
         registerReceiver(cardChanged, GameStorage.changes());
     }
 
-    private void addIconRow(LinearLayout root) {
-        addRow(root, t("Icono", "Icon"), t("Elegir imagen", "Choose a picture"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                pick(PICK_ICON, "image/*", false);
-            }
-        });
-    }
-
-    private void addPositionRow(LinearLayout root) {
-        addRow(root, t("Posición de los controles", "Controls position"), t("Mover", "Move"),
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        if (!hasAccess()) {
-                            askAccess();
-                            return;
-                        }
-                        save();
-                        startActivity(new Intent(Launcher.this, ControlsEditor.class));
-                    }
-                });
-    }
-
-    private void addSavesAndMods(LinearLayout root) {
-        // Saves: in from a ZIP or a folder (a Switch backup or another player's), out to a ZIP in Download.
-        addPairRow(root, t("Partidas guardadas", "Saves"), t("Importar", "Import"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!hasAccess()) {
-                    askAccess();
-                    return;
-                }
-                askImport();
-            }
-        }, t("Exportar", "Export"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!hasAccess()) {
-                    askAccess();
-                    return;
-                }
-                exportSaves();
-            }
-        });
-
-        // Mods: a ZIP (its romfs/ folder) or a .cpk in, and each mod in mods/ turned on or off.
-        addPairRow(root, t("Mods", "Mods"), t("Instalar", "Install"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!hasAccess()) {
-                    askAccess();
-                    return;
-                }
-                pick(PICK_MOD, "*/*", false);
-            }
-        }, t("Gestionar", "Manage"), new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (!hasAccess()) {
-                    askAccess();
-                    return;
-                }
-                manageMods();
-            }
-        });
-    }
-
     private static final String PURPLE_VK = "https://github.com/MrPurple666/purple-turnip/releases";
-
-    /** The GPU driver (libadrenotools): which one, what is recommended, and a file in. Turnip is only for Adreno GPUs. */
-    private void addDriverRow(LinearLayout root) {
-        LinearLayout row = row("");
-        driverName = (TextView) row.getChildAt(0);
-        if (adreno()) {
-            driverImport = button(t("Importar driver", "Import driver"), 180, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    pick(PICK_DRIVER, "*/*", false);
-                }
-            });
-            row.addView(driverImport);
-            driverRemove = button(t("Quitar", "Remove"), 88, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    removeDriver();
-                }
-            });
-            row.addView(driverRemove);
-        }
-        root.addView(row);
-        LinearLayout below = new LinearLayout(this);
-        below.setGravity(Gravity.CENTER_VERTICAL);
-        driverAdvice = new TextView(this);
-        driverAdvice.setTextColor(Color.rgb(220, 220, 220));
-        driverAdvice.setTextSize(14);
-        below.addView(driverAdvice, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        driverGet = button(t("Descargar PurpleVK", "Get PurpleVK"), 180, new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PURPLE_VK)));
-                } catch (android.content.ActivityNotFoundException e) {
-                    tell("PurpleVK", PURPLE_VK);
-                }
-            }
-        });
-        below.addView(driverGet);
-        root.addView(below);
-        showDriver();
-    }
-
-    private Button driverImport, driverRemove, driverGet;
-
-    private void addLogsRow(LinearLayout root) {
-        // Logs: logcat (the runtime's tag is the game id) and nx.log, into one text file in Download to send.
-        addRow(root, t("Registros de depuración", "Debug logs"), t("Exportar registros", "Export logs"),
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        if (!hasAccess()) {
-                            askAccess();
-                            return;
-                        }
-                        exportLogs();
-                    }
-                });
-    }
 
     /** Each option at what config.txt's lines say; without a line it stays as it is. */
     static void pickAll(List<Option> options, Map<String, String> config) {
@@ -1293,33 +1567,30 @@ public class Launcher extends Activity {
         }
         pickAll(options, config);
         showFastest();
-        showRows();
-        updateButtons(getWindow().getDecorView());
-        showDriver();
-        showStorage();
+        hideTest();
         lookAgain = hasAccess() && GameStorage.cardOut(this);
         List<String> missing = hasAccess() ? missingData() : new ArrayList<String>();
         if (!hasAccess()) {
-            status.setText(t("Hace falta el permiso de acceso a todos los archivos para leer los datos del juego.",
-                    "All-files access is needed to read the game data."));
-            play.setText(t("Dar permiso", "Grant access"));
+            state = t("Hace falta el permiso de acceso a todos los archivos para leer los datos del juego.",
+                    "All-files access is needed to read the game data.");
+            play.set(t("Dar permiso", "Grant access"), "");
         } else if (lookAgain) {
-            status.setText(t("No se encuentra la tarjeta SD con los archivos del juego. Vuelve a ponerla. Tus partidas están a salvo en el almacenamiento interno.",
+            state = t("No se encuentra la tarjeta SD con los archivos del juego. Vuelve a ponerla. Tus partidas están a salvo en el almacenamiento interno.",
                     "The SD card with the game's files was not found. Put it back in. Your saves are safe on internal storage.")
                     + (GameFiles.ready(GameStorage.internal()) ? "\n" + t("También hay una copia en el almacenamiento interno: elígela abajo con «Cambiar».",
-                    "There is also a copy on internal storage: choose it below with \"Change\".") : ""));
-            play.setText(t("Buscar otra vez", "Look again"));
+                    "There is also a copy on internal storage: choose it below with \"Change\".") : "");
+            play.set(t("Buscar otra vez", "Look again"), "");
         } else if (!dataReady() && !readable(gameUri(false))) {
-            status.setText(t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci, .nsp o .nsz), "
+            state = t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci, .nsp o .nsz), "
                             + "luego tus claves, y la actualización 1.0.3 si ese archivo no la lleva dentro. La app prepara el juego una sola vez "
                             + "(unos 12 GB en el almacenamiento).",
                     "Choose your NieR:Automata The End of YoRHa Edition base game (.xci, .nsp or .nsz), then "
-                            + "your keys, and update 1.0.3 if that file does not have it inside. The app prepares the game once (about 12 GB of storage)."));
-            play.setText(t("Elegir el juego base", "Choose the base game"));
+                            + "your keys, and update 1.0.3 if that file does not have it inside. The app prepares the game once (about 12 GB of storage).");
+            play.set(t("Elegir el juego base", "Choose the base game"), "");
         } else if (!dataReady() && !hasKeys()) {
-            status.setText(t("Falta tu prod.keys (y title.keys si tu volcado lo necesita).",
-                    "Your prod.keys (and title.keys, if your dump needs it) is missing."));
-            play.setText(t("Elegir prod.keys", "Choose prod.keys"));
+            state = t("Falta tu prod.keys (y title.keys si tu volcado lo necesita).",
+                    "Your prod.keys (and title.keys, if your dump needs it) is missing.");
+            play.set(t("Elegir prod.keys", "Choose prod.keys"), "");
         } else if (!dataReady() && !updateInside() && !readable(gameUri(true))) {
             String found;
             if (contents == null)
@@ -1331,26 +1602,31 @@ public class Launcher extends Activity {
                 found = t("Una parte no se puede leer con tus claves: puede que lleve dentro una actualización. Mira «Qué hay dentro».",
                         "Part of it can't be read with your keys, so an update may be inside. See \"What's inside\".");
             else found = t("No lleva dentro ninguna actualización.", "It has no update inside.");
-            status.setText(Lang.f("Juego base: %s. Falta la actualización 1.0.3 (.nsp / .nsz, v131072).",
+            state = Lang.f("Juego base: %s. Falta la actualización 1.0.3 (.nsp / .nsz, v131072).",
                     "Base game: %s. Update 1.0.3 (.nsp / .nsz, v131072) is missing.", gameName(false)) + "\n" + found
                     // each region's copy has its own title ID, and its update that one with 800 at the end
                     + (contents == null || contents[4] == 0 ? "" : "\n" + Lang.f("El ID de título de su actualización es %016X.",
-                            "Its update's title ID is %016X.", contents[4] | 0x800)));
-            play.setText(t("Elegir la actualización 1.0.3", "Choose update 1.0.3"));
+                            "Its update's title ID is %016X.", contents[4] | 0x800));
+            play.set(t("Elegir la actualización 1.0.3", "Choose update 1.0.3"), "");
         } else if (!dataReady()) {
-            status.setText(Lang.f("Listo para preparar: %s + %s. Copia el juego con su actualización a Almacenamiento "
+            state = Lang.f("Listo para preparar: %s + %s. Copia el juego con su actualización a Almacenamiento "
                             + "interno/%s y traduce sus shaders, una sola vez.",
                     "Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and translates "
                             + "its shaders, once.", gameName(false), updateInside()
                             ? contents[2] == 131072 ? t("actualización 1.0.3 (dentro)", "update 1.0.3 (inside)")
                             : t("actualización (dentro)", "update (inside)") : gameName(true), DATA)
-                    + (GameStorage.onCard(this) ? "\n" + t("Los archivos grandes van a la tarjeta SD.", "The big files go to the SD card.") : ""));
-            play.setText(t("Preparar el juego", "Prepare the game"));
+                    + (GameStorage.onCard(this) ? "\n" + t("Los archivos grandes van a la tarjeta SD.", "The big files go to the SD card.") : "");
+            play.set(t("Preparar el juego", "Prepare the game"), "");
         } else {
-            status.setText(Lang.f("Datos listos: %s", "Data ready: %s", GameStorage.onCard(this)
-                    ? GameStorage.romfs(this).getPath() : dataDir().getPath()));
-            play.setText(t("Jugar", "Play"));
+            state = Lang.f("Datos listos: %s", "Data ready: %s", GameStorage.onCard(this)
+                    ? GameStorage.romfs(this).getPath() : dataDir().getPath());
+            play.set(t("Jugar", "Play"), "");
         }
+        ready = hasAccess() && !lookAgain && dataReady();
+        // Opened: where the next step is, or the settings that are most worth a look.
+        if (items.isEmpty()) openTab(tab >= 0 ? tab : ready ? 2 : SETUP);
+        else update();
+        showState();
     }
 
     void setFastest(boolean on) {
@@ -1369,15 +1645,6 @@ public class Launcher extends Activity {
                 if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick]) && !o.key.equals("NX_GPU_TRAIL_SPLIT")) all = false;
         }
         if (shown != null) shown.pick = all ? 1 : 0;
-    }
-
-    void updateButtons(View v) {
-        if (v instanceof Button && v.getTag() instanceof Option) {
-            ((Button) v).setText(label((Option) v.getTag()));
-        } else if (v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup g = (android.view.ViewGroup) v;
-            for (int k = 0; k < g.getChildCount(); k++) updateButtons(g.getChildAt(k));
-        }
     }
 
     void tell(String title, String message) {
@@ -1581,29 +1848,28 @@ public class Launcher extends Activity {
         }
     }
 
-    void showDriver() {
-        if (driverName == null) return;
-        String a = activeDriver();
-        boolean own = !a.isEmpty(), tested = adreno() && ThorSettings.adreno740(Build.BOARD, soc());
-        driverName.setText(own ? Lang.f("Driver de GPU: %s", "GPU driver: %s", a)
-                : t("Driver de GPU (opcional): del sistema", "GPU driver (optional): the system's"));
-        driverAdvice.setText(!adreno() ? t("Los drivers propios son solo para GPU Adreno. En esta GPU no se ha probado.",
+    private boolean ownDriver() { return !activeDriver().isEmpty(); }
+
+    private String driverLabel() {
+        return ownDriver() ? Lang.f("Driver de GPU: %s", "GPU driver: %s", activeDriver())
+                : t("Driver de GPU (opcional): del sistema", "GPU driver (optional): the system's");
+    }
+
+    private boolean testedGpu() { return adreno() && ThorSettings.adreno740(Build.BOARD, soc()); }
+
+    private String driverAdvice() {
+        return !adreno() ? t("Los drivers propios son solo para GPU Adreno. En esta GPU no se ha probado.",
                 "Custom drivers are only for Adreno GPUs. Not tested on this GPU.")
-                : tested ? t("Recomendado para tu GPU (Adreno 740): PurpleVK, un driver Turnip. Es con el que más se ha probado el juego. El del sistema también funciona.",
+                : testedGpu() ? t("Recomendado para tu GPU (Adreno 740): PurpleVK, un driver Turnip. Es con el que más se ha probado el juego. El del sistema también funciona.",
                 "Recommended for your GPU (Adreno 740): PurpleVK, a Turnip driver. The game was tested most with it. The system's driver works too.")
                 : t("Recomendado si la imagen se ve mal o el juego se cierra: un driver Turnip hecho para tu GPU Adreno (un .zip).",
-                "Recommended if the picture looks wrong or the game closes: a Turnip driver made for your Adreno GPU (a .zip)."));
-        driverAdvice.setVisibility(own ? View.GONE : View.VISIBLE);
-        driverGet.setVisibility(tested && !own ? View.VISIBLE : View.GONE);
-        if (driverRemove == null) return;
-        driverRemove.setVisibility(own ? View.VISIBLE : View.GONE);
-        driverImport.setMinWidth(dp(own ? 88 : 180));
+                "Recommended if the picture looks wrong or the game closes: a Turnip driver made for your Adreno GPU (a .zip).");
     }
 
     void removeDriver() {
         File[] files = driverDir().listFiles();
         if (files != null) for (File f : files) f.delete();
-        showDriver();
+        update();
         Toast.makeText(this, t("Driver del sistema activado", "System driver restored"), Toast.LENGTH_LONG).show();
     }
 
@@ -1661,7 +1927,7 @@ public class Launcher extends Activity {
             try (FileWriter w = new FileWriter(new File(dir, "active.txt"))) {
                 w.write(libName + "\n");
             }
-            showDriver();
+            update();
             new AlertDialog.Builder(this)
                     .setTitle(t("Driver importado", "Driver imported"))
                     .setMessage(String.format(Locale.ROOT, GameActivity.loaded
@@ -1923,43 +2189,5 @@ public class Launcher extends Activity {
         if (skipChosen) SkipLauncher.chosen(config);
         derive(config);
         writeConfig(new File(dataDir(), "config.txt"), config);
-    }
-
-    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-
-    LinearLayout row(String label) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(4), 0, dp(4));
-        TextView name = new TextView(this);
-        name.setText(label);
-        name.setTextColor(Color.WHITE);
-        name.setTextSize(17);
-        row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        return row;
-    }
-
-    Button button(String text, int minWidth, View.OnClickListener click) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setMinWidth(dp(minWidth));
-        b.setText(text);
-        b.setOnClickListener(click);
-        return b;
-    }
-
-    void addRow(LinearLayout root, String label, String button, View.OnClickListener click) {
-        LinearLayout row = row(label);
-        row.addView(button(button, 180, click));
-        root.addView(row);
-    }
-
-    void addPairRow(LinearLayout root, String label, String first, View.OnClickListener firstClick, String second,
-            View.OnClickListener secondClick) {
-        LinearLayout row = row(label);
-        row.addView(button(first, 88, firstClick));
-        row.addView(button(second, 88, secondClick));
-        root.addView(row);
     }
 }
