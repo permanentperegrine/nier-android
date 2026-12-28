@@ -58,7 +58,9 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
 5. On an AYN Thor with the Snapdragon 8 Gen 2, the speed settings are turned on by themselves (from 1.0.1 on). On a similar device, or with 1.0.0, set **Performance → Speed settings** to "AYN Thor and similar".
-6. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
+6. Optional, on an Adreno GPU: **Game setup → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
+   app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
+7. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
 **Coming from the original port?** Both apps can be installed side by side and use the same `NieR Automata` folder, so the
 prepared game, your settings and your saves are there at once. Give the new app the file access, and choose your GPU driver again if you use one.
@@ -99,8 +101,9 @@ and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle lan
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
-**Skip this launcher** starts the game as soon as the app is opened. The launcher still shows after a crash or a start that
-did not get into the game, and the setting is in the menu below too.
+**Skip this launcher** starts the game as soon as the app is opened. From 1.1 on it turns itself on once the game has run, unless you
+chose a value yourself. The launcher still shows after a crash or a start that did not get into the game. To get back to it for saves,
+mods, the GPU driver or the game's files, press **Open the launcher** in the menu below, which has this setting too.
 
 During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in the same categories,
 in a corner of the game's screen while the game goes on. The logs can be exported to Download from there. The performance test and most of the graphics settings change at once, the others with the next start. If your
@@ -122,7 +125,7 @@ device's own performance mode where it can be read. The test **General** is ther
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
 | Adreno 740 with the system's driver | **Tested briefly**: a few minutes in the City Ruins, 60 fps, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
 | Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
-| Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Import**, under **Advanced performance**) |
+| Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → Import driver**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
 | Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
 

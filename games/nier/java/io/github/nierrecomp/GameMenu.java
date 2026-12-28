@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * The port's settings during play, on a swipe from the right edge of the screen or on Back (GameActivity), in the corner of the game's screen: the performance test, one tap for each and only
- * for this session (the next start has the launcher's again), the export of the logs, and the launcher's settings in its categories,
+ * for this session (the next start has the launcher's again), the export of the logs, the way back to the launcher, and the launcher's settings in its categories,
  * all of them listed and one open at a time; those that do not change at once (runtime nvn_live_settings.h) say so. They go into config.txt as from the launcher.
  * The tests are there only when the debug category shows them (Launcher.DEVELOPER). The game goes on meanwhile.
  */
@@ -33,7 +33,7 @@ final class GameMenu extends ScrollView {
     private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
-    private final Runnable close;
+    private final Runnable close, launcher;
     private final LinearLayout list;
     private final TextView[] tests = new TextView[EN.length];
     private Launcher.Option test;
@@ -43,10 +43,11 @@ final class GameMenu extends ScrollView {
     private Launcher.Category open;  // its settings are unfolded
     private static boolean exporting;
 
-    GameMenu(Context c, int unit, Runnable close) {
+    GameMenu(Context c, int unit, Runnable close, Runnable launcher) {
         super(c);
         this.unit = unit;
         this.close = close;
+        this.launcher = launcher;
         setBackgroundColor(PAPER);
         setClickable(true);  // nothing behind it gets a touch
         list = new LinearLayout(c);
@@ -115,12 +116,41 @@ final class GameMenu extends ScrollView {
         more.setPadding(0, 2 * unit, 0, 0);
         list.addView(more);
         list.addView(done);
+        launcherRow();
 
         for (Launcher.Category c : Launcher.CATEGORIES) {
             category(c);
             if (c != open) continue;
             for (Launcher.Option o : c.of(options)) setting(o, LIVE.contains(o.key));
         }
+    }
+
+    // What is only in the launcher, which is skipped by default. The first tap asks: the game ends with it.
+    private void launcherRow() {
+        LinearLayout row = row();
+        row.setPadding(0, 2 * unit, 0, 0);
+        final TextView open = button(t("Abrir el lanzador", "Open the launcher"));
+        row.addView(open, wide());
+        list.addView(row);
+        final TextView says = text(t("Ahí están las partidas, los mods, el driver de GPU, los archivos del juego y la posición de los controles.",
+                "Saves, mods, the GPU driver, the game's files and the position of the controls are there."), 2.8f, INK);
+        list.addView(says);
+        open.setOnClickListener(new OnClickListener() {
+            private boolean asked;
+
+            @Override
+            public void onClick(View v) {
+                if (asked) {
+                    launcher.run();
+                    return;
+                }
+                asked = true;
+                open.setText(t("Cerrar el juego y abrir el lanzador", "Close the game and open the launcher"));
+                paint(open, true);
+                says.setText(t("Lo que no hayas guardado se pierde. Toca otra vez para seguir.",
+                        "What you have not saved is lost. Tap again to go on."));
+            }
+        });
     }
 
     private void category(final Launcher.Category c) {
@@ -248,6 +278,7 @@ final class GameMenu extends ScrollView {
         Map<String, String> config = Launcher.readConfig(file());
         if (config.isEmpty()) return false;  // not readable: nothing is to be lost
         config.put(o.key, o.values[o.pick]);
+        if (o.key.equals(Launcher.SKIP)) SkipLauncher.chosen(config);
         if (o.key.equals(Launcher.DEVELOPER) && o.pick == 0) config.put(TEST, "0");
         if (o.key.equals("RESOLUTION") || o.key.equals("GRAPHICS")) Launcher.derive(config);
         return Launcher.writeConfig(file(), config);

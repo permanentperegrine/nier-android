@@ -28,6 +28,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private PowerSampler power;
     private boolean backMenu;
     static boolean alive;  // there is one in this process
+    static boolean loaded;  // there was one: the GPU driver is loaded and stays the same until the process ends
     private static final int RUNS = 15;  // seconds with new frames after which the start went well (Launcher.skip)
     private final android.os.Handler clock = new android.os.Handler(android.os.Looper.getMainLooper());
     private int good;
@@ -38,8 +39,10 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             long now = Live.frames();
             if (now > frames) good++;
             frames = now;
-            if (good >= RUNS) Launcher.started(GameActivity.this);
-            else clock.postDelayed(this, 1000);
+            if (good >= RUNS) {
+                Launcher.started(GameActivity.this);
+                Launcher.skipFromNowOn(GameActivity.this);
+            } else clock.postDelayed(this, 1000);
         }
     };
     private android.app.Dialog menu;  // the settings, on the game's own screen
@@ -59,6 +62,17 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private void toLauncher(boolean lost) {
         Log.w(TAG, lost ? "the card with the game was taken out" : "the card with the game is not there");
         GameStorage.prefs(this).edit().putBoolean("starting", false).putBoolean(GameStorage.LOST, lost).commit();
+        endInLauncher();
+    }
+
+    /** The player wants the launcher (GameMenu). It is on the disk first: opening the app by hand shows it then too. */
+    void showLauncher() {
+        Live.log("the launcher was opened from the menu");
+        GameStorage.prefs(this).edit().putBoolean("starting", false).putBoolean(Launcher.SHOW, true).commit();
+        endInLauncher();
+    }
+
+    private void endInLauncher() {
         startActivity(new android.content.Intent(this, Launcher.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
         android.os.Process.killProcess(android.os.Process.myPid());
@@ -82,7 +96,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             Log.w(TAG, "environment", e);
         }
         super.onCreate(state);
-        alive = true;
+        alive = loaded = true;
         if (card) registerReceiver(cardGone, GameStorage.changes());
         Live.load();
         keepRightEdge();
@@ -167,6 +181,9 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         d.setContentView(new GameMenu(this, unit, new Runnable() {
             @Override
             public void run() { closeMenu(); }
+        }, new Runnable() {
+            @Override
+            public void run() { showLauncher(); }
         }));
         d.setCancelable(false);
         Window w = d.getWindow();

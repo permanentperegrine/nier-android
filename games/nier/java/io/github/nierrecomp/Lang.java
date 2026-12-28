@@ -55,7 +55,7 @@ final class Lang {
 
     static {
         // The categories
-        put("Game files", "Fichiers du jeu", "Spieldateien", "File del gioco", "Arquivos do jogo", "ゲームファイル", "게임 파일", "游戏文件", "遊戲檔案");
+        put("Game setup", "Préparation du jeu", "Spiel einrichten", "Preparazione del gioco", "Preparação do jogo", "ゲームの準備", "게임 준비", "游戏准备", "遊戲準備");
         put("Game and app", "Jeu et application", "Spiel und App", "Gioco e app", "Jogo e app", "ゲームとアプリ", "게임 및 앱", "游戏与应用", "遊戲與應用程式");
         put("Picture", "Image", "Bild", "Immagine", "Imagem", "画面", "화면", "画面", "畫面");
         put("Performance", "Performances", "Leistung", "Prestazioni", "Desempenho", "パフォーマンス", "성능", "性能", "效能");
