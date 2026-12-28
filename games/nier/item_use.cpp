@@ -6,6 +6,7 @@
 
 #include <nx/runtime.h>
 
+#include "dpad.h"
 #include "gear_use.h"
 #include "live_scan.h"
 #include "platform.h"
@@ -64,6 +65,7 @@ void tick_hook(CPU& c) {
         const uint64_t player = run(c, g_player);
         g_who.store(player, std::memory_order_relaxed);
         release_pod_button();
+        dpad::tick();
         const bool there = player != 0;
         if (there && frame % 60 == 0) watch_pods(c);
         c.x[0] = result;
@@ -128,6 +130,7 @@ void install() {
     g_use = m->base + code.use, g_can_use = m->base + code.can_use, g_player = m->base + code.player;
     log("live: items can be used from the panel (use main+%llx, tick main+%llx)", (unsigned long long)code.use, (unsigned long long)code.tick);
     install_gear(m->base, word);
+    dpad::install(m->base, word);
 }
 
 bool ready() { return g_use != 0; }
@@ -156,6 +159,12 @@ uint64_t player() { return g_who.load(std::memory_order_relaxed); }
 bool player_present() {
     const uint64_t since = g_present.load(std::memory_order_relaxed), played = g_played.load(std::memory_order_relaxed);
     return since && played >= since + 60 && g_frame.load(std::memory_order_relaxed) < played + kPausedFrames;
+}
+
+bool in_play() {
+    uint32_t flags[2];
+    return g_present.load(std::memory_order_relaxed) &&
+           g_frame.load(std::memory_order_relaxed) < g_played.load(std::memory_order_relaxed) + kPausedFrames && !in_event(flags);
 }
 
 // Any of these flags: with them the game has no pause menu but only the pause (main+63141c). The last, 0x2000, was set

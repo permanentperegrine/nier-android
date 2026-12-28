@@ -34,6 +34,7 @@ enum class Live : int {
     FarDetail,    // NX_FAR_DETAIL
     ShowLess,     // NX_SHOW_LESS
     EvenPacing,   // NX_EVEN_PACING
+    Dpad,         // NX_DPAD (games/nier/dpad.h)
     kCount
 };
 

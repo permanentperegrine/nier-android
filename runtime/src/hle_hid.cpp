@@ -54,12 +54,15 @@ std::vector<Scripted> input_script() {
     return v;
 }
 
+std::atomic<uint64_t (*)(uint64_t)> g_pad_filter{nullptr};
+
 PadState read() {
     PadState p;
     static const std::vector<Scripted> script = input_script();
     for (const auto& s : script)
         if (g_frame >= s.frame && g_frame < s.frame + 8) p.buttons |= s.buttons;
     read_pad(p);
+    if (const auto filter = g_pad_filter.load(std::memory_order_relaxed)) p.buttons = filter(p.buttons);
     // Stick directions as buttons, like the hid sysmodule reports them.
     constexpr int32_t t = kStickMax / 2;
     if (p.lx < -t) p.buttons |= kStickLLeft;
@@ -290,6 +293,8 @@ void GetSixAxisSensorStates(CPU& c) {
 }
 
 }  // namespace
+
+void plat::set_pad_filter(uint64_t (*filter)(uint64_t buttons)) { g_pad_filter = filter; }
 
 NX_HLE("_ZN2nn3hid14InitializeNpadEv", noop);
 NX_HLE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", noop);

@@ -79,6 +79,7 @@ enum : uint64_t {
     kStickLLeft = 1ull << 16, kStickLUp = 1ull << 17, kStickLRight = 1ull << 18, kStickLDown = 1ull << 19,
     kStickRLeft = 1ull << 20, kStickRUp = 1ull << 21, kStickRRight = 1ull << 22, kStickRDown = 1ull << 23,
 };
+constexpr uint64_t kDpad = kLeft | kUp | kRight | kDown;
 constexpr int32_t kStickMax = 0x7FFF;
 
 struct PadState {
@@ -86,6 +87,9 @@ struct PadState {
     int32_t lx = 0, ly = 0, rx = 0, ry = 0;
 };
 void read_pad(PadState& p);  // player 1
+// A game's own uses for some buttons (hle_hid.cpp): called with those that are down whenever the game reads the controller, from
+// its threads; what it returns is what the game gets. Set once, before the game starts.
+void set_pad_filter(uint64_t (*filter)(uint64_t buttons));
 // Touch controls to draw over the picture (touch_layout.cpp, platform_android_input.cpp): circles at x, y (0..1
 // across the landscape screen), radius r (a fraction of its height), opacity alpha, and a label drawn in the middle
 // (touch_label(): up to two glyphs of kFont in nvn/nvn_present.cpp; 0 none). 0 where nothing is drawn.

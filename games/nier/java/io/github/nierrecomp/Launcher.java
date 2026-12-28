@@ -73,6 +73,7 @@ import java.util.Map;
  *               then no performance test runs
  *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
  *               A swipe from the right edge of the screen opens that menu either way
+ *   d-pad during play  the game's shortcuts (NX_DPAD=0, default) or the camera's distance and the pod's fire (1: dpad.h)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
@@ -163,7 +164,7 @@ public class Launcher extends Activity {
                     "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
             PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
                     "NX_SHOW_FPS"),
-            CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
+            CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_DPAD", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
@@ -519,6 +520,9 @@ public class Launcher extends Activity {
                     "Botón menos (Atrás abre el menú de atajos del juego. Deslizar desde el borde derecho sigue abriendo estos ajustes)"},
                 new String[] {"Settings menu (Back opens these settings while you play)",
                     "Minus button (Back opens the game's shortcut menu. A swipe from the right edge still opens these settings)"}, 0));
+        options.add(new Option("NX_DPAD", "Cruceta durante la partida", "D-pad while you play", new String[] {"0", "1"},
+                new String[] {"La del juego (normal)", "Cámara y disparo del pod (arriba: acerca la cámara; abajo: la aleja; derecha: el pod dispara sin parar, sí o no)"},
+                new String[] {"The game's (normal)", "Camera and pod fire (up: camera closer, down: further away, right: constant pod fire on or off)"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
                 new String[] {"Activados", "Desactivados"}, new String[] {"On", "Off"}, 0));
         options.add(new Option("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls",

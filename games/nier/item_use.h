@@ -39,6 +39,7 @@ void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word);
 bool paused();               // whether a menu or the pause screen has stopped the game. From any thread; cheap
 uint64_t player();           // the address of the one played, as of the last frame of play, or 0. From any thread; cheap
 bool player_present();       // whether the game has had someone to play for a second, in play. From any thread; cheap
+bool in_play();              // whether there is someone to play right now, and no menu, load or scene. From any thread; cheap
 bool watched();                // whether the game has been played and its code is as expected
 bool in_event(uint32_t (&flags)[2]);  // whether the game plays a scene of its own, and the frame's flags. From any thread; cheap
 // Whether these of the frame's flags, at +4 and +0x24, are a load's, once the play has stopped. As recorded on a device in loads
