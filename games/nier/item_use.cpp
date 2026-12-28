@@ -168,12 +168,10 @@ bool in_event(uint32_t (&flags)[2]) {
     return (flags[0] & 0x60002000u) != 0;
 }
 
-// The play has stopped with these two flags set: so in each of the loads recorded on a device, from the menu's "load" to the
-// first frame of play.
 bool loading() {
     const uint64_t played = g_played.load(std::memory_order_relaxed), flags = played ? ld<uint64_t>(g_flags) : 0;
-    constexpr uint32_t kLoading = 0x02000008u;
-    return flags && g_frame.load(std::memory_order_relaxed) >= played + kPausedFrames && (ld<uint32_t>(flags + 4) & kLoading) == kLoading;
+    return flags && g_frame.load(std::memory_order_relaxed) >= played + kPausedFrames &&
+           load_flags(ld<uint32_t>(flags + 4), ld<uint32_t>(flags + 0x24));
 }
 
 void request(uint32_t id) { request_work(id, nullptr); }
