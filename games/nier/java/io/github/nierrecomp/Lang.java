@@ -87,20 +87,6 @@ final class Lang {
         put("60 fps (experimental)", "60 fps (expérimental)", "60 fps (experimentell)", "60 fps (sperimentale)",
                 "60 fps (experimental)", "60 fps（実験的）", "60 fps (실험적)", "60 fps（实验性）", "60 fps（實驗性）");
         put("Shadows", "Ombres", "Schatten", "Ombre", "Sombras", "影", "그림자", "阴影", "陰影");
-        put("Detail of distant objects (experimental)", "Détail des objets lointains (expérimental)", "Details entfernter Objekte (experimentell)",
-                "Dettaglio degli oggetti lontani (sperimentale)", "Detalhe dos objetos distantes (experimental)", "遠くの物の細かさ（実験的）",
-                "먼 물체의 세밀함 (실험적)", "远处物体的细节（实验性）", "遠處物體的細節（實驗性）");
-        put("Normal (as the game has it)", "Normal (comme dans le jeu)", "Normal (wie im Spiel)", "Normale (come nel gioco)", "Normal (como no jogo)",
-                "標準（ゲームのまま）", "보통 (게임 그대로)", "标准（与游戏相同）", "標準（與遊戲相同）");
-        put("Lower (simpler shapes far away; a little less work for the GPU)",
-                "Réduit (formes plus simples au loin ; un peu moins de travail pour le GPU)",
-                "Geringer (einfachere Formen in der Ferne; etwas weniger Arbeit für die GPU)",
-                "Ridotto (forme più semplici in lontananza; un po' meno lavoro per la GPU)",
-                "Menor (formas mais simples ao longe; um pouco menos de trabalho para a GPU)",
-                "低め（遠くの物の形を簡単にし、GPU の負担を少し減らす）",
-                "낮게 (먼 물체의 모양을 단순하게 하여 GPU 부담을 조금 줄임)",
-                "较低（远处的物体形状更简单，GPU 负担略减）",
-                "較低（遠處的物體形狀更簡單，GPU 負擔略減）");
         put("Off", "Désactivé", "Aus", "Disattivato", "Desativado", "オフ", "끔", "关", "關");
         put("Fullscreen (stretch)", "Plein écran (étirer)", "Vollbild (strecken)", "Schermo intero (allarga)", "Tela cheia (esticar)", "全画面（引き伸ばし）", "전체 화면 (늘이기)", "全屏（拉伸）", "全螢幕（拉伸）");
         put("On", "Activé", "An", "Attivato", "Ativado", "オン", "켬", "开", "開");
@@ -371,11 +357,12 @@ final class Lang {
                 "An (weniger Einbrüche beim Laufen; manches erscheint etwas später)", "Attivato (meno cali mentre corri; qualcosa può apparire un po' più tardi)",
                 "Ativado (menos quedas ao correr; algo pode aparecer um pouco mais tarde)", "オン（走行中の低下が減る。物が少し遅れて見えることがある）",
                 "켬 (달릴 때 끊김 감소, 물체가 조금 늦게 보일 수 있음)", "开（奔跑时掉帧更少；物体可能稍晚出现）", "開（奔跑時掉幀更少；物體可能稍晚出現）");
-        put("Off (normal)", "Désactivé (normal)", "Aus (normal)", "Disattivato (normale)", "Desativado (normal)", "オフ（標準）", "끔 (기본)", "关（默认）", "關（預設）");
-        put("Reduced (to report a freeze)", "Réduit (pour signaler un blocage)", "Reduziert (um einen Hänger zu melden)", "Ridotta (per segnalare un blocco)",
-                "Reduzido (para relatar um travamento)", "簡易（フリーズの報告用）", "간단히 (멈춤 현상 보고용)", "精简（用于报告卡死）", "精簡（用於回報當機）");
-        put("Detailed (more exact, slower)", "Détaillé (plus précis, plus lent)", "Ausführlich (genauer, langsamer)", "Dettagliata (più precisa, più lenta)",
-                "Detalhado (mais preciso, mais lento)", "詳細（より正確、低速）", "자세히 (더 정확함, 더 느림)", "详细（更精确，更慢）", "詳細（更精確，更慢）");
+        put("Detailed (normal)", "Détaillé (normal)", "Ausführlich (normal)", "Dettagliata (normale)",
+                "Detalhado (normal)", "詳細（標準）", "자세히 (기본)", "详细（默认）", "詳細（預設）");
+        put("Reduced (faster, experimental)", "Réduit (plus rapide, expérimental)", "Reduziert (schneller, experimentell)", "Ridotta (più veloce, sperimentale)",
+                "Reduzido (mais rápido, experimental)", "簡易（高速、実験的）", "간단히 (더 빠름, 실험적)", "精简（更快，实验性）", "精簡（更快，實驗性）");
+        put("Off (fastest, experimental)", "Désactivé (le plus rapide, expérimental)", "Aus (am schnellsten, experimentell)", "Disattivata (la più veloce, sperimentale)",
+                "Desativado (o mais rápido, experimental)", "オフ（最速、実験的）", "끔 (가장 빠름, 실험적)", "关（最快，实验性）", "關（最快，實驗性）");
         put("GPU at full clock", "GPU à fréquence maximale", "GPU mit vollem Takt", "GPU alla massima frequenza",
                 "GPU na frequência máxima", "GPUを最大クロックで動作", "GPU 최대 클럭", "GPU 最高频率", "GPU 最高頻率");
         put("On (more heat and battery use)", "Activé (plus de chaleur et de batterie)", "An (mehr Wärme und Akkuverbrauch)", "Attivato (più calore e consumo)",

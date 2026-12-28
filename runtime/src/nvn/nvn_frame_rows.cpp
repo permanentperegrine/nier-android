@@ -16,8 +16,6 @@
 
 namespace nx::nvn {
 
-std::array<std::atomic<uint64_t>, size_t(RowSum::kCount)> g_row_sums{};
-
 namespace {
 
 constexpr uint64_t kMost = 12000;       // 200 s: with these rows the end of the log still fits into an export (3 MB)

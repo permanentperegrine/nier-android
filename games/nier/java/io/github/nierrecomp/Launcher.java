@@ -82,8 +82,8 @@ import java.util.Map;
  *                       the fastest core
  *   early start for the GPU  experimental: NX_EARLY_SUBMIT=1 or 2 queues one or two parts of a frame while the rest
  *                       is still being recorded, only between render passes
- *   GPU hang diagnosis  off (NX_HANG_DIAGNOSIS=0, default), reduced (1: the log names the pass that the GPU stopped in) or
- *               detailed (2: the G-buffer pass is cut, so that the log names a few draws; more work for the GPU)
+ *   GPU hang diagnosis  detailed (NX_HANG_DIAGNOSIS=2, default: the G-buffer pass is cut, so that the log names a few draws),
+ *               reduced (1: the log names the pass that the GPU stopped in) or off (0: the least work for the GPU)
  *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
  *   gamepad     physical controller buttons by position, Nintendo (NX_GAMEPAD_LAYOUT=0, default: the bottom button is
  *               B) or by label, Xbox / PC (1: the bottom button is A)
@@ -160,7 +160,7 @@ public class Launcher extends Activity {
     static final String SKIP = SkipLauncher.KEY;
     static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
-                    "NX_SHADOWS", "NX_FAR_DETAIL", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
+                    "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
             PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
                     "NX_SHOW_FPS"),
             CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
@@ -483,10 +483,6 @@ public class Launcher extends Activity {
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
-        options.add(new Option("NX_FAR_DETAIL", "Detalle de los objetos lejanos (experimental)", "Detail of distant objects (experimental)",
-                new String[] {"0", "1"},
-                new String[] {"Normal (como en el juego)", "Menor (formas más simples a lo lejos; algo menos de trabajo para la GPU)"},
-                new String[] {"Normal (as the game has it)", "Lower (simpler shapes far away; a little less work for the GPU)"}, 0));
         options.add(new Option("NX_NIER_GI_VOLUMES", "Iluminación global (experimental)", "Global illumination (experimental)",
                 new String[] {"128", "64", "32", "16"},
                 new String[] {"Completa (la del juego)", "1/2 de los volúmenes de luz", "1/4", "1/8 (más rápida)"},
@@ -564,11 +560,12 @@ public class Launcher extends Activity {
         options.add(new Option("NX_EARLY_SUBMIT", "La GPU empieza antes (experimental)", "Early start for the GPU (experimental)",
                 new String[] {"0", "1", "2"},
                 new String[] {"Desactivado", "Activado", "Aún antes"}, new String[] {"Off", "On", "Even earlier"}, 0));
-        // Up to 1.0.1 another key, NX_GPU_TRAIL_SPLIT, whose "detailed" config.txt has for everyone, chosen or not.
+        // Up to 1.0.1 another key, NX_GPU_TRAIL_SPLIT (speedAddition). "Detailed" stays the normal one until the prologue was played
+        // without it on the Adreno 740's own driver, which froze there before the G-buffer pass was cut.
         options.add(new Option("NX_HANG_DIAGNOSIS", "Diagnóstico de bloqueos de la GPU", "GPU hang diagnosis",
-                new String[] {"0", "1", "2"},
-                new String[] {"Desactivado (normal)", "Reducido (para informar de un bloqueo)", "Detallado (más preciso y más lento)"},
-                new String[] {"Off (normal)", "Reduced (to report a freeze)", "Detailed (more exact, slower)"}, 0));
+                new String[] {"2", "1", "0"},
+                new String[] {"Detallado (normal)", "Reducido (más rápido, experimental)", "Desactivado (lo más rápido, experimental)"},
+                new String[] {"Detailed (normal)", "Reduced (faster, experimental)", "Off (fastest, experimental)"}, 0));
         options.add(new Option("NX_LATE_RESULTS", "No esperar los resultados de la GPU (experimental)",
                 "Do not wait for the GPU's results (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (llegan al juego un fotograma tarde)"},
@@ -1573,13 +1570,15 @@ public class Launcher extends Activity {
         return true;
     }
 
-    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING), once, for a player who has them on. */
+    /** Once, what 1.1 changed in the settings of 1.0.1: ThorSettings.EVEN_PACING came to the speed settings, for a player who has them on. */
     private void speedAddition() {
         if (!hasAccess()) return;
         File file = new File(dataDir(), "config.txt");
         Map<String, String> now = readConfig(file);
         if (now.isEmpty() || now.containsKey(ThorSettings.ADDITION_DECIDED)) return;
         if (ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
+        // The hang diagnosis has another key since then. Reduced was the player's choice: normal was detailed.
+        if ("0".equals(now.get("NX_GPU_TRAIL_SPLIT")) && !now.containsKey("NX_HANG_DIAGNOSIS")) now.put("NX_HANG_DIAGNOSIS", "1");
         now.put(ThorSettings.ADDITION_DECIDED, "1");
         writeConfig(file, now);
     }

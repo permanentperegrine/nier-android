@@ -165,7 +165,6 @@ game and other versions of the game are untested. Of other devices there is one 
 
 - **Versions:** update 1.0.3 of the US and the Asian release. They have the same program; it was played with the Asian one.
   With another region's the game may run, but the companion screen may not be able to change anything.
-- **Switching between pods** was never tried with more than one pod.
 - **"AYN Thor and similar"** includes experimental settings. If something looks wrong or the game hangs, go back to "Normal".
 - The companion screen's own words are in English. The names of items, quests and weapons are in the game's language.
 

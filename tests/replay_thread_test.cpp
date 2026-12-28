@@ -213,6 +213,7 @@ void gpu_busy_retired(uint32_t, uint32_t, bool, uint64_t) {}
 void gpu_busy_part_begin(uint32_t, uint32_t, VkCommandBuffer) {}
 void gpu_busy_part_end(uint32_t, uint32_t, VkCommandBuffer) {}
 void gpu_trail_retired(uint32_t) {}
+void rows_retired(uint64_t) {}
 void gpu_trail_begin(uint32_t, VkCommandBuffer) {}
 void gpu_trail_mark(VkCommandBuffer, const std::string&) {}
 void pass_end_only(VkCommandBuffer, int) {}

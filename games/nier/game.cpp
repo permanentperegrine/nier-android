@@ -252,7 +252,9 @@ void game::after_init() {
     else
         nier::light::install(0, 0, 0, 0);
     nier::use::install();
+#if !defined(NX_PUBLIC)  // NX_FAR_DETAIL is for tests: too little gain on a Thor for a setting
     nier::far_detail::install(m->base, m->info->text + m->info->text_size);
+#endif
 }
 
 }  // namespace nx

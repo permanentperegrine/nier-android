@@ -21,7 +21,7 @@ enum class RowSum {
     GameNs, GameWaitNs, GamePresentWaitNs, GamePaceNs,
     kCount
 };
-extern std::array<std::atomic<uint64_t>, size_t(RowSum::kCount)> g_row_sums;
+inline std::array<std::atomic<uint64_t>, size_t(RowSum::kCount)> g_row_sums{};
 // From any thread, whether the test is on or not.
 inline void row_add(RowSum what, uint64_t n) { g_row_sums[size_t(what)].fetch_add(n, std::memory_order_relaxed); }
 
