@@ -24,7 +24,7 @@ struct Switch {
 // In the order of Live.
 constexpr Switch kSwitches[] = {
     {"NX_PERF_TEST", 0, [](const char* s) { return s[0] >= '1' && s[0] <= '4' ? s[0] - '0' : 0; }},
-    {"NX_SKIP_HIDDEN", 0, [](const char* s) { return s[0] >= '1' && s[0] <= '3' ? s[0] - '0' : 0; }},
+    {"NX_SKIP_HIDDEN", 0, [](const char* s) { return s[0] == '1' || s[0] == '2' ? s[0] - '0' : 0; }},
     {"NX_CLEARS_V2", 0, one},
     {"NX_KEEP_UPLOADS", 0, [](const char* s) { return s[0] == '1' || s[0] == '2' ? s[0] - '0' : 0; }},
     {"NX_LATE_RESULTS", 0, one},

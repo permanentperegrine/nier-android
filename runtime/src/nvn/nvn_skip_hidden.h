@@ -16,13 +16,11 @@ struct SkipDraw {
     uint64_t place = 0;    // where its instances stand (skip_place), for a shadow map with which part of it; 0: not known
     Seen seen;             // of the depth pass: where it is on the screen, when that is known
     const void* shader = nullptr;  // its vertex shader
-    bool far = false;      // of a shadow map: in the part for what is farther away
 };
 
 // On the replaying thread, under the GPU lock.
 bool skip_hidden_on();
 bool skip_shadows_on();  // the shadow maps as well
-bool skip_faint_on();    // and what leaves next to nothing in their far part
 uint64_t skip_place(const void* matrices, uint64_t size, uint64_t of);
 bool skip_hidden_possible();  // whether it can be turned on
 // How a draw that is only tested writes no depth. True: pipelines leave depth writes to set_dynamic (core in Vulkan 1.3, which the
