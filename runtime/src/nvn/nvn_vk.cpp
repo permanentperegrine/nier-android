@@ -21,10 +21,12 @@
 #include <vector>
 
 #include "nvn_copy_threads.h"
+#include "nvn_even_pacing.h"
 #include "nvn_flicker_test.h"
 #include "nvn_frame_rows.h"
 #include "nvn_skip_hidden.h"
 #include "nvn_index_ahead.h"
+#include "nvn_live_settings.h"
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -64,8 +66,12 @@ bool g_list_restart = false;  // VK_EXT_primitive_topology_list_restart (P5R's p
 // VK_GOOGLE_display_timing: each present carries an id; its frame's origin (the game's logic time, frame_origin_ns)
 // waits here until the driver says when the picture reached the screen.
 PFN_vkGetPastPresentationTimingGOOGLE g_past_timing = nullptr;
+PFN_vkGetRefreshCycleDurationGOOGLE g_refresh_cycle = nullptr;
+uint64_t g_refresh = 0;     // the screen's, ns; 0: not told
+bool g_sc_even = false;     // the swapchain is one for NX_EVEN_PACING
+ScreenSlots g_slots;
 uint32_t g_present_id = 0;
-struct PresentOrigin { uint32_t id = 0; uint64_t origin = 0; };
+struct PresentOrigin { uint32_t id = 0; uint64_t origin = 0, queued = 0; };
 PresentOrigin g_present_origins[64];
 std::atomic<uint64_t> g_picture_latency{0};  // ns, smoothed
 bool g_dynamic_rendering = true;  // vkCmdBeginRendering (core 1.3); else render pass objects
@@ -316,6 +322,9 @@ bool init() {
         g_past_timing = gdpa ? reinterpret_cast<PFN_vkGetPastPresentationTimingGOOGLE>(
                                    gdpa(g_device, "vkGetPastPresentationTimingGOOGLE"))
                              : nullptr;
+        g_refresh_cycle = gdpa ? reinterpret_cast<PFN_vkGetRefreshCycleDurationGOOGLE>(
+                                     gdpa(g_device, "vkGetRefreshCycleDurationGOOGLE"))
+                               : nullptr;
         log("nvn/vk: display timing %s", g_past_timing ? "on (the picture's real latency)" : "not loaded");
     }
     if (indirect_count) {  // device commands of an extension: from the device (the loader may not know them)
@@ -434,6 +443,9 @@ bool make_swapchain() {
     VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     ci.surface = g_surface;
     ci.minImageCount = std::max(caps.minImageCount, 3u);
+    // In line: one on the screen, one that takes its place, one being drawn, and one more so that the GPU never waits for it.
+    g_sc_even = live(Live::EvenPacing) != 0;
+    if (g_sc_even) ci.minImageCount = std::max(caps.minImageCount, 4u);
     if (caps.maxImageCount) ci.minImageCount = std::min(ci.minImageCount, caps.maxImageCount);
     ci.imageFormat = g_sc_format;
     ci.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -476,7 +488,7 @@ bool make_swapchain() {
     std::vector<VkPresentModeKHR> modes(modes_n);
     p_vkGetPhysicalDeviceSurfacePresentModesKHR(g_physical, g_surface, &modes_n, modes.data());
     auto has = [&](VkPresentModeKHR m) { return std::find(modes.begin(), modes.end(), m) != modes.end(); };
-    if (!std::getenv("NX_FIFO")) {
+    if (!std::getenv("NX_FIFO") && !g_sc_even) {
         if (has(VK_PRESENT_MODE_MAILBOX_KHR))
             ci.presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
         else if (has(VK_PRESENT_MODE_IMMEDIATE_KHR))
@@ -497,6 +509,11 @@ bool make_swapchain() {
     if (pass && !drawn && present_pass_failed()) {  // the pass is out: an upright swapchain for the blit
         log("nvn/vk: present pass failed: swapchain made again for the blit");
         return make_swapchain();
+    }
+    if (VkRefreshCycleDurationGOOGLE d{}; g_refresh_cycle && g_refresh_cycle(g_device, g_swapchain, &d) == VK_SUCCESS) {
+        g_refresh = d.refreshDuration;
+        g_slots.refresh(g_refresh);
+        log("nvn/vk: the screen refreshes every %.3f ms", double(g_refresh) / 1e6);
     }
     log("nvn/vk: swapchain %ux%u, %u images, transform %u, %s", extent.width, extent.height, n,
         unsigned(ci.preTransform), drawn ? "drawn by the present pass" : "blitted");
@@ -847,10 +864,13 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         log("nvn/vk: new window: surface and swapchain re-made");
         if (!make_surface()) return;
     }
-    if (!g_swapchain && !make_swapchain()) return;
+    if ((!g_swapchain || g_sc_even != (live(Live::EvenPacing) != 0)) && !make_swapchain()) return;
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
+    const uint64_t t_acquire = plat::monotonic_ns();
     VkResult r = p_vkAcquireNextImageKHR(g_device, g_swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
+    const uint64_t acquire_ns = plat::monotonic_ns() - t_acquire;
+    if (g_sc_even && acquire_ns > 500'000) even_pacing_blocked(acquire_ns);
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         make_swapchain();
         return;
@@ -923,20 +943,26 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     pi.pImageIndices = &index;
     VkPresentTimeGOOGLE when{0, 0};
     VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
-    if (g_past_timing && origin_ns) {
+    const bool timed = g_past_timing && (origin_ns || g_sc_even || live(Live::Test) == 4);
+    if (timed) {
         when.presentID = ++g_present_id;
-        g_present_origins[when.presentID % 64] = {when.presentID, origin_ns};
+        const uint64_t now = plat::monotonic_ns();
+        if (g_sc_even) when.desiredPresentTime = g_slots.next(now, even_pacing_period(), 10'000'000);
+        g_present_origins[when.presentID % 64] = {when.presentID, origin_ns, now};
         times.swapchainCount = 1, times.pTimes = &when;
         pi.pNext = &times;
     }
     r = p_vkQueuePresentKHR(g_queue, &pi);
-    if (g_past_timing && origin_ns && r >= 0) {  // the pictures that reached the screen since the last present
+    if (timed && r >= 0) {  // the pictures that reached the screen since the last present
         VkPastPresentationTimingGOOGLE past[16];
         uint32_t n = 16;
         if (g_past_timing(g_device, g_swapchain, &n, past) >= 0)
             for (uint32_t k = 0; k < n; k++) {
                 const PresentOrigin& o = g_present_origins[past[k].presentID % 64];
-                if (o.id != past[k].presentID || !o.origin || past[k].actualPresentTime <= o.origin) continue;
+                if (o.id != past[k].presentID || !past[k].actualPresentTime) continue;
+                g_slots.shown(past[k].actualPresentTime);
+                screen_told(o.id, o.queued, past[k].actualPresentTime, g_refresh);
+                if (!o.origin || past[k].actualPresentTime <= o.origin) continue;
                 const uint64_t l = past[k].actualPresentTime - o.origin;
                 if (l > 2'000'000'000ull) continue;
                 const uint64_t old = g_picture_latency.load(std::memory_order_relaxed);

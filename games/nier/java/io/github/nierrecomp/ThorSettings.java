@@ -12,11 +12,14 @@ final class ThorSettings {
     /** The line in config.txt that says it was decided: after it only the player changes them. */
     static final String DECIDED = "THOR_DECIDED";
 
+    /** Came to them in 1.1: who had them on already gets it once (addition), and this line in config.txt says that it was decided. */
+    static final String EVEN_PACING = "NX_EVEN_PACING", ADDITION_DECIDED = "EVEN_PACING_DECIDED";
+
     // What an AYN Thor was played and measured with (docs/nvn/android-perf/THOR-2612.md): 60 fps, the interface at 1080p and
     // the 3D always at 70% of it, enlarged by NX_UPSCALE. Off, each goes back to its normal value.
     static final String[][] ALL = {{"RESOLUTION", "1080p"}, {"NX_FPS_CAP", "60"}, {"NX_NIER_MIN_SCALE", "0.7"}, {"NX_HOLD_FPS", "2"},
             {"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"}, {"NX_KEEP_UPLOADS", "2"},
-            {"NX_SKIP_HIDDEN", "1"}};
+            {"NX_SKIP_HIDDEN", "1"}, {EVEN_PACING, "1"}};
 
     // The experimental ones. Whoever changed one of these has been choosing among them, so what is off may be off on purpose.
     private static final java.util.List<String> EXPERIMENTAL = java.util.Arrays.asList("NX_HOLD_FPS", "NX_REPLAY_THREAD",
@@ -35,6 +38,13 @@ final class ThorSettings {
 
     /** The Snapdragon 8 Gen 2, and so an Adreno 740: the GPU that this was played with, on the driver PurpleVK. */
     static boolean adreno740(String board, String soc) { return lower(board).contains("kalama") || lower(soc).contains("8550"); }
+
+    /** Whether the player has the experimental ones of ALL on, as they were before EVEN_PACING. Frame rate and resolution are a taste. */
+    static boolean addition(Map<String, String> now) {
+        for (String[] s : ALL)
+            if (EXPERIMENTAL.contains(s[0]) && !s[1].equals(now.get(s[0]))) return false;
+        return true;
+    }
 
     private static String lower(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT); }
 

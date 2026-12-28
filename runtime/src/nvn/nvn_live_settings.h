@@ -33,6 +33,7 @@ enum class Live : int {
     QuickWake,    // NX_QUICK_WAKE
     FarDetail,    // NX_FAR_DETAIL
     ShowLess,     // NX_SHOW_LESS
+    EvenPacing,   // NX_EVEN_PACING
     kCount
 };
 

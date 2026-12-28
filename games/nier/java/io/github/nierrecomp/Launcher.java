@@ -167,7 +167,7 @@ public class Launcher extends Activity {
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
-                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
+                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
             TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS");
@@ -592,6 +592,10 @@ public class Launcher extends Activity {
                 "Draw less when hidden objects appear (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado (se dibuja todo por un momento)", "Activado (menos tirones al correr; algo puede verse un poco más tarde)"},
                 new String[] {"Off (everything is drawn for a moment)", "On (fewer dips while running; things may show a little later)"}, 0));
+        options.add(new Option("NX_EVEN_PACING", "Mostrar los fotogramas al ritmo de la pantalla (experimental)",
+                "Show frames in step with the screen (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado (cada fotograma en cuanto está listo)", "Activado (movimiento más uniforme; algo más de retardo en los controles)"},
+                new String[] {"Off (each frame as soon as it is ready)", "On (more even motion; slightly more input delay)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
@@ -710,6 +714,7 @@ public class Launcher extends Activity {
         }
         hideMinimap();
         thorSettings();
+        speedAddition();
         for (String s : new String[] {minimapNotice, thorNotice})
             if (s != null) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
         getWindow().getDecorView().setAlpha(0);  // not seen for a moment before the game
@@ -1568,11 +1573,23 @@ public class Launcher extends Activity {
         return true;
     }
 
+    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING), once, for a player who has them on. */
+    private void speedAddition() {
+        if (!hasAccess()) return;
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        if (now.isEmpty() || now.containsKey(ThorSettings.ADDITION_DECIDED)) return;
+        if (ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
+        now.put(ThorSettings.ADDITION_DECIDED, "1");
+        writeConfig(file, now);
+    }
+
     private static String soc() { return Build.VERSION.SDK_INT >= 31 ? Build.SOC_MODEL : ""; }
 
     void refresh() {
         hideMinimap();
         thorSettings();
+        speedAddition();
         load();
         if (hasAccess() && dataReady()) {
             SaveFiles.convertExistingSaves();

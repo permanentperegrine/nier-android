@@ -354,6 +354,14 @@ final class Lang {
                 "Desenho em thread própria (experimental)", "描画を別スレッドで実行（実験的）", "별도 스레드에서 그리기 (실험적)", "在独立线程中绘制（实验性）", "在獨立執行緒中繪製（實驗性）");
         put("GPU hang diagnosis", "Diagnostic des blocages du GPU", "Diagnose von GPU-Hängern", "Diagnosi dei blocchi della GPU",
                 "Diagnóstico de travamentos da GPU", "GPU停止の診断", "GPU 멈춤 진단", "GPU 卡死诊断", "GPU 當機診斷");
+        put("Show frames in step with the screen (experimental)", "Afficher les images au rythme de l'écran (expérimental)", "Bilder im Takt des Bildschirms zeigen (experimentell)",
+                "Mostra i fotogrammi al ritmo dello schermo (sperimentale)", "Mostrar os quadros no ritmo da tela (experimental)", "画面の更新に合わせてフレームを表示（実験的）",
+                "화면 주기에 맞춰 프레임 표시 (실험적)", "按屏幕节奏显示画面（实验性）", "依螢幕節奏顯示畫面（實驗性）");
+        put("Off (each frame as soon as it is ready)", "Désactivé (chaque image dès qu'elle est prête)", "Aus (jedes Bild, sobald es fertig ist)", "Disattivato (ogni fotogramma appena è pronto)",
+                "Desativado (cada quadro assim que fica pronto)", "オフ（完成したフレームをすぐ表示）", "끔 (완성되는 즉시 표시)", "关（画面完成后立即显示）", "關（畫面完成後立即顯示）");
+        put("On (more even motion; slightly more input delay)", "Activé (mouvement plus régulier ; commandes un peu moins réactives)", "An (gleichmäßigere Bewegung; etwas mehr Eingabeverzögerung)",
+                "Attivato (movimento più regolare; comandi leggermente meno pronti)", "Ativado (movimento mais uniforme; um pouco mais de atraso nos controles)", "オン（動きがより均一。操作の遅延が少し増える）",
+                "켬 (더 고른 움직임, 입력 지연이 조금 늘어남)", "开（动作更均匀；操作延迟略增）", "開（動作更均勻；操作延遲略增）");
         put("Draw less when hidden objects appear (experimental)", "Dessiner moins quand des objets cachés apparaissent (expérimental)", "Weniger zeichnen, wenn verdeckte Objekte auftauchen (experimentell)",
                 "Disegna meno quando appaiono oggetti nascosti (sperimentale)", "Desenhar menos quando objetos ocultos aparecem (experimental)", "隠れた物が現れたときの描画を減らす（実験的）",
                 "가려진 물체가 나타날 때 덜 그리기 (실험적)", "隐藏物体出现时减少绘制（实验性）", "隱藏物體出現時減少繪製（實驗性）");

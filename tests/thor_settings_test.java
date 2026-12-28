@@ -53,6 +53,11 @@ final class ThorSettingsTest {
 
         Map<String, String> own = after("NX_FPS_CAP", "60", "NX_REPLAY_THREAD", "1");
         check(own.get("NX_EARLY_SUBMIT").equals("0") && own.get("RESOLUTION").equals("720p"), "with an experimental one changed, nothing is");
+        Map<String, String> before = new HashMap<>(all);
+        before.put(ThorSettings.EVEN_PACING, "0");
+        before.put("RESOLUTION", "720p");
+        check(ThorSettings.addition(before), "who had them on gets what came later, whatever the resolution");
+        check(!ThorSettings.addition(normal()) && !ThorSettings.addition(own), "nobody else does");
         boolean touched = false;
         for (String[] s : ThorSettings.ALL) touched |= s[0].equals("NX_HANG_DIAGNOSIS");
         check(!touched, "the hang diagnosis is not one of them: \"Speed settings\" leaves it alone");

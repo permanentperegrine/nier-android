@@ -23,8 +23,10 @@
 #endif
 
 #include "diagnostics.h"
+#include "nvn_even_pacing.h"
 #include "nvn_frame_rows.h"
 #include "nvn_input_watch.h"
+#include "nvn_live_settings.h"
 #include "nvn.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
@@ -647,9 +649,12 @@ void pace_present(int interval) {
     if (++presents % 600 == 0)
         log("nvn: %llu of the last 600 presents at interval >= 2", (unsigned long long)at2), at2 = 0, log_wait_sites();
     uint64_t period = uint64_t(interval) * display_period_ns();
+    // NX_EVEN_PACING: the screen had no image free for so long, its clock is behind ours.
+    if (const uint64_t blocked = even_pacing_take_blocked(); blocked && live(Live::EvenPacing)) next += std::min(blocked, period);
     // NX_FPS_CAP=31..59 (the launcher's 40): the game asks for every vsync and its logic follows the time a frame took.
     const int cap = perf_frame_cap();
     if (cap) period = std::max<uint64_t>(period, 1'000'000'000ull / uint64_t(cap));
+    even_pacing_period(period);
     static const bool cap30 = std::getenv("NX_FPS_CAP") && std::atoi(std::getenv("NX_FPS_CAP")) > 0 &&
                               std::atoi(std::getenv("NX_FPS_CAP")) <= 30;
     static int told = -1;

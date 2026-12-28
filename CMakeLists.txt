@@ -123,6 +123,9 @@ if(NX_TESTS AND NOT ANDROID)
         add_executable(skip_hidden_test tests/skip_hidden_test.cpp runtime/src/nvn/nvn_skip_hidden.cpp)
         target_include_directories(skip_hidden_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         add_test(NAME skip_hidden COMMAND skip_hidden_test)
+        add_executable(even_pacing_test tests/even_pacing_test.cpp runtime/src/nvn/nvn_even_pacing.cpp)
+        target_include_directories(even_pacing_test PRIVATE runtime/include runtime/src/nvn)
+        add_test(NAME even_pacing COMMAND even_pacing_test)
         add_executable(index_ahead_test tests/index_ahead_test.cpp runtime/src/nvn/nvn_index_ahead.cpp)
         target_include_directories(index_ahead_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         target_link_libraries(index_ahead_test PRIVATE Threads::Threads)
@@ -247,6 +250,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_gpu_trail.cpp
     runtime/src/nvn/nvn_perf_test.cpp
     runtime/src/nvn/nvn_frame_rows.cpp
+    runtime/src/nvn/nvn_even_pacing.cpp
     runtime/src/nvn/nvn_live_settings.cpp
     runtime/src/nvn/nvn_window_grab.cpp
     runtime/src/nvn/nvn_ui_quads.cpp
