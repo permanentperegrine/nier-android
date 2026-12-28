@@ -1187,11 +1187,12 @@ final class SecondScreen extends Presentation {
             if (!ours) return false;
             if (action == MotionEvent.ACTION_MOVE) {
                 if (Math.hypot(x - downX, y - downY) > 2 * u()) dragging = true;
-                if (pressed == POD && live.pods.size() > 1 && Math.abs(x - downX) > 3 * u() && Math.abs(x - downX) > Math.abs(y - downY)) {
+                if (pressed == POD && Math.abs(x - downX) > 3 * u() && Math.abs(x - downX) > Math.abs(y - downY)) {
                     removeCallbacks(hold);
                     pressed = -1;
                     held = true;
-                    swipePod(x < downX ? 1 : -1);
+                    if (live.pods.size() > 1) swipePod(x < downX ? 1 : -1);
+                    else invalidate();
                 } else if (pressed >= 0 && shortcutAt(x, y) != pressed) {  // slid off it
                     removeCallbacks(hold);
                     pressed = -1;
