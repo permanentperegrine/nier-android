@@ -41,6 +41,7 @@
 #include "map_looks.h"
 #include "map_pieces.h"
 #include "map_store.h"
+#include "marker_quest.h"
 #include "movie_rate.h"
 #include "nvn/nvn_frame_rows.h"
 #include "nvn/nvn_live_settings.h"
@@ -81,6 +82,8 @@ bool g_gear_found = false;
 int g_who = -1;                     // whose sets are in use (Gear::kOthers, kNines), -1: nobody is played
 uint32_t g_set = 0;                 // the one in hand, 0 or 1; 2: something else is
 uint32_t g_pod_out = 3;             // 0 to 2; 3: not known
+std::map<uint32_t, std::string> g_story_names, g_new_quest_names;  // what the map's cursor says of the story's objective (1), of a new quest (999)
+std::set<int> g_objective_quests;   // those with an objective on the map now
 std::map<uint32_t, std::string> g_weapon_names, g_program_names, g_chip_names, g_pod_names;  // by name_number(); the pods from 1 on
 
 void status(const char* fmt, ...) {
@@ -663,6 +666,12 @@ std::atomic<bool> g_own_seen{false};
 std::atomic<uint64_t> g_own_live{0};   // when the game last drew its map
 WorldFit g_fit;                         // of g_own's map in the world
 int g_fit_of = 0;                       // MapIcons::clears() then
+struct Objective {                      // of the game's list of the map's icons
+    double x, y, radius;                // on the plane of g_own's map; 0: no area
+    int quest;                          // its number, 0: the story, nier::use::kNoQuest
+};
+std::vector<Objective> g_objectives;
+int g_objectives_of = -1;               // as g_fit_of
 constexpr double kMapScale = 1024.0 / 560;  // of the map's plane, for a metre
 constexpr uint64_t kPictureAge = 120'000 * kMs;
 
@@ -1152,6 +1161,18 @@ void poll_markers() {
             nier::use::paused() ? ", paused" : "");
     }
     was = ok, last = counts;
+    std::vector<Objective> objectives;  // in the world, until the map's plane is known
+    for (const StoredMarker& m : stored) {
+        if (m.list != nier::use::kQuestList && m.list != nier::use::kStoryList) continue;
+        float radius;
+        std::memcpy(&radius, &m.words[9], sizeof radius);
+        objectives.push_back({double(m.x), double(m.z), radius > 0 && radius < 1e4f ? double(radius) : 0, m.list == nier::use::kStoryList ? 0 : nier::use::quest_of(m.words)});
+    }
+    {
+        std::lock_guard lk(g_lock);
+        g_objective_quests.clear();
+        for (const Objective& o : objectives) g_objective_quests.insert(o.quest);
+    }
     std::vector<MapMarker> markers;
     for (const StoredMarker& m : stored) markers.push_back({double(m.x), double(m.z), m.kind(), m.id()});
     MapIcons::MarkerCounts c;
@@ -1161,10 +1182,13 @@ void poll_markers() {
     {
         std::lock_guard lk(g_own_lock);
         WorldFit fit = g_fit;
+        g_objectives.clear();
         if (g_fit_of != g_own.icons().clears() || !fit.solve(kMapScale)) return;
         g_own.set_markers(markers, fit.scale, fit.left, fit.top, fit.sure);
         sure = fit.sure;
         c = g_own.icons().markers(), looks = g_own.icons().learned();
+        for (Objective& o : objectives) o.x = fit.scale * o.x + fit.left + c.off_x, o.y = fit.scale * o.y + fit.top + c.off_y, o.radius *= std::fabs(fit.scale);
+        g_objectives = std::move(objectives), g_objectives_of = g_fit_of;
         at_x = (g_own.icons().player_x() - fit.left - c.off_x) / fit.scale, at_z = (g_own.icons().player_y() - fit.top - c.off_y) / fit.scale;
     }
     static uint64_t reported = 0;
@@ -1327,6 +1351,7 @@ void run() {
             std::lock_guard lk(g_lock);
             g_names = std::move(names);
             g_quest_texts = std::move(quests);
+            g_story_names = numbered_texts(texts, "CORE_MAP_MAIN_"), g_new_quest_names = numbered_texts(texts, "CORE_SUB_QUEST_MARKER_Q");
             g_weapon_names = std::move(weapons), g_program_names = std::move(programs), g_chip_names = std::move(chips), g_pod_names = numbered_texts(texts, kPodNames);
         }
     }
@@ -1375,6 +1400,11 @@ std::string text_state() {
     for (const auto& [number, state] : g_quests)
         s += "quest\t" + std::to_string(number) + "\t" + std::to_string(int(state.kind)) + "\t" + one_line(quest_name(g_quest_texts, number)) +
              "\t" + one_line(quest_help(g_quest_texts, number, state)) + "\n";
+    for (int quest : g_objective_quests) {  // the game's quest menu need not have it yet
+        const auto& special = quest ? g_new_quest_names : g_story_names;
+        const auto n = special.find(quest ? uint32_t(quest) : 1);
+        s += "objective\t" + std::to_string(quest) + "\t" + one_line(n != special.end() ? n->second : quest > 0 ? quest_name(g_quest_texts, uint32_t(quest)) : "") + "\n";
+    }
     if (!g_gear_found) return s;
     const auto name = [&](const std::map<uint32_t, std::string>& names, uint32_t id) {
         const auto n = names.find(name_number(id));
@@ -1408,7 +1438,7 @@ std::string text_state() {
 }  // namespace nx
 
 // Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind usable),
-// quest (number, QuestState::Kind, name, text), loadout (0 to 2, "101": those that can be taken), set (its light and its heavy
+// quest (number, QuestState::Kind, name, text), objective (its quest as in Live_objectives, name; once for each quest), loadout (0 to 2, "101": those that can be taken), set (its light and its heavy
 // weapon, 0: none, -: 9S has no heavy one; "1" if in use; "1" if it can be changed; twice), fists (name), pod (0 to 2, its program or 0, name, "1" if it is out and another can be taken),
 // weapon (id level name), program (id level name), chip (id, cost, "101": the loadouts that have it, name).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {
@@ -1526,6 +1556,25 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env
     env->SetFloatArrayRegion(quads, 0, jsize(f.size()), f.data());
     env->SetLongArrayRegion(ids, 0, jsize(i.size()), i.data());
     return jint(n);
+}
+
+// The objectives of the game's list where they are on that map now, 4 floats each: x, y, the radius of an area or 0, and the
+// quest's number, 0: the story, -1: not known. How many there are; none while their places are not known.
+extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_objectives(JNIEnv* env, jclass, jfloatArray out) {
+    std::vector<jfloat> f;
+    {
+        std::lock_guard lk(nx::g_own_lock);
+        if (nx::g_objectives_of != nx::g_own.icons().clears()) return 0;
+        for (const nx::Objective& o : nx::g_objectives) {
+            float x, y, edge_x, edge_y;
+            nx::g_own.place(o.x, o.y, x, y);
+            nx::g_own.place(o.x + o.radius, o.y, edge_x, edge_y);
+            f.insert(f.end(), {x, y, std::hypot(edge_x - x, edge_y - y), float(o.quest)});
+        }
+    }
+    const jsize n = std::min(jsize(f.size()), env->GetArrayLength(out)) / 4;
+    env->SetFloatArrayRegion(out, 0, 4 * n, f.data());
+    return n;
 }
 
 // A picture of that map as ARGB, row by row, its width and height in `size`; null while there is none. `times` above 1:

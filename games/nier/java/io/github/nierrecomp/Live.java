@@ -43,6 +43,8 @@ final class Live {
 
     private static native int map(float[] quads, long[] ids);
 
+    private static native int objectives(float[] out);
+
     private static native int[] picture(long id, int times, int[] size);
 
     private static native void note(String line);
@@ -155,6 +157,9 @@ final class Live {
         if (number > 0) log(LogMarks.START + number + ": the device: " + DeviceMode.text());
         return number;
     }
+
+    /** The objectives on the map as it is now (MapObjectives), FLOATS each; how many there are. */
+    static int objectivesNow(float[] out) { return loaded ? objectives(out) : 0; }
 
     /** A line for nx.log, which the exported logs hold. */
     static void log(String line) { if (loaded) note(line); }
@@ -426,6 +431,7 @@ final class Live {
         String status = "", money;
         final List<String[]> items = new ArrayList<>();  // name, count, kind (SecondScreen.KINDS), id, "1" if usable; by kind
         final List<String[]> quests = new ArrayList<>();  // name, text, state (SecondScreen.QUESTS), number
+        final java.util.Map<String, String> objectives = new java.util.HashMap<>();  // the quests with one on the map: number ("0": the story), name or ""
         final List<String[]> weapons = new ArrayList<>(), programs = new ArrayList<>();  // name, level, id
         final List<String[]> chips = new ArrayList<>();  // name, cost, "101": the loadouts that have it, id
         // The light and the heavy weapon's ids, "0": none, "-": 9S has no heavy one; "1" if in use; "1" if it can be changed.
@@ -440,6 +446,7 @@ final class Live {
             money = null;
             items.clear();
             quests.clear();
+            objectives.clear();
             weapons.clear();
             programs.clear();
             chips.clear();
@@ -456,6 +463,7 @@ final class Live {
                     items.add(new String[] {name(f[1], f[3]), f[2], f[4], f[1], f[5]});
                 else if (f[0].equals("quest") && f.length > 4)
                     quests.add(new String[] {f[3].isEmpty() ? numbered("Misión %s", "Quest %s", f[1]) : f[3], f[4], f[2], f[1]});
+                else if (f[0].equals("objective") && f.length > 2) objectives.put(f[1], f[2]);
                 else if (f[0].equals("loadout") && f.length > 2) {
                     loadout = Integer.parseInt(f[1]);
                     loadouts = f[2];

@@ -120,10 +120,21 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
     }
 }
 
+// How far a kept map has turned since the game last drew it.
+float OwnMap::turned() const { return follows_ && !live_ ? difference(camera_, taken_camera_) : 0; }
+
+void OwnMap::place(double x, double y, float& to_x, float& to_y) const {
+    float dx, dy;
+    icons_.from_player(x, y, dx, dy);
+    dx += kMapX - player_x_, dy += kMapY - player_y_;
+    const float c = std::cos(turned()), s = std::sin(turned());
+    to_x = c * dx + s * dy + player_x_ - kMapX, to_y = c * dy - s * dx + player_y_ - kMapY;
+}
+
 std::vector<MapQuad> OwnMap::now() const {
     std::vector<MapQuad> out = maps_;
     out.insert(out.end(), marks_.begin(), marks_.end());
-    const float turn = follows_ && !live_ ? difference(camera_, taken_camera_) : 0;
+    const float turn = turned();
     const float c = std::cos(turn), s = std::sin(turn);
     for (MapQuad& q : out) {
         const float x = q.m[2] - player_x_, y = q.m[5] - player_y_;

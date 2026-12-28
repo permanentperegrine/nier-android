@@ -98,6 +98,11 @@ public:
     std::vector<Known> known() const;
     double player_x() const { return player_.x; }
     double player_y() const { return player_.y; }
+    // Where a place on that plane is from the player, as the game last turned its map, in the minimap's units.
+    void from_player(double x, double y, float& to_x, float& to_y) const {
+        const double dx = x - player_.x, dy = y - player_.y;
+        to_x = float(turn_[0] * dx + turn_[1] * dy), to_y = float(turn_[2] * dx + turn_[3] * dy);
+    }
 
     int held() const { return held_; }    // in the last frame
     int found() const { return found_; }  // those of them with a known place

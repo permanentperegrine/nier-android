@@ -63,6 +63,13 @@ int main() {
     for (int k = 0; k < 20; k++) map.take(seen, view, t += 33 * ms);
     auto now = map.now();
     check(map.live() && map.turns() && now.size() == 5, "the game's map as it is, known to turn with the camera");
+    const auto same_place = [&] {  // the first piece's own middle is that of the plane
+        const float* m = map.now()[0].m;
+        float x, y;
+        map.place(100, 50, x, y);
+        return std::hypot(x - (100 * m[0] + 50 * m[1] + m[2]), y - (100 * m[3] + 50 * m[4] + m[5])) < 0.1f;
+    };
+    check(same_place(), "a place on the map is found on it");
     check(std::fabs(now[0].m[2] + kMapX - seen[0].m[2]) < 0.01f && std::fabs(now[0].m[5] + kMapY - seen[0].m[5]) < 0.01f, "in its place");
     const float px = now[3].m[2] - 8 * now[3].m[0], py = now[3].m[5] - 8 * now[3].m[3];
     check(std::hypot(px, py) < 0.3f, "the player in the middle");
@@ -77,6 +84,7 @@ int main() {
     const float angle = std::atan2(now[0].m[1], now[0].m[0]) * 57.29578f;
     std::printf("map at %.1f degrees; the game had it at 155.7 with that camera\n", double(angle));
     check(std::fabs(angle - 155.7f) < 1, "turned with the camera");
+    check(same_place(), "a place on the map has turned with it");
     check(std::hypot(now[3].m[2] - 8 * now[3].m[0], now[3].m[5] - 8 * now[3].m[3]) < 0.3f, "around the player");
     // The map's texel under the player is the same as before.
     const auto texel = [](const MapQuad& q, float& u, float& v) {
@@ -468,6 +476,19 @@ int main() {
         right &= nearest < 0.3;
     }
     check(right, "in their places");
+    double off = 0;
+    int beyond = 0;
+    for (const MapQuad& q : all) {
+        if (!q.icon || q.picture % 10 || std::hypot(q.m[2], q.m[5]) < 60) continue;
+        double nearest = 1e9;
+        for (const MapMarker& m : markers) {
+            float x, y;
+            listed.place(m.x * scale + c.off_x, m.y * scale + c.off_y, x, y);
+            nearest = std::min(nearest, double(std::hypot(x - q.m[2], y - q.m[5])));
+        }
+        off = std::max(off, nearest), beyond++;
+    }
+    check(beyond > 10 && off < 0.6, "a place of the list is found where its icon is");
     // Objectives that the game holds in its window while the player stands still and only turns the camera: their places
     // are known from before, or from the list, and none of them is there twice.
     {

@@ -8,6 +8,7 @@
 
 #include "gear_use.h"
 #include "live_scan.h"
+#include "marker_quest.h"
 #include "platform.h"
 
 namespace nier::use {
@@ -66,6 +67,7 @@ void tick_hook(CPU& c) {
         release_pod_button();
         const bool there = player != 0;
         if (there && frame % 60 == 0) watch_pods(c);
+        if (there && frame % 60 == 30) watch_markers(c);
         c.x[0] = result;
         if (there != (g_present.load(std::memory_order_relaxed) != 0)) {
             g_present.store(there ? frame : 0, std::memory_order_relaxed);
@@ -128,6 +130,7 @@ void install() {
     g_use = m->base + code.use, g_can_use = m->base + code.can_use, g_player = m->base + code.player;
     log("live: items can be used from the panel (use main+%llx, tick main+%llx)", (unsigned long long)code.use, (unsigned long long)code.tick);
     install_gear(m->base, word);
+    install_markers(m->base, word);
 }
 
 bool ready() { return g_use != 0; }
