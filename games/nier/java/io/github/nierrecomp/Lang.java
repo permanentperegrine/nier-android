@@ -513,6 +513,17 @@ final class Lang {
         put("Automatic (by the device's RAM)", "Automatique (selon la RAM de l'appareil)", "Automatisch (nach dem RAM des Geräts)", "Automatico (in base alla RAM del dispositivo)", "Automático (conforme a RAM do aparelho)", "自動（端末のRAMに応じる）", "자동 (기기 RAM 기준)", "自动（按设备内存）", "自動（依裝置記憶體）");
         put("Back", "Retour", "Zurück", "Indietro", "Voltar", "戻る", "뒤로", "返回", "返回");
         put("Back button in the game", "Bouton Retour en jeu", "Zurück-Taste im Spiel", "Tasto Indietro nel gioco", "Botão Voltar no jogo", "ゲーム中の戻るボタン", "게임 중 뒤로 버튼", "游戏中的返回键", "遊戲中的返回鍵");
+        put("D-pad while you play", "Croix directionnelle en jeu", "Steuerkreuz im Spiel", "Croce direzionale nel gioco", "Direcional no jogo", "プレイ中の方向ボタン", "플레이 중 방향 버튼", "游戏中的方向键", "遊戲中的方向鍵");
+        put("The game's (normal)", "Celle du jeu (normal)", "Wie im Spiel (normal)", "Quella del gioco (normale)", "O do jogo (normal)", "ゲーム本来の操作（通常）", "게임 기본 기능 (기본)", "游戏自带功能（正常）", "遊戲內建功能（正常）");
+        put("Camera and pod fire (up: camera closer, down: further away, right: constant pod fire on or off)",
+                "Caméra et tir du pod (haut : caméra plus proche, bas : plus loin, droite : tir continu du pod activé ou non)",
+                "Kamera und Pod-Feuer (oben: Kamera näher, unten: weiter weg, rechts: Dauerfeuer des Pods an oder aus)",
+                "Telecamera e fuoco del pod (su: telecamera più vicina, giù: più lontana, destra: fuoco continuo del pod sì o no)",
+                "Câmera e tiro do pod (cima: câmera mais perto, baixo: mais longe, direita: tiro contínuo do pod ligado ou não)",
+                "カメラとポッドの射撃（上：カメラを近づける、下：遠ざける、右：ポッドの連続射撃のオン／オフ）",
+                "카메라와 포드 사격 (위: 카메라 가까이, 아래: 멀리, 오른쪽: 포드 연속 사격 켬/끔)",
+                "镜头与辅助机射击（上：拉近镜头，下：拉远镜头，右：开关辅助机持续射击）",
+                "鏡頭與輔助機射擊（上：拉近鏡頭，下：拉遠鏡頭，右：開關輔助機持續射擊）");
         put("Base game (.xci / .nsp / .nsz)", "Jeu de base (.xci / .nsp / .nsz)", "Basisspiel (.xci / .nsp / .nsz)", "Gioco base (.xci / .nsp / .nsz)", "Jogo base (.xci / .nsp / .nsz)", "ゲーム本体 (.xci / .nsp / .nsz)", "본편 (.xci / .nsp / .nsz)", "游戏本体 (.xci / .nsp / .nsz)", "遊戲本體 (.xci / .nsp / .nsz)");
         put("Base game: %s. Update 1.0.3 (.nsp / .nsz, v131072) is missing.", "Jeu de base : %s. Il manque la mise à jour 1.0.3 (.nsp / .nsz, v131072).", "Basisspiel: %s. Das Update 1.0.3 (.nsp / .nsz, v131072) fehlt.", "Gioco base: %s. Manca l'aggiornamento 1.0.3 (.nsp / .nsz, v131072).", "Jogo base: %s. Falta a atualização 1.0.3 (.nsp / .nsz, v131072).", "ゲーム本体：%s。更新データ1.0.3（.nsp / .nsz、v131072）がありません。", "본편: %s. 업데이트 1.0.3(.nsp / .nsz, v131072)이 없습니다.", "游戏本体：%s。缺少更新 1.0.3（.nsp / .nsz，v131072）。", "遊戲本體：%s。缺少更新 1.0.3（.nsp / .nsz，v131072）。");
         put("Checked: the game matches the original.", "Vérifié : le jeu est identique à l'original.", "Geprüft: Das Spiel stimmt mit dem Original überein.", "Verificato: il gioco corrisponde all'originale.", "Verificado: o jogo corresponde ao original.", "確認済み：ゲームは元のデータと一致しています。", "확인됨: 게임이 원본과 일치합니다.", "已检查：游戏与原版一致。", "已檢查：遊戲與原版一致。");

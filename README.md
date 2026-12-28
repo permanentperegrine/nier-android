@@ -128,6 +128,9 @@ the others are below "From the next start of the game". The logs can be exported
 controller has no minus button, set **Back button in the game** to **Minus button**: Back then opens the game's shortcut menu, and the
 swipe from the right edge still opens these settings.
 
+**D-pad while you play** (in **Controls**, off by default) gives the d-pad other uses, for those who have its shortcuts on the second screen:
+up brings the camera closer, down moves it further away, and right keeps the pod firing until you press it again. In menus the d-pad works as always.
+
 The performance tests are hidden. **Debug**, under **Game and app** in the launcher and in the settings during play, shows them; during play they and **Export logs** are then in the tab **Quick**. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the
 device's own performance mode where it can be read. The test **General** is there only for this: it changes and measures nothing.
