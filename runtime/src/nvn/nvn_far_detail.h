@@ -8,7 +8,7 @@ namespace nx::nvn {
 
 struct FarDetail {
     static constexpr int kLevels = 6;  // [0]: not drawn at all, [1 + k]: level k, where the last also stands for any later ones
-    float from = 0;       // metres from the camera; nearer things stay as they are
+    float from = 0;       // metres from the camera, and three times a thing's own radius more; nearer things stay as they are
     float size = 1;       // farther ones count as this much of their size when their level is chosen
     uint32_t counting = 0;
     uint32_t chosen[kLevels] = {};  // how often each was chosen; by several threads without locks, so a few get lost

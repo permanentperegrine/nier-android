@@ -92,15 +92,15 @@ final class Lang {
                 "먼 물체의 세밀함 (실험적)", "远处物体的细节（实验性）", "遠處物體的細節（實驗性）");
         put("Normal (as the game has it)", "Normal (comme dans le jeu)", "Normal (wie im Spiel)", "Normale (come nel gioco)", "Normal (como no jogo)",
                 "標準（ゲームのまま）", "보통 (게임 그대로)", "标准（与游戏相同）", "標準（與遊戲相同）");
-        put("Lower (simpler shapes from 25 m away; a little less work for the GPU)",
-                "Réduit (formes plus simples à partir de 25 m ; un peu moins de travail pour le GPU)",
-                "Geringer (einfachere Formen ab 25 m; etwas weniger Arbeit für die GPU)",
-                "Ridotto (forme più semplici da 25 m; un po' meno lavoro per la GPU)",
-                "Menor (formas mais simples a partir de 25 m; um pouco menos de trabalho para a GPU)",
-                "低め（25 m より遠い物の形を簡単にし、GPU の負担を少し減らす）",
-                "낮게 (25 m보다 먼 물체의 모양을 단순하게 하여 GPU 부담을 조금 줄임)",
-                "较低（25 米外的物体形状更简单，GPU 负担略减）",
-                "較低（25 公尺外的物體形狀更簡單，GPU 負擔略減）");
+        put("Lower (simpler shapes far away; a little less work for the GPU)",
+                "Réduit (formes plus simples au loin ; un peu moins de travail pour le GPU)",
+                "Geringer (einfachere Formen in der Ferne; etwas weniger Arbeit für die GPU)",
+                "Ridotto (forme più semplici in lontananza; un po' meno lavoro per la GPU)",
+                "Menor (formas mais simples ao longe; um pouco menos de trabalho para a GPU)",
+                "低め（遠くの物の形を簡単にし、GPU の負担を少し減らす）",
+                "낮게 (먼 물체의 모양을 단순하게 하여 GPU 부담을 조금 줄임)",
+                "较低（远处的物体形状更简单，GPU 负担略减）",
+                "較低（遠處的物體形狀更簡單，GPU 負擔略減）");
         put("Off", "Désactivé", "Aus", "Disattivato", "Desativado", "オフ", "끔", "关", "關");
         put("Fullscreen (stretch)", "Plein écran (étirer)", "Vollbild (strecken)", "Schermo intero (allarga)", "Tela cheia (esticar)", "全画面（引き伸ばし）", "전체 화면 (늘이기)", "全屏（拉伸）", "全螢幕（拉伸）");
         put("On", "Activé", "An", "Attivato", "Ativado", "オン", "켬", "开", "開");

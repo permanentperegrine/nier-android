@@ -485,8 +485,8 @@ public class Launcher extends Activity {
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
         options.add(new Option("NX_FAR_DETAIL", "Detalle de los objetos lejanos (experimental)", "Detail of distant objects (experimental)",
                 new String[] {"0", "1"},
-                new String[] {"Normal (como en el juego)", "Menor (formas más simples desde 25 m; algo menos de trabajo para la GPU)"},
-                new String[] {"Normal (as the game has it)", "Lower (simpler shapes from 25 m away; a little less work for the GPU)"}, 0));
+                new String[] {"Normal (como en el juego)", "Menor (formas más simples a lo lejos; algo menos de trabajo para la GPU)"},
+                new String[] {"Normal (as the game has it)", "Lower (simpler shapes far away; a little less work for the GPU)"}, 0));
         options.add(new Option("NX_NIER_GI_VOLUMES", "Iluminación global (experimental)", "Global illumination (experimental)",
                 new String[] {"128", "64", "32", "16"},
                 new String[] {"Completa (la del juego)", "1/2 de los volúmenes de luz", "1/4", "1/8 (más rápida)"},
