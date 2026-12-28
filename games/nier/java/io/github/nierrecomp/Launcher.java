@@ -515,7 +515,10 @@ public class Launcher extends Activity {
                 new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},
                 new String[] {"Shown", "Hidden (while the second screen shows it)"}, 1));
         options.add(new Option("NX_BACK_MENU", "Botón Atrás en el juego", "Back button in the game", new String[] {"1", "0"},
-                new String[] {"Menú de ajustes", "Botón menos"}, new String[] {"Settings menu", "Minus button"}, 0));
+                new String[] {"Menú de ajustes (Atrás abre estos ajustes durante la partida)",
+                    "Botón menos (Atrás abre el menú de atajos del juego. Deslizar desde el borde derecho sigue abriendo estos ajustes)"},
+                new String[] {"Settings menu (Back opens these settings while you play)",
+                    "Minus button (Back opens the game's shortcut menu. A swipe from the right edge still opens these settings)"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
                 new String[] {"Activados", "Desactivados"}, new String[] {"On", "Off"}, 0));
         options.add(new Option("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls",

@@ -121,7 +121,8 @@ mods, the GPU driver or the game's files, press **Open the launcher** in the men
 
 During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in the same categories,
 in a corner of the game's screen while the game goes on. The logs can be exported to Download from there. The performance test and most of the graphics settings change at once, the others with the next start. If your
-controller has no other minus button, set **Back button in the game** to it.
+controller has no minus button, set **Back button in the game** to **Minus button**: Back then opens the game's shortcut menu, and the
+swipe from the right edge still opens these settings.
 
 The performance tests are hidden. The **Debug** category, in the launcher and in the settings during play, shows them. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the
