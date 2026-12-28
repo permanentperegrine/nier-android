@@ -66,6 +66,20 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
 prepared game, your settings and your saves are there at once. Give the new app the file access, and choose your GPU driver again if you use one.
 Export your saves first, and do not run both at the same time.
 
+## The game on an SD card (experimental, from 1.1 on)
+
+The big part of the game, about 11 of its 12 GB, can be on an SD card. Saves, settings and shaders stay on internal storage.
+
+- **Game setup → Game's location → Change.** A prepared game is copied to the card and checked; the files on internal
+  storage stay until you delete them there. A game that is not prepared yet can be prepared directly on the card.
+- **The card:** a known brand with at least 12 GB free that reads at about 100 MB/s. One marked U1 / V10 is enough to play,
+  one marked U3 / V30 should copy faster. At 23 MB/s, the copy and the check of it take ten minutes or more.
+- **Do not take the card out while you play:** the game closes, and what was not saved is lost. If the card is missing, the app says so.
+- On Android 10, uninstalling the app deletes the files on the card.
+
+It was played for a few minutes, on one AYN Thor Max with one card: loading and transports felt normal, no objects appeared late,
+and the reads from the card, mostly 90 to 170 MB/s, did not slow the game down. Please report how yours does in [Issues](../../issues).
+
 ## Preparing the data on a PC (optional)
 
 The phone does all of this by itself now. If you prefer to prepare the data folder on a PC, you need Windows, [Python 3](https://www.python.org/), the [.NET 10 SDK](https://dotnet.microsoft.com/), CMake and
@@ -116,7 +130,7 @@ device's own performance mode where it can be read. The test **General** is ther
 ## Requirements
 
 - An arm64 Android phone or tablet with **Android 10 or newer** and **Vulkan 1.1**, 8 GB of RAM recommended.
-- About 13 GB of storage for the prepared game, plus room for your base game file while it is prepared.
+- About 13 GB of storage for the prepared game, plus room for your base game file while it is prepared. About 11 GB of it can be on an [SD card](#the-game-on-an-sd-card-experimental-from-11-on).
 
 ### Which devices
 
