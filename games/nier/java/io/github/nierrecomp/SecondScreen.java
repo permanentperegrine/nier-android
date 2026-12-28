@@ -30,6 +30,31 @@ final class SecondScreen extends Presentation {
     private boolean shortcut;  // the touch began on one of the buttons beside the map
     Runnable whenBack;  // Back, should it come here and not to the game's window; null: it does nothing
 
+    // Android's Back gesture on this screen: it takes a touch at the left or right edge from us, and Back follows.
+    private static final long BACK = 3000;  // ms; it follows when the finger leaves
+    private boolean atEdge;  // the touch began there, and no Back has come of it
+    private long ended;      // when it was taken from us, 0: not yet
+
+    /** Whether a Back that comes now is from a swipe on this screen, which is not for the menu. Once for each swipe. */
+    boolean tookBack() {
+        boolean ours = atEdge && (ended == 0 || android.os.SystemClock.uptimeMillis() - ended < BACK);
+        if (ours) atEdge = false;
+        return ours;
+    }
+
+    private void watchEdges(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            float strip = 40 * getContext().getResources().getDisplayMetrics().density;
+            atEdge = e.getX() < strip || e.getX() >= panel.getWidth() - strip;
+            ended = 0;
+        } else if (action == MotionEvent.ACTION_UP) {
+            atEdge = false;  // an ordinary touch
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            ended = android.os.SystemClock.uptimeMillis();
+        }
+    }
+
     SecondScreen(Context context, Display display) { super(context, display, THEME); }
 
     private static final int THEME = android.R.style.Theme_Material_NoActionBar_Fullscreen;
@@ -92,6 +117,7 @@ final class SecondScreen extends Presentation {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        watchEdges(e);
         // During a performance test, a finger held anywhere, whatever is shown, marks the moment in the log. The rest
         // of that touch is no tap. Not on the buttons beside the map, where holding means something else.
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) shortcut = panel.onShortcuts(e.getX(), e.getY());
@@ -113,7 +139,7 @@ final class SecondScreen extends Presentation {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && whenBack != null) {
-            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) whenBack.run();
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && !tookBack()) whenBack.run();
             return true;
         }
         if (panel != null && e.getAction() == KeyEvent.ACTION_DOWN) panel.stolen();
@@ -552,6 +578,10 @@ final class SecondScreen extends Presentation {
         protected void onSizeChanged(int w, int h, int oldW, int oldH) {
             letterTabs();
             fillQuests();
+            // A swipe on the pod's button may begin at the edge: Android's Back gesture is not to take it. Only there, as
+            // Android may allow no more than 200 dp of an edge.
+            setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect((int) shortcutLeft(),
+                    (int) shortcutTop(POD), w, (int) Math.ceil(shortcutTop(POD) + shortcutHeight()))));
         }
 
         void pick(int k) {
@@ -1098,7 +1128,7 @@ final class SecondScreen extends Presentation {
         private float shortcutHeight() { return (getHeight() - 25.8f * u() - 4 * u()) / SHORTCUTS.length; }
 
         private int shortcutAt(float x, float y) {
-            if (x < shortcutLeft() || x >= getWidth() - 4 * u()) return -1;
+            if (x < shortcutLeft()) return -1;  // up to the edge of the screen, where a swipe may begin
             for (int k = 0; k < SHORTCUTS.length; k++) if (y >= shortcutTop(k) && y < shortcutTop(k) + shortcutHeight()) return k;
             return -1;
         }

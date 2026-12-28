@@ -145,7 +145,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() != KeyEvent.KEYCODE_BACK || !backMenu) return super.dispatchKeyEvent(e);
         boolean same = android.os.SystemClock.uptimeMillis() - swiped < 700;  // Android took the swipe for Back as well
-        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && !same) toggleMenu();
+        if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled() && !same && (second == null || !second.tookBack())) toggleMenu();
         return true;
     }
 
