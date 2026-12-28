@@ -1580,8 +1580,8 @@ public class Launcher extends Activity {
         } else if (lookAgain) {
             state = t("No se encuentra la tarjeta SD con los archivos del juego. Vuelve a ponerla. Tus partidas están a salvo en el almacenamiento interno.",
                     "The SD card with the game's files was not found. Put it back in. Your saves are safe on internal storage.")
-                    + (GameFiles.ready(GameStorage.internal()) ? "\n" + t("También hay una copia en el almacenamiento interno: elígela abajo con «Cambiar».",
-                    "There is also a copy on internal storage: choose it below with \"Change\".") : "");
+                    + (GameFiles.ready(GameStorage.internal()) ? "\n" + t("También hay una copia en el almacenamiento interno: elígela con «Cambiar».",
+                    "There is also a copy on internal storage: choose it with \"Change\".") : "");
             play.set(t("Buscar otra vez", "Look again"), "");
         } else if (!dataReady() && !readable(gameUri(false))) {
             state = t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci, .nsp o .nsz), "
