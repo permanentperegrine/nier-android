@@ -90,7 +90,8 @@ import java.util.Map;
  * They are shown by category (CATEGORIES), here and in the menu during play. Here each has a tab, in the look of the game's
  * menu (MenuLook): its settings are on the left, and the choices of the selected one on the right. "Advanced performance" and
  * "Debug" are below the settings of the tabs "Performance" and "Game and app".
- * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), installs
+ * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), goes back to
+ * one of the copies that are made of them after each save in the game (user/save_backups, SaveBackups.java), installs
  * or turns on and off the mods (mods/<Name>/romfs, Mods.java) and exports the logs (logcat tag "nier" and nx.log) to
  * Download/nier-log.txt.
  * The game data: the player picks their base game (.xci / .nsp, or compressed .xcz / .nsz), update 1.0.3 (.nsp / .nsz) and keys here, and
@@ -776,6 +777,7 @@ public class Launcher extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        backUpSaves();
         if (prefs().getBoolean(GameStorage.LOST, false)) {
             prefs().edit().remove(GameStorage.LOST).apply();
             shownBecause = t("La tarjeta SD salió mientras jugabas, así que el juego se cerró. Lo que no estaba guardado se perdió.",
@@ -1370,6 +1372,30 @@ public class Launcher extends Activity {
                 }));
             }
         });
+        // The copies that are made after each save in the game (SaveBackups), to go back to one.
+        items.add(new Item() {
+            private List<File> all() { return hasAccess() ? saveBackups().list() : new ArrayList<File>(); }
+
+            @Override
+            String name() { return t("Copias automáticas", "Automatic backups"); }
+
+            @Override
+            String value() {
+                List<File> all = all();
+                return all.isEmpty() ? t("Ninguna todavía", "None yet") : when(all.get(0));
+            }
+
+            @Override
+            void side() {
+                heading(name());
+                note(Lang.f("Cada vez que guardas en el juego, la app hace una copia de tus partidas. Se quedan las %d últimas. Elige una para restaurarla.",
+                        "Each time you save in the game, the app makes a copy of your saves. The last %d are kept. Choose one to restore it.", SaveBackups.KEEP));
+                for (final File b : all()) offer(when(b), withAccess(new Runnable() {
+                    @Override
+                    public void run() { askRestore(b); }
+                }));
+            }
+        });
         // Mods: a ZIP (its romfs/ folder) or a .cpk in, and each mod in mods/ turned on or off.
         items.add(new Item() {
             @Override
@@ -1743,6 +1769,55 @@ public class Launcher extends Activity {
         } catch (Exception e) {
             tell(t("No se pudo importar", "Import failed"), String.valueOf(e.getMessage()));
         }
+    }
+
+    private static SaveBackups saveBackups() { return new SaveBackups(new File(dataDir(), "user")); }
+
+    private static String when(File backup) {
+        return java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(SaveBackups.time(backup));
+    }
+
+    // A save from just before the app was closed: the game's screen had no time left to keep it.
+    private void backUpSaves() {
+        if (!hasAccess() || GameActivity.alive) return;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (saveBackups().take() == null) return;
+                } catch (java.io.IOException | RuntimeException e) {
+                    android.util.Log.w(GameActivity.TAG, "save backup", e);
+                    return;
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() { if (!isDestroyed() && !items.isEmpty()) update(); }
+                });
+            }
+        }).start();
+    }
+
+    private void askRestore(final File backup) {
+        final String title = t("Restaurar una copia", "Restore a backup");
+        if (GameActivity.alive) {  // it would write its own saves over them
+            tell(title, t("El juego sigue abierto. Ciérralo antes de restaurar una copia.", "The game is still running. Close it before you restore a backup."));
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle(title)
+                .setMessage(Lang.f("Todas tus partidas vuelven a estar como el %s. Antes se guarda una copia de las actuales, que también aparece en esta lista.",
+                        "All your saves go back to how they were on %s. Your current ones are backed up first, and appear in this list too.", when(backup)))
+                .setPositiveButton(t("Restaurar", "Restore"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        try {
+                            saveBackups().restore(backup);
+                            tell(t("Partidas restauradas", "Saves restored"), t("El juego las carga en su próximo inicio.", "The game loads them at its next start."));
+                        } catch (java.io.IOException | RuntimeException e) {
+                            tell(t("No se pudo restaurar", "Restore failed"), String.valueOf(e.getMessage()));
+                        }
+                        refresh();
+                    }
+                }).setNegativeButton(t("Cancelar", "Cancel"), null).show();
     }
 
     void exportSaves() {

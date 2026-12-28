@@ -115,6 +115,9 @@ and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle lan
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
+**Automatic backups** (in **Saves and mods**): each time you save in the game, the app makes a copy of your saves, and keeps the last 10. Choose
+one there to restore it. They are ZIP files in `Internal storage/NieR Automata/user/save_backups`, which **Import** takes too.
+
 **Skip this launcher** starts the game as soon as the app is opened. From 1.1 on it turns itself on once the game has run, unless you
 chose a value yourself. The launcher still shows after a crash or a start that did not get into the game. To get back to it for saves,
 mods, the GPU driver or the game's files, press **Open the launcher** in the menu below, which has this setting too.

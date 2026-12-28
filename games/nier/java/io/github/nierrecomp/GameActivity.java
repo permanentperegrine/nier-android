@@ -26,6 +26,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private SecondScreen second;
     private boolean started;
     private PowerSampler power;
+    private SaveBackups.Watcher saves;
     private boolean backMenu;
     static boolean alive;  // there is one in this process
     static boolean loaded;  // there was one: the GPU driver is loaded and stays the same until the process ends
@@ -111,6 +112,11 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         started = true;
         if (good < RUNS) clock.postDelayed(watch, 1000);
         power = new PowerSampler(this);
+        saves = new SaveBackups.Watcher(new SaveBackups(new File(Launcher.dataDir(), "user")), new SaveBackups.Told() {
+            @Override
+            public void line(String s) { Live.log(s); }
+        }, 5000, 2000);
+        saves.start();
         if (displays == null) return;
         displays.registerDisplayListener(this, null);
         update();
@@ -123,6 +129,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         if (good > 0 && Live.frames() > frames) Launcher.started(this);  // left early, but it ran
         if (power != null) power.stop();
         power = null;
+        if (saves != null) saves.end();
+        saves = null;
         if (displays != null) displays.unregisterDisplayListener(this);
         close();
         closeMenu();
