@@ -68,7 +68,8 @@ import java.util.Map;
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
  *   main screen minimap  hidden while the second screen shows its map (NX_HIDE_MINIMAP=1, default, live.cpp) or shown (0)
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
- *               get into the game; also in the menu during play (GameMenu). Off by default
+ *               get into the game; also in the menu during play (GameMenu), which can open this launcher too. Off until the
+ *               game has run once, then on by itself unless the player chose (SkipLauncher)
  *   speed settings  several of these at once, as on the AYN Thor that this was measured on (ThorSettings). On a Thor they are
  *               turned on once by themselves, but for what the player changed
  *   debug  DEBUG_TOOLS=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default, and
@@ -161,7 +162,7 @@ public class Launcher extends Activity {
         }
     }
 
-    static final String SKIP = "SKIP_LAUNCHER";
+    static final String SKIP = SkipLauncher.KEY;
     static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
                     "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
@@ -181,7 +182,7 @@ public class Launcher extends Activity {
     final Map<String, String> config = new LinkedHashMap<>();
     TextView status;
     Button play;
-    TextView driverName;
+    TextView driverName, driverAdvice;
     static final int PICK_ZIP = 1, PICK_FOLDER = 2, PICK_ICON = 3, PICK_MOD = 4, PICK_DRIVER = 5, PICK_BASE = 6, PICK_UPDATE = 7,
             PICK_KEYS = 8, PREPARE = 9, PICK_CONVERT = 10, COPY = 11;
 
@@ -685,11 +686,16 @@ public class Launcher extends Activity {
 
     // ---- straight into the game ----
 
+    static final String SHOW = "show_launcher";  // the player asked for it during play (GameActivity)
     private String shownBecause;  // although it is to be skipped
 
     /** Starts the game at once when the player wants that, unless it did not go well the last time. */
     private void skip() {
-        if (!hasAccess() || !"1".equals(readConfig(new File(dataDir(), "config.txt")).get(SKIP)) || !dataReady()) return;
+        if (!hasAccess() || !SkipLauncher.on(readConfig(new File(dataDir(), "config.txt"))) || !dataReady()) return;
+        if (prefs().getBoolean(SHOW, false)) {
+            prefs().edit().remove(SHOW).apply();
+            return;
+        }
         if (GameActivity.alive) {  // opened again by another app while the game is there: back to it
             if (!isTaskRoot()) finish();
             return;
@@ -733,6 +739,17 @@ public class Launcher extends Activity {
     /** The game runs (GameActivity). */
     static void started(Context c) {
         c.getSharedPreferences("game", MODE_PRIVATE).edit().putBoolean("starting", false).apply();
+    }
+
+    /** The game has run for a while (GameActivity): from the next time on the app opens it at once, unless the player chose. */
+    static void skipFromNowOn(Context c) {
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        boolean was = SkipLauncher.on(now);
+        if (!SkipLauncher.afterGoodStart(now) || !writeConfig(file, now) || was) return;
+        Live.log("SETTING: " + SKIP + " 0 -> 1, by itself after a good start");
+        Toast.makeText(c, Lang.t("Desde ahora la app abre el juego directamente. Para volver al lanzador, desliza desde el borde derecho.",
+                "From now on the app opens the game directly. To get back to the launcher, swipe in from the right edge."), Toast.LENGTH_LONG).show();
     }
 
     // Whether the app's last end was a crash that was not told yet. The runtime ends itself with a status when it cannot go on.
@@ -789,7 +806,7 @@ public class Launcher extends Activity {
         status.setPadding(0, dp(6), 0, dp(14));
         root.addView(status);
 
-        LinearLayout part = section(root, t("Archivos del juego", "Game files"), true);
+        LinearLayout part = section(root, t("Preparar el juego", "Game setup"), true);
         addRow(part, t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), t("Elegir", "Choose"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -809,6 +826,7 @@ public class Launcher extends Activity {
             }
         });
 
+        if (adreno()) addDriverRow(part);
         addStorageRows(part);
 
         addRow(part, t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new View.OnClickListener() {
@@ -832,7 +850,7 @@ public class Launcher extends Activity {
             if (c == GAME) addIconRow(part);
             else if (c == CONTROLS) addPositionRow(part);
             else if (c == SECOND_SCREEN) addSavesAndMods(section(root, t("Partidas y mods", "Saves and mods"), true));
-            else if (c == ADVANCED) addDriverRow(part);
+            else if (c == ADVANCED && !adreno()) addDriverRow(part);  // only says that there is none to import
             else if (c == TESTS) addLogsRow(part);
         }
 
@@ -895,6 +913,8 @@ public class Launcher extends Activity {
         return part;
     }
 
+    private boolean skipChosen;  // the player changed it here
+
     private void addOptions(LinearLayout root, Category c) {
         for (final Option o : c.of(options)) {
             LinearLayout row = new LinearLayout(this);
@@ -918,6 +938,7 @@ public class Launcher extends Activity {
                     showFastest();
                     showRows();
                     updateButtons(getWindow().getDecorView());
+                    if (SKIP.equals(o.key)) skipChosen = true;
                     save();
                 }
             });
@@ -1136,42 +1157,51 @@ public class Launcher extends Activity {
         });
     }
 
+    private static final String PURPLE_VK = "https://github.com/MrPurple666/purple-turnip/releases";
+
+    /** The GPU driver (libadrenotools): which one, what is recommended, and a file in. Turnip is only for Adreno GPUs. */
     private void addDriverRow(LinearLayout root) {
-        // GPU driver (libadrenotools / Turnip)
-        LinearLayout drvRow = new LinearLayout(this);
-        drvRow.setOrientation(LinearLayout.HORIZONTAL);
-        drvRow.setGravity(Gravity.CENTER_VERTICAL);
-        drvRow.setPadding(0, dp(4), 0, dp(4));
-        driverName = new TextView(this);
-        driverName.setTextColor(Color.WHITE);
-        drvRow.addView(driverName, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        Button drvImport = new Button(this);
-        drvImport.setAllCaps(false);
-        drvImport.setMinWidth(dp(88));
-        drvImport.setText(t("Importar", "Import"));
-        drvRow.addView(drvImport);
-        Button drvRemove = new Button(this);
-        drvRemove.setAllCaps(false);
-        drvRemove.setMinWidth(dp(88));
-        drvRemove.setText(t("Quitar", "Remove"));
-        drvRow.addView(drvRemove);
-        drvImport.setOnClickListener(new View.OnClickListener() {
+        LinearLayout row = row("");
+        driverName = (TextView) row.getChildAt(0);
+        if (adreno()) {
+            driverImport = button(t("Importar driver", "Import driver"), 180, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pick(PICK_DRIVER, "*/*", false);
+                }
+            });
+            row.addView(driverImport);
+            driverRemove = button(t("Quitar", "Remove"), 88, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    removeDriver();
+                }
+            });
+            row.addView(driverRemove);
+        }
+        root.addView(row);
+        LinearLayout below = new LinearLayout(this);
+        below.setGravity(Gravity.CENTER_VERTICAL);
+        driverAdvice = new TextView(this);
+        driverAdvice.setTextColor(Color.rgb(220, 220, 220));
+        driverAdvice.setTextSize(14);
+        below.addView(driverAdvice, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        driverGet = button(t("Descargar PurpleVK", "Get PurpleVK"), 180, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                pick(PICK_DRIVER, "*/*", false);
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PURPLE_VK)));
+                } catch (android.content.ActivityNotFoundException e) {
+                    tell("PurpleVK", PURPLE_VK);
+                }
             }
         });
-        drvRemove.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                removeDriver();
-            }
-        });
-        // Turnip is a driver for Adreno GPUs: elsewhere there is nothing to import.
-        if (!adreno()) drvImport.setVisibility(View.GONE);
-        root.addView(drvRow);
+        below.addView(driverGet);
+        root.addView(below);
         showDriver();
     }
+
+    private Button driverImport, driverRemove, driverGet;
 
     private void addLogsRow(LinearLayout root) {
         // Logs: logcat (the runtime's tag is the game id) and nx.log, into one text file in Download to send.
@@ -1558,11 +1588,20 @@ public class Launcher extends Activity {
     void showDriver() {
         if (driverName == null) return;
         String a = activeDriver();
-        driverName.setText(a.isEmpty() ? t("Driver de GPU: del sistema", "GPU driver: system") + "\n" + (adreno()
-                        ? t("Si la imagen se ve mal, prueba un driver Turnip.", "If the picture looks wrong, try a Turnip driver.")
-                        : t("Los drivers propios son solo para GPU Adreno. En esta GPU no se ha probado.",
-                                "Custom drivers are only for Adreno GPUs. Not tested on this GPU."))
-                : String.format(Locale.ROOT, t("Driver de GPU: %s", "GPU driver: %s"), a));
+        boolean own = !a.isEmpty(), tested = adreno() && ThorSettings.adreno740(Build.BOARD, soc());
+        driverName.setText(own ? Lang.f("Driver de GPU: %s", "GPU driver: %s", a)
+                : t("Driver de GPU (opcional): del sistema", "GPU driver (optional): the system's"));
+        driverAdvice.setText(!adreno() ? t("Los drivers propios son solo para GPU Adreno. En esta GPU no se ha probado.",
+                "Custom drivers are only for Adreno GPUs. Not tested on this GPU.")
+                : tested ? t("Recomendado para tu GPU (Adreno 740): PurpleVK, un driver Turnip. Es con el que más se ha probado el juego. El del sistema también funciona.",
+                "Recommended for your GPU (Adreno 740): PurpleVK, a Turnip driver. The game was tested most with it. The system's driver works too.")
+                : t("Recomendado si la imagen se ve mal o el juego se cierra: un driver Turnip hecho para tu GPU Adreno (un .zip).",
+                "Recommended if the picture looks wrong or the game closes: a Turnip driver made for your Adreno GPU (a .zip)."));
+        driverAdvice.setVisibility(own ? View.GONE : View.VISIBLE);
+        driverGet.setVisibility(tested && !own ? View.VISIBLE : View.GONE);
+        if (driverRemove == null) return;
+        driverRemove.setVisibility(own ? View.VISIBLE : View.GONE);
+        driverImport.setMinWidth(dp(own ? 88 : 180));
     }
 
     void removeDriver() {
@@ -1580,6 +1619,12 @@ public class Launcher extends Activity {
         }
     }
 
+    private boolean zip(Uri uri) throws java.io.IOException {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            return in != null && in.read() == 'P' && in.read() == 'K';
+        }
+    }
+
     void importDriver(Uri uri) {
         try {
             String picked = displayName(uri);
@@ -1587,7 +1632,7 @@ public class Launcher extends Activity {
             File[] old = dir.listFiles();
             if (old != null) for (File f : old) f.delete();
             String libName = null;
-            if (picked.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            if (zip(uri)) {  // by what is in it: a driver package can have another ending (.adpkg)
                 String soEntry = null, wanted = null;
                 try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(uri))) {
                     java.util.zip.ZipEntry e;
@@ -1623,8 +1668,11 @@ public class Launcher extends Activity {
             showDriver();
             new AlertDialog.Builder(this)
                     .setTitle(t("Driver importado", "Driver imported"))
-                    .setMessage(String.format(Locale.ROOT, t("%s\n\nCierra el juego por completo y abrelo otra vez. Para volver al driver del sistema pulsa Quitar.",
-                            "%s\n\nClose the game completely and start it again. To go back to the system driver press Remove."), libName))
+                    .setMessage(String.format(Locale.ROOT, GameActivity.loaded
+                            ? t("%s\n\nCierra la app por completo y ábrela otra vez. Para volver al driver del sistema pulsa Quitar.",
+                            "%s\n\nClose the app completely and open it again. To go back to the system driver press Remove.")
+                            : t("%s\n\nEl juego lo usará cuando pulses Jugar. Para volver al driver del sistema pulsa Quitar.",
+                            "%s\n\nThe game uses it when you press Play. To go back to the system driver press Remove."), libName))
                     .setPositiveButton("OK", null)
                     .show();
         } catch (Exception e) {
@@ -1876,6 +1924,7 @@ public class Launcher extends Activity {
         if (!dataDir().isDirectory()) return;
         load();
         for (Option o : options) config.put(o.key, o.values[o.pick]);
+        if (skipChosen) SkipLauncher.chosen(config);
         derive(config);
         writeConfig(new File(dataDir(), "config.txt"), config);
     }

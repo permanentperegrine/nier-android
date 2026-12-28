@@ -58,11 +58,27 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
 5. On an AYN Thor with the Snapdragon 8 Gen 2, the speed settings are turned on by themselves (from 1.0.1 on). On a similar device, or with 1.0.0, set **Performance → Speed settings** to "AYN Thor and similar".
-6. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
+6. Optional, on an Adreno GPU: **Game setup → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
+   app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
+7. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
 **Coming from the original port?** Both apps can be installed side by side and use the same `NieR Automata` folder, so the
 prepared game, your settings and your saves are there at once. Give the new app the file access, and choose your GPU driver again if you use one.
 Export your saves first, and do not run both at the same time.
+
+## The game on an SD card (experimental, from 1.1 on)
+
+The big part of the game, about 11 of its 12 GB, can be on an SD card. Saves, settings and shaders stay on internal storage.
+
+- **Game setup → Game's location → Change.** A prepared game is copied to the card and checked; the files on internal
+  storage stay until you delete them there. A game that is not prepared yet can be prepared directly on the card.
+- **The card:** a known brand with at least 12 GB free that reads at about 100 MB/s. One marked U1 / V10 is enough to play,
+  one marked U3 / V30 should copy faster. At 23 MB/s, the copy and the check of it take ten minutes or more.
+- **Do not take the card out while you play:** the game closes, and what was not saved is lost. If the card is missing, the app says so.
+- On Android 10, uninstalling the app deletes the files on the card.
+
+It was played for a few minutes, on one AYN Thor Max with one card: loading and transports felt normal, no objects appeared late,
+and the reads from the card, mostly 90 to 170 MB/s, did not slow the game down. Please report how yours does in [Issues](../../issues).
 
 ## Preparing the data on a PC (optional)
 
@@ -99,8 +115,9 @@ and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle lan
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
-**Skip this launcher** starts the game as soon as the app is opened. The launcher still shows after a crash or a start that
-did not get into the game, and the setting is in the menu below too.
+**Skip this launcher** starts the game as soon as the app is opened. From 1.1 on it turns itself on once the game has run, unless you
+chose a value yourself. The launcher still shows after a crash or a start that did not get into the game. To get back to it for saves,
+mods, the GPU driver or the game's files, press **Open the launcher** in the menu below, which has this setting too.
 
 During play, **swipe in from the right edge of the screen** or press **Back** to open these settings, in the same categories,
 in a corner of the game's screen while the game goes on. The logs can be exported to Download from there. The performance test and most of the graphics settings change at once, the others with the next start. If your
@@ -113,7 +130,7 @@ device's own performance mode where it can be read. The test **General** is ther
 ## Requirements
 
 - An arm64 Android phone or tablet with **Android 10 or newer** and **Vulkan 1.1**, 8 GB of RAM recommended.
-- About 13 GB of storage for the prepared game, plus room for your base game file while it is prepared.
+- About 13 GB of storage for the prepared game, plus room for your base game file while it is prepared. About 11 GB of it can be on an [SD card](#the-game-on-an-sd-card-experimental-from-11-on).
 
 ### Which devices
 
@@ -122,7 +139,7 @@ device's own performance mode where it can be read. The test **General** is ther
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
 | Adreno 740 with the system's driver | **Tested briefly**: a few minutes in the City Ruins, 60 fps, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
 | Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
-| Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Import**, under **Advanced performance**) |
+| Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → Import driver**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
 | Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
 

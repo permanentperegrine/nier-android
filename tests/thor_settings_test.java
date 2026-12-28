@@ -38,6 +38,8 @@ final class ThorSettingsTest {
         check(!ThorSettings.fits("AYN", "AYN Thor", null, null), "not a Thor with an unknown chip");
         check(!ThorSettings.fits("AYN", "Odin2", "kalama", "QCS8550"), "not another device of the same maker");
         check(!ThorSettings.fits("samsung", "SM-S911B", "kalama", "SM8550"), "not another device with the same chip");
+        check(ThorSettings.adreno740("kalama", "") && ThorSettings.adreno740("", "SM8550"), "its GPU, in any device");
+        check(!ThorSettings.adreno740("parrot", "SM7435") && !ThorSettings.adreno740(null, null), "not another GPU");
 
         Map<String, String> all = after();
         boolean set = true;

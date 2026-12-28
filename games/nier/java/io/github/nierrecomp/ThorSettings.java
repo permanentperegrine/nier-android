@@ -31,8 +31,11 @@ final class ThorSettings {
      */
     static boolean fits(String maker, String model, String board, String soc) {
         String name = lower(maker) + " " + lower(model);
-        return name.contains("ayn") && name.contains("thor") && (lower(board).contains("kalama") || lower(soc).contains("8550"));
+        return name.contains("ayn") && name.contains("thor") && adreno740(board, soc);
     }
+
+    /** The Snapdragon 8 Gen 2, and so an Adreno 740: the GPU that this was played with, on the driver PurpleVK. */
+    static boolean adreno740(String board, String soc) { return lower(board).contains("kalama") || lower(soc).contains("8550"); }
 
     private static String lower(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT); }
 
