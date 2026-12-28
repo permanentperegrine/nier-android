@@ -17,9 +17,11 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "nvn.h"
 #include "nvn_copy_threads.h"
+#include "nvn_far_detail.h"
 #include "nvn_flicker_test.h"
 #include "nvn_live_settings.h"
 #include "nvn_setting_history.h"
@@ -76,13 +78,14 @@ struct PowerStep {
     int light = -1;    // NX_STILL_LIGHT
     int wake = -1;     // NX_QUICK_WAKE
     int clears = -1;   // NX_CLEARS_V2
+    int far = -1;      // NX_FAR_DETAIL
 };
-// What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md). Now: what was made cheaper, each back to
-// how it was. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
+// What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md), what was made cheaper with later ones. Now: the
+// detail of distant objects. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
 constexpr PowerStep kPower[] = {
-    {"0: the player's settings"},
-    {.name = "1: targets cleared as part of drawing (NX_CLEARS_V2=1)", .clears = 1},
-    {"2: all of it as before build 88", 0, -1, 0, false, false, 0, 0, 0, 0, 0, 0, 0},
+    {.name = "0: distant objects as the game has them (NX_FAR_DETAIL=0)", .far = 0},
+    {.name = "1: distant objects simpler sooner (NX_FAR_DETAIL=1)", .far = 1},
+    {.name = "2: much sooner (NX_FAR_DETAIL=2)", .far = 2},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -102,6 +105,8 @@ uint64_t least_draws() { return power_test() ? kPlayDraws : kBusyDraws; }
 
 struct Sums {
     uint64_t frames = 0, period_ns = 0, replay_ns = 0, gpu_ns = 0, gpu_frames = 0, draws = 0, slow = 0, watts_n = 0;
+    Triangles triangles;
+    uint64_t chosen[FarDetail::kLevels] = {};  // FarDetail::chosen
     double watts = 0, clocks[3] = {};  // clocks: MHz, summed over the samples of watts
 };
 Sums g_sums[kMost];
@@ -124,6 +129,9 @@ const PowerStep* power() {
 }
 bool speed_test() { return live(Live::Test) == 1; }
 
+Triangles g_triangles_seen;
+uint32_t g_chosen_seen[FarDetail::kLevels] = {};
+
 bool counted() { return g_step_frames > kSettle && !g_profile_until; }
 
 void report() {
@@ -144,6 +152,11 @@ void report() {
             "ms, %.0f draws%s", step_name(k), (unsigned long long)s.frames, ms, 1000.0 / ms,
             100.0 * double(s.slow) / n, double(s.replay_ns) / 1e6 / n,
             s.gpu_frames ? double(s.gpu_ns) / 1e6 / double(s.gpu_frames) : 0.0, double(s.draws) / n, watts);
+        const auto thousands = [&](uint64_t v) { return double(v) / 1000 / n; };
+        const auto each = [&](int level) { return double(s.chosen[level]) / n; };
+        log("perf test:      thousand triangles a frame: %.0f in shadow maps, %.0f in the depth pass, %.0f in the others; meshes by "
+            "detail level: %.0f / %.0f / %.0f / %.0f / %.0f, not drawn for their size %.0f", thousands(s.triangles.shadow), thousands(s.triangles.depth),
+            thousands(s.triangles.colour), each(1), each(2), each(3), each(4), each(5), each(0));
     }
     gpu_trail_log_times();
 }
@@ -260,6 +273,26 @@ bool perf_quick_wake() {
     return p && p->wake >= 0 ? p->wake != 0 : live(Live::QuickWake) != 0;
 }
 
+int perf_far_detail() {
+    const PowerStep* p = power();
+    return p && p->far >= 0 ? p->far : live(Live::FarDetail);
+}
+
+FarDetail& far_detail() {
+    static FarDetail& f = *new FarDetail;
+    return f;
+}
+
+// The game's threads read them at any moment: a frame may have some of either.
+static void set_far_detail() {
+    FarDetail& f = far_detail();
+    const int how = perf_far_detail();
+    __atomic_store_n(&f.counting, uint32_t(test_on()), __ATOMIC_RELAXED);
+    float size = how == 2 ? 0.35f : how == 1 ? 0.6f : 1.0f, from = 25.0f;
+    __atomic_store(&f.from, &from, __ATOMIC_RELAXED);
+    __atomic_store(&f.size, &size, __ATOMIC_RELAXED);
+}
+
 int perf_lean_results() {
     const PowerStep* p = power();
     return p && p->lean >= 0 ? p->lean : live(Live::LeanResults);
@@ -370,6 +403,7 @@ void perf_begin_submit() {
     if (test_on()) step(), g_history.note(g_variant, plat::monotonic_ns());
     hle_short_calls(perf_lean_calls());
     kernel_quick_wake(perf_quick_wake());
+    set_far_detail();
     flicker_begin_submit(frame_recording_serial());  // NX_PERF_TEST=3
     place_threads();
     if (test_on() && !power_test()) plat::perf_hint_share(variant(g_variant).hints);
@@ -410,12 +444,21 @@ static void step() {
 
 void perf_end_submit(uint64_t draws, uint64_t replay_ns) {
     if (!test_on()) return;
+    const Triangles before = std::exchange(g_triangles_seen, triangles_done()), after = g_triangles_seen;
+    uint32_t chosen[FarDetail::kLevels];
+    for (int k = 0; k < FarDetail::kLevels; k++) {
+        const uint32_t v = __atomic_load_n(&far_detail().chosen[k], __ATOMIC_RELAXED);
+        chosen[k] = v - std::exchange(g_chosen_seen[k], v);
+    }
     const uint64_t now = plat::monotonic_ns(), period = g_last_begin ? now - g_last_begin : 0;
     g_last_begin = now;
     g_busy = draws + skip_left_out() >= least_draws();
     if (!counted() || !g_busy || !period || period > 250'000'000) return;  // a load is not a frame
     Sums& s = g_sums[g_variant];
     s.frames++, s.period_ns += period, s.replay_ns += replay_ns, s.draws += draws, s.slow += period > 33'400'000;
+    s.triangles.shadow += after.shadow - before.shadow, s.triangles.depth += after.depth - before.depth;
+    s.triangles.colour += after.colour - before.colour;
+    for (int k = 0; k < FarDetail::kLevels; k++) s.chosen[k] += chosen[k];
     uint64_t samples = 0;
     const double watts = plat::battery_watts(samples);
     if (samples == g_watts_seen) return;

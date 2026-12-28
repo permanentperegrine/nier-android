@@ -11,6 +11,7 @@
 #include <nx/game.h>
 #include <nx/runtime.h>
 
+#include "far_detail.h"
 #include "item_use.h"
 #include "lighting.h"
 #include "platform.h"
@@ -194,7 +195,7 @@ void game::after_init() {
     // The settings that matter for speed, for the logs players send.
     std::string set;
     for (const char* k : {"NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_GPU_TRAIL_SPLIT", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_TEXEL_LAYERS", "NX_HOLD_FPS",
-                          "NX_NIER_MIN_SCALE", "NX_UPSCALE", "NX_FPS_CAP", "NX_SHADOWS", "NX_MAP_RATE", "NX_COPY_THREADS", "NX_GPU_TURBO", "NX_PERF_TEST"})
+                          "NX_NIER_MIN_SCALE", "NX_UPSCALE", "NX_FPS_CAP", "NX_SHADOWS", "NX_FAR_DETAIL", "NX_MAP_RATE", "NX_COPY_THREADS", "NX_GPU_TURBO", "NX_PERF_TEST"})
         if (const char* e = std::getenv(k)) set += std::string(set.empty() ? "" : " ") + (k + 3) + "=" + e;
     log("nier: speed settings: %s", set.c_str());
     const LoadedModule* m = module_at(find_symbol("nnMain"));
@@ -251,6 +252,7 @@ void game::after_init() {
     else
         nier::light::install(0, 0, 0, 0);
     nier::use::install();
+    nier::far_detail::install(m->base, m->info->text + m->info->text_size);
 }
 
 }  // namespace nx

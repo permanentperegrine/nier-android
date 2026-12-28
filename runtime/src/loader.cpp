@@ -181,6 +181,15 @@ uint64_t hook_function(uint64_t addr, HleFn fn) {
 #endif
 }
 
+bool patch_instruction(uint64_t addr, const uint32_t* words, size_t count) {
+#if NX_NCE
+    return nce::patch(addr, words, count);
+#else
+    (void)addr, (void)words, (void)count;
+    return false;
+#endif
+}
+
 // ---- dispatch -------------------------------------------------------------------------------------------------
 
 const LoadedModule* module_at(uint64_t addr) {

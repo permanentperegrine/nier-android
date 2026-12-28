@@ -160,7 +160,7 @@ public class Launcher extends Activity {
     static final String SKIP = SkipLauncher.KEY;
     static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
-                    "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
+                    "NX_SHADOWS", "NX_FAR_DETAIL", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
             PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
                     "NX_SHOW_FPS"),
             CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
@@ -483,6 +483,9 @@ public class Launcher extends Activity {
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
+        options.add(new Option("NX_FAR_DETAIL", "Detalle de los objetos lejanos (experimental)", "Detail of distant objects (experimental)",
+                new String[] {"0", "1", "2"}, new String[] {"El del juego", "Menos", "Mucho menos"},
+                new String[] {"The game's", "Lower", "Much lower"}, 0));
         options.add(new Option("NX_NIER_GI_VOLUMES", "Iluminación global (experimental)", "Global illumination (experimental)",
                 new String[] {"128", "64", "32", "16"},
                 new String[] {"Completa (la del juego)", "1/2 de los volúmenes de luz", "1/4", "1/8 (más rápida)"},

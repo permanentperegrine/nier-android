@@ -779,12 +779,25 @@ SkipDraw skip_info(const Targets& t, const Cmd& c) {
     return d;
 }
 
+Triangles g_triangles;
+
+void count_triangles(const Targets& t, bool indexed, const Cmd& c) {
+    const uint64_t corners = uint64_t(indexed ? c.i[0] : c.i[1]) * uint64_t(std::max(1, c.i[3]));
+    const GpuImage* d = t.depth ? image_of(t.depth) : nullptr;
+    const GpuImage* img = t.color_count && t.colors[0] ? image_of(t.colors[0]) : nullptr;
+    uint64_t& kind = d && d->width == d->height && d->width >= 512                                              ? g_triangles.shadow
+                     : d && g_state.depth.depth_write && (!img || img->format == VK_FORMAT_R32_SFLOAT) ? g_triangles.depth
+                                                                                                       : g_triangles.colour;
+    kind += corners / 3;
+}
+
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
     g_stats.total++;
     if (g_state.rasterizer_discard || !g_state.render_enable) return false;  // nothing reaches the targets
     if (shadow_draw_skipped(t)) return false;
     if (bloom_draw_skipped(t)) return false;
     if (skip_hidden_on() && skip_draw(indexed ? skip_info(t, c) : SkipDraw{})) return false;
+    if (perf_test_on()) count_triangles(t, indexed, c);
     static thread_local std::vector<const ShaderInfo*> combined;
     const auto* shaders = bound_graphics_shaders(combined);
     if (!shaders || shaders->empty()) {
@@ -1464,6 +1477,7 @@ void draw_end_rendering(VkCommandBuffer cb, int reason) {  // and the pending cl
 void pass_end_for_buffers(VkCommandBuffer cb, int reason) { clears_keep_pending() ? pass_end_only(cb, reason) : draw_end_rendering(cb, reason); }
 bool pass_open() { return g_rendering; }
 uint64_t draws_done() { return g_stats.done; }
+const Triangles& triangles_done() { return g_triangles; }
 bool pass_lacks_targets() { return g_rendering && g_pass_lacks; }
 bool pass_open_on(const Targets& t) { return g_rendering && targets_same(g_pass, t); }
 VkExtent2D pass_extent() { return g_pass_extent; }

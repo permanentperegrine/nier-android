@@ -329,6 +329,11 @@ void clears_begin_submit();
 void clears_log();
 bool pass_open();
 uint64_t draws_done();  // draws replayed so far
+// The triangles they asked for, by kind of pass (index counts / 3: the instances counted, strips and fans as if they were lists).
+struct Triangles {
+    uint64_t shadow = 0, depth = 0, colour = 0;
+};
+const Triangles& triangles_done();
 void clears_flush_reason(int why);  // nvn_clears.cpp: what the next clears_flush is counted as
 void clears_log_mismatch(const char* what, const Targets& t);  // live_flags clears_why
 bool live_clears_why();  // nvn_draw.cpp  // a render pass is being recorded

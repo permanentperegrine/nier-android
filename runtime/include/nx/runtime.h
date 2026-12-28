@@ -119,6 +119,10 @@ HleFn hle_lookup(const char* name);
 // call(): indirect ones); native execution patches its first instruction, so every call goes to fn (nce.cpp).
 uint64_t hook_function(uint64_t addr, HleFn fn);
 
+// Native execution: the instruction at `addr` replaced by `count` others, which must not depend on where they are, except among
+// themselves; the function then goes on after it. Before the guest runs it. false: not done (recompiled builds, no room).
+bool patch_instruction(uint64_t addr, const uint32_t* words, size_t count);
+
 // Native execution: the game's calls of nvnCommandBuffer* functions save only what those need (nce.cpp), or everything.
 void hle_short_calls(bool on);
 

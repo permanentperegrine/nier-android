@@ -843,6 +843,25 @@ uint64_t hook(uint64_t addr, HleFn fn) {
     return original;
 }
 
+bool patch(uint64_t addr, const uint32_t* words, size_t count) {
+    std::lock_guard lk(g_regions_lock);
+    const LoadedModule* m = module_at(addr);
+    auto it = m ? g_regions.find(m->base) : g_regions.end();
+    if (it == g_regions.end() || addr - (m->base + m->info->text) >= m->info->text_size) return false;
+    Region* r = region_for_site(it->second, addr, std::max<size_t>(0x100, 4 * (count + 1)));
+    if (!r) return false;
+    const uint64_t from = r->cur;
+    if (!protect(r->base, kRegionSize, PROT_READ | PROT_WRITE | PROT_EXEC))
+        protect(r->base, kRegionSize, PROT_READ | PROT_WRITE);
+    for (size_t k = 0; k < count; k++) r->emit(words[k]);
+    r->emit(b_to(r->cur, addr + 4));
+    protect(r->base, kRegionSize, PROT_READ | PROT_EXEC);
+    clear_cache(from, r->cur - from);
+    const uint32_t branch = b_to(addr, from);
+    write_code(addr, &branch, 4);
+    return true;
+}
+
 void allow_short(uint32_t index) {
     std::lock_guard lk(g_short_lock);
     if (index >= std::size(g_short)) return;
