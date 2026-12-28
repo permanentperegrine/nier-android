@@ -27,6 +27,7 @@
 
 #include <nx/runtime.h>
 
+#include "nvn_frame_rows.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -207,7 +208,7 @@ void queue(uint8_t* dst, const uint8_t* src, uint64_t size, uint8_t* mid = nullp
         now.dst = dst, now.src = src, now.size = size, now.mid = mid, now.also = also, now.with = with;
         now.piece = piece;
         run(now);
-        g_stats.inline_bytes += size;
+        g_stats.inline_bytes += size; row_add(RowSum::InlineBytes, size);
         return;
     }
     c.dst = dst, c.src = src, c.size = size, c.mid = mid, c.also = also, c.with = with, c.piece = piece;
@@ -256,7 +257,7 @@ uint32_t copy_threads() {
 void copy_async(uint8_t* dst, const uint8_t* src, uint64_t size) {
     if (size <= kSmall || !copy_threads()) {
         std::memcpy(dst, src, size);
-        g_stats.inline_bytes += size;
+        g_stats.inline_bytes += size; row_add(RowSum::InlineBytes, size);
         return;
     }
     while (size > kPiece + kPiece / 2) {
@@ -274,7 +275,7 @@ void copy_async_kept(uint8_t* dst, uint8_t* mid, uint8_t* also, const uint8_t* s
             std::memcpy(mid + at, src + at, n);
             std::memcpy(dst + at, mid + at, n);
             if (also) std::memcpy(also + at, mid + at, n);
-            g_stats.inline_bytes += n;
+            g_stats.inline_bytes += n; row_add(RowSum::InlineBytes, n);
         } else {
             queue(dst + at, src + at, n, mid + at, also ? also + at : nullptr);
         }
@@ -314,7 +315,7 @@ static void hashed(uint8_t* dst, const uint8_t* src, uint64_t size, PieceHash* p
         Copy now;
         now.dst = to, now.src = src + at, now.size = n, now.piece = pieces;
         run(now);
-        g_stats.inline_bytes += n;
+        g_stats.inline_bytes += n; row_add(RowSum::InlineBytes, n);
     }
 }
 
@@ -343,7 +344,9 @@ static void join_queued() {
         else plat::yield();  // a helper lost its core in the middle of a copy
     }
     g_lo = g_hi = nullptr, g_unannounced = 0;
-    g_stats.joins++, g_stats.join_ns += plat::monotonic_ns() - t0;
+    const uint64_t ns = plat::monotonic_ns() - t0;
+    g_stats.joins++, g_stats.join_ns += ns;
+    row_add(RowSum::JoinNs, ns);
 }
 
 void copy_before_write(const uint8_t* p, uint64_t size) {

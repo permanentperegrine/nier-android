@@ -12,6 +12,7 @@
 #include <mutex>
 #include <unordered_set>
 
+#include "nvn_frame_rows.h"
 #include "nvn_pipeline.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -88,8 +89,12 @@ void pipeline_cache_save() {
 
 void note_pipeline_created(uint64_t ns, bool worker) {
     (worker ? g_worker_pipelines : g_pipelines)++, (worker ? g_worker_ns : g_pipeline_ns) += ns;
+    if (!worker) row_add(RowSum::Pipelines, 1), row_add(RowSum::PipelineNs, ns);
 }
-void note_pipeline_waited(uint64_t ns) { g_waited++, g_waited_ns += ns; }
+void note_pipeline_waited(uint64_t ns) {
+    g_waited++, g_waited_ns += ns;
+    row_add(RowSum::PipelineWaits, 1), row_add(RowSum::PipelineWaitNs, ns);
+}
 void note_pipeline_skipped() { g_skipped++; }
 void note_pipeline_prewarmed() { g_prewarmed++; }
 

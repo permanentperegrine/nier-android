@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "nvn_copy_threads.h"
+#include "nvn_frame_rows.h"
 #include "nvn_page_filter.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -302,7 +303,7 @@ bool retire_oldest() {
     VkFence fences[kMaxParts];
     wait_fences(fences, queued_fences(*s, kMaxParts, fences));
     gpu_busy_retired(uint32_t(s - g_slots), s->queued, s->replay, s->replay_ns);  // NX_GPU_PROFILE=3, NX_GPU_TIME_FEED
-    if (s->replay) gpu_trail_retired(uint32_t(s - g_slots));
+    if (s->replay) gpu_trail_retired(uint32_t(s - g_slots)), rows_retired(s->serial);
     {
         WriteBackGuard guard;
         if (s->deferred) g_stats.applied[2]++;

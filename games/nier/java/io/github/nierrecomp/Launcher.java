@@ -82,8 +82,8 @@ import java.util.Map;
  *                       the fastest core
  *   early start for the GPU  experimental: NX_EARLY_SUBMIT=1 or 2 queues one or two parts of a frame while the rest
  *                       is still being recorded, only between render passes
- *   GPU hang diagnosis  detailed (NX_GPU_TRAIL_SPLIT=1, default: the G-buffer pass is cut so that a hang can be placed)
- *               or reduced (0: whole passes, less work for the GPU)
+ *   GPU hang diagnosis  off (NX_HANG_DIAGNOSIS=0, default), reduced (1: the log names the pass that the GPU stopped in) or
+ *               detailed (2: the G-buffer pass is cut, so that the log names a few draws; more work for the GPU)
  *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
  *   gamepad     physical controller buttons by position, Nintendo (NX_GAMEPAD_LAYOUT=0, default: the bottom button is
  *               B) or by label, Xbox / PC (1: the bottom button is A)
@@ -170,7 +170,7 @@ public class Launcher extends Activity {
                     "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
-            TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_GPU_TRAIL_SPLIT");
+            TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS");
     static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, TESTS};
 
     final List<Option> options = new ArrayList<>();
@@ -564,10 +564,11 @@ public class Launcher extends Activity {
         options.add(new Option("NX_EARLY_SUBMIT", "La GPU empieza antes (experimental)", "Early start for the GPU (experimental)",
                 new String[] {"0", "1", "2"},
                 new String[] {"Desactivado", "Activado", "Aún antes"}, new String[] {"Off", "On", "Even earlier"}, 0));
-        options.add(new Option("NX_GPU_TRAIL_SPLIT", "Diagnóstico de bloqueos de la GPU", "GPU hang diagnosis",
-                new String[] {"1", "0"},
-                new String[] {"Detallado (normal)", "Reducido (más rápido, experimental)"},
-                new String[] {"Detailed (normal)", "Reduced (faster, experimental)"}, 0));
+        // Up to 1.0.1 another key, NX_GPU_TRAIL_SPLIT, whose "detailed" config.txt has for everyone, chosen or not.
+        options.add(new Option("NX_HANG_DIAGNOSIS", "Diagnóstico de bloqueos de la GPU", "GPU hang diagnosis",
+                new String[] {"0", "1", "2"},
+                new String[] {"Desactivado (normal)", "Reducido (para informar de un bloqueo)", "Detallado (más preciso y más lento)"},
+                new String[] {"Off (normal)", "Reduced (to report a freeze)", "Detailed (more exact, slower)"}, 0));
         options.add(new Option("NX_LATE_RESULTS", "No esperar los resultados de la GPU (experimental)",
                 "Do not wait for the GPU's results (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (llegan al juego un fotograma tarde)"},
@@ -1647,9 +1648,8 @@ public class Launcher extends Activity {
         boolean all = true;
         for (Option o : options) {
             if ("SPEED_SETTINGS".equals(o.key)) shown = o;
-            // Without the hang diagnosis it is as fast, or faster.
             for (String[] f : ThorSettings.ALL)
-                if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick]) && !o.key.equals("NX_GPU_TRAIL_SPLIT")) all = false;
+                if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick])) all = false;
         }
         if (shown != null) shown.pick = all ? 1 : 0;
     }

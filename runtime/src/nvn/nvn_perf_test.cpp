@@ -23,6 +23,7 @@
 #include "nvn_copy_threads.h"
 #include "nvn_far_detail.h"
 #include "nvn_flicker_test.h"
+#include "nvn_frame_rows.h"
 #include "nvn_live_settings.h"
 #include "nvn_setting_history.h"
 #include "nvn_skip_hidden.h"
@@ -79,7 +80,7 @@ struct PowerStep {
     int wake = -1;     // NX_QUICK_WAKE
     int clears = -1;   // NX_CLEARS_V2
     int far = -1;      // NX_FAR_DETAIL
-    int split = -1;    // NX_GPU_TRAIL_SPLIT
+    int split = -1;    // as NX_HANG_DIAGNOSIS=2
     bool top_clock = false;  // the GPU at its highest clock, as with NX_GPU_TURBO=1
 };
 // What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md), what was made cheaper with later ones. Now: where
@@ -91,7 +92,7 @@ constexpr PowerStep kPower[] = {
     {.name = "1: 3D resolution at 50%", .scale = 5000, .split = 1},
     {.name = "2: GPU at its top clock", .split = 1, .top_clock = true},
     {.name = "3: GPU at its top clock, 3D resolution at 50%", .scale = 5000, .split = 1, .top_clock = true},
-    {.name = "4: passes whole (NX_GPU_TRAIL_SPLIT=0)", .split = 0},
+    {.name = "4: passes whole (NX_HANG_DIAGNOSIS=1)", .split = 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -212,7 +213,7 @@ void place_threads() {
 
 bool perf_trail_split() {
     if (const PowerStep* p = power(); p && p->split >= 0) return p->split != 0;
-    return speed_test() ? variant(g_variant).trail_split : live(Live::TrailSplit) != 0;
+    return speed_test() ? variant(g_variant).trail_split : live(Live::HangDiagnosis) == 2;
 }
 
 int perf_early_parts() {
@@ -384,10 +385,16 @@ static void profile_threads(int seconds) {
     }).detach();
 }
 
+static void log_general_passes() {
+    gpu_trail_log_times(0, "frames in time"), gpu_trail_log_times(1, "frames that the GPU needed over 15 ms for");
+    gpu_trail_clear_times();
+}
+
 // What the player changed in the game's menu since the last submit. Each goes into the log, whose exported part starts with
 // the marks and these (LogMarks.java). A test starts from nothing, and one that ends says what it has.
 static void take_changes() {
     const int was = live(Live::Test), next = live_asked(Live::Test);
+    if (was == 4 && next != 4) log_general_passes();
     if (was != next && (was == 1 || was == 2)) report();
     const std::vector<LiveChange> changes = live_take();
     for (const LiveChange& c : changes) {
@@ -406,7 +413,7 @@ static void take_changes() {
 
 void perf_begin_submit() {
     take_changes();
-    if (g_log_passes.exchange(false)) gpu_trail_log_times(0, nullptr), gpu_trail_clear_times();
+    if (g_log_passes.exchange(false) || rows_ended()) log_general_passes();
     if (test_on()) step(), g_history.note(g_variant, plat::monotonic_ns());
     const PowerStep* const p = power();
     plat::gpu_top_clock(p && p->top_clock);

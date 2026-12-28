@@ -24,6 +24,7 @@
 #include <nx/runtime.h>
 
 #include "game_image.h"
+#include "nvn/nvn_frame_rows.h"
 #include "platform.h"
 #include "romfs_dir.h"
 #include "users.h"
@@ -547,6 +548,7 @@ uint64_t read_at(const File& file, int64_t off, uint64_t buf, uint64_t size) {
                             : plat::read_at(file.f, off, reinterpret_cast<void*>(buf), size);
     const uint64_t t1 = plat::monotonic_ns(), ms = (t1 - t0) / 1'000'000;
     count_read(t0, t1, n);
+    nvn::row_add(nvn::RowSum::Reads, 1), nvn::row_add(nvn::RowSum::ReadBytes, n);
     if (g_trace) log("fs: read %s at %lld size %llu -> %llu", file.path.c_str(), (long long)off, (unsigned long long)size,
                      (unsigned long long)n);
     if (trace_fs() && file.path.find(".bwav") != std::string::npos) {  // streamed audio: is it being consumed?

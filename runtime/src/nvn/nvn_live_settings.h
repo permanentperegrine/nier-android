@@ -15,7 +15,7 @@ enum class Live : int {
     LateResults,  // NX_LATE_RESULTS
     EarlyParts,   // NX_EARLY_SUBMIT
     PassTrim,     // NX_PASS_TRIM
-    TrailSplit,   // NX_GPU_TRAIL_SPLIT
+    HangDiagnosis,  // NX_HANG_DIAGNOSIS: 0 off, 1 the passes are noted, 2 and cut (nvn_gpu_trail.cpp)
     HoldFps,      // NX_HOLD_FPS: 1 lowered when needed, 2 always at the floor
     Shadows,      // NX_SHADOWS
     MapRate,      // NX_MAP_RATE

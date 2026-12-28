@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "nvn_astc.h"
+#include "nvn_frame_rows.h"
 #include "nvn_pipeline.h"
 #include "nvn_tiling.h"
 #include "platform.h"
@@ -169,6 +170,7 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
     img.uploaded = true;
     if (gpu_profile_on()) gpu_profile_mark(cb, "texture uploads");
     if (!t.memory || !t.storage_size) return;
+    row_add(RowSum::Textures, 1), row_add(RowSum::TextureBytes, t.storage_size);
     frame_guest_read(reinterpret_cast<const uint8_t*>(t.memory), t.storage_size, kReadTexture);  // deferred write-backs first
     // Before the texels are read, so a write in between shows as a change (check_linear_content; trace_draws).
     if (atlas_like(t) || (plat::kDiagnostics && !t.stride && t.storage_size <= kUploadHashMax))

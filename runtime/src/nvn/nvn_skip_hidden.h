@@ -32,6 +32,7 @@ bool depth_write_dynamic();
 void skip_begin_submit(VkCommandBuffer cb, uint64_t serial);  // no pass open
 bool skip_draw(const SkipDraw& d);                            // true: leave it out
 bool skip_unseen();                                           // it is drawn for its test only: no depth is to be written
+void skip_row();                                              // what this submit had, for its line in the log (nvn_frame_rows.h)
 uint64_t skip_left_out();                                     // draws of this submit so far
 // Around the draw call of the draw skip_draw said false to, inside its pass. -1: not tested this time.
 int32_t skip_test_begin(VkCommandBuffer cb);

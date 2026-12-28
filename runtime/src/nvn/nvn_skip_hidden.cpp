@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "nvn_draw_state.h"
+#include "nvn_frame_rows.h"
 
 namespace nx::nvn {
 
@@ -165,7 +166,7 @@ bool g_unseen = false;     // and it is not to be seen
 
 struct {
     uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0;
-} g_stats;
+} g_stats, g_before;  // g_before: when this submit began
 
 void read_results() {
     std::vector<uint64_t> pixels;
@@ -263,9 +264,11 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     }
     was = true;
     g_submit++;
+    if (g_stats.submits == 600) report();
+    g_before = g_stats;
     read_results();
     g_stats.show_all += g_submit < g_show_until;
-    if (++g_stats.submits == 600) report();
+    g_stats.submits++;
     if (g_submit % 64 == 0) g_placed.erase_if([](const Placed& p) { return p.submit + 8 < g_submit; });
     if (g_submit % kForgotten == 0) g_meshes.erase_if([](const Mesh& m) { return m.submit + kForgotten < g_submit; });
     for (Slot& s : g_slots) {
@@ -365,6 +368,17 @@ bool skip_draw(const SkipDraw& d) {
 bool skip_unseen() { return g_unseen; }
 
 uint64_t skip_left_out() { return g_left_out; }
+void skip_row() {
+    if (!skip_hidden_on()) return;
+    RowHidden h;
+    for (int k = 0; k < 3; k++) {
+        h.left_out[k] = uint32_t(g_stats.left_out[k + 1] - g_before.left_out[k + 1]);
+        h.drawn[k] = uint32_t(g_stats.draws[k + 1] - g_before.draws[k + 1]) - h.left_out[k];
+    }
+    h.tests = uint32_t(g_stats.tests - g_before.tests), h.appeared = uint32_t(g_stats.appeared - g_before.appeared);
+    h.came_in = uint32_t(g_stats.came_in - g_before.came_in), h.show_all = g_stats.show_all != g_before.show_all;
+    rows_hidden(h);
+}
 
 int32_t skip_test_begin(VkCommandBuffer cb) {
     if (!g_test_next) return -1;

@@ -243,6 +243,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_gpu_busy.cpp
     runtime/src/nvn/nvn_gpu_trail.cpp
     runtime/src/nvn/nvn_perf_test.cpp
+    runtime/src/nvn/nvn_frame_rows.cpp
     runtime/src/nvn/nvn_live_settings.cpp
     runtime/src/nvn/nvn_window_grab.cpp
     runtime/src/nvn/nvn_ui_quads.cpp

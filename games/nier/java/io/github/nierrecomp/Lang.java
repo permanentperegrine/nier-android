@@ -354,10 +354,11 @@ final class Lang {
                 "Desenho em thread própria (experimental)", "描画を別スレッドで実行（実験的）", "별도 스레드에서 그리기 (실험적)", "在独立线程中绘制（实验性）", "在獨立執行緒中繪製（實驗性）");
         put("GPU hang diagnosis", "Diagnostic des blocages du GPU", "Diagnose von GPU-Hängern", "Diagnosi dei blocchi della GPU",
                 "Diagnóstico de travamentos da GPU", "GPU停止の診断", "GPU 멈춤 진단", "GPU 卡死诊断", "GPU 當機診斷");
-        put("Detailed (normal)", "Détaillé (normal)", "Ausführlich (normal)", "Dettagliata (normale)",
-                "Detalhado (normal)", "詳細（標準）", "자세히 (기본)", "详细（默认）", "詳細（預設）");
-        put("Reduced (faster, experimental)", "Réduit (plus rapide, expérimental)", "Reduziert (schneller, experimentell)", "Ridotta (più veloce, sperimentale)",
-                "Reduzido (mais rápido, experimental)", "簡易（高速、実験的）", "간단히 (더 빠름, 실험적)", "精简（更快，实验性）", "精簡（更快，實驗性）");
+        put("Off (normal)", "Désactivé (normal)", "Aus (normal)", "Disattivato (normale)", "Desativado (normal)", "オフ（標準）", "끔 (기본)", "关（默认）", "關（預設）");
+        put("Reduced (to report a freeze)", "Réduit (pour signaler un blocage)", "Reduziert (um einen Hänger zu melden)", "Ridotta (per segnalare un blocco)",
+                "Reduzido (para relatar um travamento)", "簡易（フリーズの報告用）", "간단히 (멈춤 현상 보고용)", "精简（用于报告卡死）", "精簡（用於回報當機）");
+        put("Detailed (more exact, slower)", "Détaillé (plus précis, plus lent)", "Ausführlich (genauer, langsamer)", "Dettagliata (più precisa, più lenta)",
+                "Detalhado (mais preciso, mais lento)", "詳細（より正確、低速）", "자세히 (더 정확함, 더 느림)", "详细（更精确，更慢）", "詳細（更精確，更慢）");
         put("GPU at full clock", "GPU à fréquence maximale", "GPU mit vollem Takt", "GPU alla massima frequenza",
                 "GPU na frequência máxima", "GPUを最大クロックで動作", "GPU 최대 클럭", "GPU 最高频率", "GPU 最高頻率");
         put("On (more heat and battery use)", "Activé (plus de chaleur et de batterie)", "An (mehr Wärme und Akkuverbrauch)", "Attivato (più calore e consumo)",

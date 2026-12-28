@@ -3,7 +3,8 @@
 // with a timestamp at its start and its draws are remembered; when the device is lost (gpu_hung, nvn_vk.cpp), the
 // marks the GPU reached are read back and the log gets the first one it did not, with its shaders, and the shaders
 // that were new in the last seconds (the usual suspects when a scene starts), which need nothing from the GPU. With
-// VK_EXT_device_fault, also what the driver says. On in the diagnostic builds on Android; NX_GPU_TRAIL=0|1.
+// VK_EXT_device_fault, also what the driver says. NX_HANG_DIAGNOSIS=1 or 2; the performance tests
+// turn it on for the passes' times.
 // The performance test (nvn_perf_test.cpp) reads the same marks when a submit is done, to tell which passes the GPU
 // spends the frame on at the game's real load.
 #include <algorithm>
@@ -14,6 +15,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "nvn_frame_rows.h"
+#include "nvn_live_settings.h"
 #include "nvn_shaders.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -26,6 +29,7 @@ namespace {
 
 constexpr uint32_t kSlots = 8, kMarks = 1024;
 constexpr int kSteps = 8;
+constexpr double kLate = 15;  // milliseconds of the GPU: with what else a frame needs, 60 fps do not hold
 
 using Draw = TrailDraw;
 struct Mark {
@@ -65,16 +69,7 @@ VkDevice g_fault_device = VK_NULL_HANDLE;
 PFN_vkGetDeviceFaultInfoEXT g_fault_info = nullptr;
 
 bool trail_on() {
-    if (perf_test_on()) return true;
-    static const bool on = [] {
-        const char* e = std::getenv("NX_GPU_TRAIL");
-#if defined(__ANDROID__)
-        return e ? e[0] == '1' : plat::kDiagnostics;
-#else
-        return e && e[0] == '1';
-#endif
-    }();
-    return on;
+    return perf_test_on() || perf_time_passes() || live(Live::HangDiagnosis) > 0;
 }
 
 std::string name(const ShaderInfo* s) {
@@ -180,7 +175,7 @@ void gpu_trail_draw(const TrailDraw& d) {
 }
 
 // NieR's G-buffer pass (four colour targets) holds ~100 draws of ten materials, and it is where the Adreno 740 hangs:
-// it is ended when the shaders change, at least four draws apart. NX_GPU_TRAIL_SPLIT=0: never (each part stores and
+// it is ended when the shaders change, at least four draws apart. Only with NX_HANG_DIAGNOSIS=2 (each part stores and
 // loads the targets again: ~84 more passes per frame in a busy scene).
 bool gpu_trail_split(const ShaderInfo* vs, const ShaderInfo* fs, uint32_t color_count) {
     if (!perf_trail_split() || !g_now || color_count < 4 || g_now->draws.empty() || g_now->marks.size() + 64 > kMarks) return false;
@@ -212,7 +207,15 @@ void gpu_trail_retired(uint32_t slot) {
     if (p_vkGetQueryPoolResults(vk_device(), t.pool, 0, uint32_t(r.size()), r.size() * 8, r.data(), 8,
                                 VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
         return;
-    Times& times = g_times[t.step][t.trimmed];
+    static const double ms = [] {
+        VkPhysicalDeviceProperties props{};
+        p_vkGetPhysicalDeviceProperties(vk_physical(), &props);
+        return props.limits.timestampPeriod / 1e6;
+    }();
+    // The general test keeps the frames that the GPU was late with apart, as step 1.
+    const bool general = live(Live::Test) == 4, late = general && r.back() > r.front() && double(r.back() - r.front()) * ms > kLate;
+    RowPasses row;
+    Times& times = g_times[general ? int(late) : t.step][t.trimmed];
     times.frames++;
     for (size_t k = 0; k + 1 < t.marks.size(); k++) {
         const size_t from = t.marks[k].first_draw, to = t.marks[k + 1].first_draw;
@@ -220,9 +223,13 @@ void gpu_trail_retired(uint32_t slot) {
         const ShaderInfo* most = nullptr;
         for (size_t i = from; i < to; i++)
             if (const ShaderInfo* fs = t.draws[i].fs; ++uses[fs] > (most ? uses[most] : 0)) most = fs;
+        const TrailPass& pass = t.marks[k].pass;
+        (!pass.width ? row.outside : pass.width == pass.height && pass.width >= 512 ? row.shadow : !pass.depth ? row.effects
+         : pass.format == VK_FORMAT_R32_SFLOAT || !pass.colours ? row.depth : row.scene) += float(r[k + 1] > r[k] ? double(r[k + 1] - r[k]) * ms : 0);
         PassTime& p = times.passes[t.marks[k].what() + (most ? ", fs " + most->hash : "")];
         p.ticks += r[k + 1] > r[k] ? r[k + 1] - r[k] : 0, p.passes++, p.draws += to - from;
     }
+    rows_passes(row);
 }
 
 void gpu_trail_clear_times() {
@@ -255,7 +262,7 @@ void gpu_trail_log_times(int step, const char* name) {
 void gpu_trail_report() {
     static std::once_flag once;
     std::call_once(once, [] {
-        if (!trail_on()) return;
+        if (!trail_on()) return log("gpu trail: NX_HANG_DIAGNOSIS is off, so where the GPU stopped is not known"), log_fault();
         const uint64_t frame = g_frame.load();
         for (const auto& [p, seen] : g_first_seen)
             if (seen + 300 > frame) log("gpu trail: new since frame %llu (now %llu): vs fs %s", (unsigned long long)seen,

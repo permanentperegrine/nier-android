@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "nvn_frame_rows.h"
 #include "nvn_live_settings.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -154,7 +155,7 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
         first = std::min(first, t[0]), last = std::max(last, t[1]);
     }
     if (last > first) g_span_ns += double(last - first) * g_period_ns;
-    if (replay && slot_ns > 0) perf_gpu_time(uint64_t(slot_ns));
+    if (replay && slot_ns > 0) perf_gpu_time(uint64_t(slot_ns)), rows_gpu(uint64_t(slot_ns));
     if (feed_on() && replay && replay_ns && slot_ns > 0) {
         // ~10 frames: the engine's own averaging does the rest. Fewer when it is to hold a rate: it goes 1% per frame, and
         // what it learns late it overshoots by.

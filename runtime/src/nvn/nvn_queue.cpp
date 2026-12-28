@@ -23,6 +23,7 @@
 #endif
 
 #include "diagnostics.h"
+#include "nvn_frame_rows.h"
 #include "nvn_input_watch.h"
 #include "nvn.h"
 #include "nvn_ultrawide.h"
@@ -607,6 +608,8 @@ void frame_time_probe(CPU& c) {
             double(plat::memguard_overlap_ns(now > span ? now - span : 0, now)) / 1e6);
     }
     cpu_prev = cpu;
+    row_add(RowSum::GameNs, uint64_t(ms * 1e6));
+    for (const WaitSite& w : g_wait_sites) row_add(RowSum::GameWaitNs, w.frame_ns);
     for (int k = 0; k < 2; k++) faults_prev[k] = faults[k], switches_prev[k] = switches[k];
     for (WaitSite& w : g_wait_sites) w.frame_ns = 0;
     bins[ms < 12 ? 0 : ms < 15.83 ? 1 : ms < 20 ? 2 : ms < 33 ? 3 : 4]++;

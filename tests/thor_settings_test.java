@@ -19,7 +19,7 @@ final class ThorSettingsTest {
         m.put("RESOLUTION", "720p");
         m.put("NX_FPS_CAP", "30");
         m.put("NX_NIER_MIN_SCALE", "0.6");
-        m.put("NX_GPU_TRAIL_SPLIT", "1");
+        m.put("NX_HANG_DIAGNOSIS", "0");
         return m;
     }
 
@@ -53,7 +53,9 @@ final class ThorSettingsTest {
 
         Map<String, String> own = after("NX_FPS_CAP", "60", "NX_REPLAY_THREAD", "1");
         check(own.get("NX_EARLY_SUBMIT").equals("0") && own.get("RESOLUTION").equals("720p"), "with an experimental one changed, nothing is");
-        check(after("NX_GPU_TRAIL_SPLIT", "0").get("NX_GPU_TRAIL_SPLIT").equals("0"), "a reduced hang diagnosis is kept");
+        boolean touched = false;
+        for (String[] s : ThorSettings.ALL) touched |= s[0].equals("NX_HANG_DIAGNOSIS");
+        check(!touched, "the hang diagnosis is not one of them: \"Speed settings\" leaves it alone");
         System.exit(failed == 0 ? 0 : 1);
     }
 }

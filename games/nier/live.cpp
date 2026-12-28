@@ -42,6 +42,7 @@
 #include "map_pieces.h"
 #include "map_store.h"
 #include "movie_rate.h"
+#include "nvn/nvn_frame_rows.h"
 #include "nvn/nvn_live_settings.h"
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
@@ -673,9 +674,10 @@ struct CameraAt {
 std::deque<CameraAt> g_camera;
 
 void keep_camera(const float* v, uint64_t now) {
-    if (!g_camera.empty() && now - g_camera.back().time < 250 * kMs) return;
     CameraAt c{now, {}, {-v[8], -v[9], -v[10]}};
     for (int k = 0; k < 3; k++) c.eye[k] = -(v[k] * v[3] + v[4 + k] * v[7] + v[8 + k] * v[11]);
+    nx::nvn::row_camera(c.eye, c.look);
+    if (!g_camera.empty() && now - g_camera.back().time < 250 * kMs) return;
     g_camera.push_back(c);
     if (g_camera.size() > 64) g_camera.pop_front();
 }

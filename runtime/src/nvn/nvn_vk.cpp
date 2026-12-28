@@ -22,6 +22,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_flicker_test.h"
+#include "nvn_frame_rows.h"
 #include "nvn_skip_hidden.h"
 #include "nvn_index_ahead.h"
 #include "nvn_vk.h"
@@ -698,7 +699,11 @@ void log_timing(uint64_t frames) {
 // gpu_present's time, whatever way it returns.
 struct PresentTimer {
     uint64_t t0 = plat::monotonic_ns();
-    ~PresentTimer() { g_timing.present_ns += plat::monotonic_ns() - t0; }
+    ~PresentTimer() {
+        const uint64_t ns = plat::monotonic_ns() - t0;
+        g_timing.present_ns += ns;
+        row_add(RowSum::PresentNs, ns);
+    }
 };
 
 }  // namespace
@@ -729,6 +734,7 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
         free_retired_images(frame_completed());
     }
     perf_begin_submit();  // NX_PERF_TEST
+    rows_begin(frame_recording_serial());
     if (!begin(true)) return;
     draw_begin_submit();
     gpu_profile_begin(g_cb);
@@ -764,7 +770,10 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     plat::thread_counters(cpu1, faults, switches1);
     g_timing.cpu_ns += cpu1 - cpu0, g_timing.interrupted += uint64_t(switches1[1] - switches0[1]);
     perf_end_submit(draws_done() - draws0, replay_ns);
-    g_timing.upload_bytes += async ? frame_upload_used() : g_upload_used;
+    const uint64_t uploaded = async ? frame_upload_used() : g_upload_used;
+    g_timing.upload_bytes += uploaded;
+    rows_replayed({draws_done() - draws0, replay_ns, cpu1 - cpu0, uint64_t(switches1[1] - switches0[1]), uploaded});
+    skip_row();
     gpu_profile_mark(g_cb, "end");
     if (async) replay::written_carry(g_cb);  // its compute results copied for the next submit (nvn_written.cpp)
     if (async)  // the profile, zero-draw queries and snapshots read this submit's results right below: waited for
