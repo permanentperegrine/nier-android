@@ -29,6 +29,7 @@ struct Progress {
 
 struct Options {
     std::string out_dir;
+    std::string romfs_dir;  // where the RomFS goes instead of <out>/extract/romfs (an SD card); also what is unpacked for it
     uint64_t title_id = 0;  // the application (base) title; 0: the only one found
     bool verify_only = false;  // re-read the outputs and compare with the CRC index
     bool keep_exefs = false;   // also write the raw NSOs to <out>/exefs/ (the input of python -m recomp)

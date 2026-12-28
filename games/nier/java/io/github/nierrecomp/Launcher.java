@@ -66,7 +66,7 @@ import java.util.Map;
  *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
- *   main screen minimap  shown (NX_HIDE_MINIMAP=0, default) or hidden while the second screen shows its map (1, live.cpp)
+ *   main screen minimap  hidden while the second screen shows its map (NX_HIDE_MINIMAP=1, default, live.cpp) or shown (0)
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu). Off by default
  *   speed settings  several of these at once, as on the AYN Thor that this was measured on (ThorSettings). On a Thor they are
@@ -183,7 +183,7 @@ public class Launcher extends Activity {
     Button play;
     TextView driverName;
     static final int PICK_ZIP = 1, PICK_FOLDER = 2, PICK_ICON = 3, PICK_MOD = 4, PICK_DRIVER = 5, PICK_BASE = 6, PICK_UPDATE = 7,
-            PICK_KEYS = 8, PREPARE = 9, PICK_CONVERT = 10;
+            PICK_KEYS = 8, PREPARE = 9, PICK_CONVERT = 10, COPY = 11;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -363,6 +363,7 @@ public class Launcher extends Activity {
             i.putExtra(ImportActivity.EXTRA_UPDATE, gameUri(true));
             i.putExtra(ImportActivity.EXTRA_UPDATE_NAME, gameName(true));
         }
+        if (GameStorage.onCard(this)) i.putExtra(ImportActivity.EXTRA_ROMFS, GameStorage.romfs(this).getPath());
         startActivityForResult(i, PREPARE);
     }
 
@@ -424,7 +425,7 @@ public class Launcher extends Activity {
     List<String> missingData() {
         List<String> missing = new ArrayList<>();
         File d = dataDir();
-        if (!new File(d, "extract/romfs/data000.cpk").canRead()) missing.add("extract/romfs/data000.cpk");
+        if (!GameFiles.ready(GameStorage.romfs(this))) missing.add("extract/romfs/data000.cpk");
         if (!new File(d, "spirv/results.tsv").canRead()) missing.add("spirv/results.tsv");
         if (!new File(d, "exefs/main").canRead()) missing.add("exefs/main");
         if (!new File(d, "exefs/sdk").canRead()) missing.add("exefs/sdk");
@@ -519,7 +520,7 @@ public class Launcher extends Activity {
         options.add(new Option("NX_HIDE_MINIMAP", "Minimapa en la pantalla principal", "Main screen minimap",
                 new String[] {"0", "1"},
                 new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},
-                new String[] {"Shown", "Hidden (while the second screen shows it)"}, 0));
+                new String[] {"Shown", "Hidden (while the second screen shows it)"}, 1));
         options.add(new Option("NX_BACK_MENU", "Botón Atrás en el juego", "Back button in the game", new String[] {"1", "0"},
                 new String[] {"Menú de ajustes", "Botón menos"}, new String[] {"Settings menu", "Minus button"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
@@ -702,7 +703,10 @@ public class Launcher extends Activity {
                     "The game closed with an error, so the launcher is shown this time.");
             return;
         }
-        if (thorSettings()) Toast.makeText(this, thorNotice, Toast.LENGTH_LONG).show();
+        hideMinimap();
+        thorSettings();
+        for (String s : new String[] {minimapNotice, thorNotice})
+            if (s != null) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
         getWindow().getDecorView().setAlpha(0);  // not seen for a moment before the game
         startGame();
     }
@@ -710,6 +714,7 @@ public class Launcher extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        unregisterReceiver(cardChanged);
         getWindow().getDecorView().setAlpha(1);
     }
 
@@ -754,6 +759,12 @@ public class Launcher extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        if (prefs().getBoolean(GameStorage.LOST, false)) {
+            prefs().edit().remove(GameStorage.LOST).apply();
+            shownBecause = t("La tarjeta SD salió mientras jugabas, así que el juego se cerró. Lo que no estaba guardado se perdió.",
+                    "The SD card went away while you were playing, so the game was closed. What was not saved is lost.");
+        }
+        if (minimapNotice != null) status.setText(minimapNotice + "\n" + status.getText());
         if (thorNotice != null) status.setText(thorNotice + "\n" + status.getText());
         if (shownBecause != null) status.setText(shownBecause + "\n" + status.getText());
     }
@@ -798,6 +809,8 @@ public class Launcher extends Activity {
             }
         });
 
+        addStorageRows(part);
+
         addRow(part, t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -836,6 +849,10 @@ public class Launcher extends Activity {
             public void onClick(View v) {
                 if (!hasAccess()) {
                     askAccess();
+                    return;
+                }
+                if (lookAgain || GameStorage.cardOut(Launcher.this)) {
+                    refresh();
                     return;
                 }
                 if (!dataReady()) {
@@ -908,6 +925,147 @@ public class Launcher extends Activity {
             root.addView(row);
             rows.put(o, row);
         }
+    }
+
+    // ---- the game's files on an SD card (GameStorage) ----
+
+    private TextView storageName;
+    private View spareRow;
+    private boolean lookAgain;  // that is what the button says, and not "Play"
+
+    private String storageLabel() {
+        return GameStorage.onCard(this) ? t("Archivos del juego: tarjeta SD (experimental)", "Game's location: SD card (experimental)")
+                : t("Archivos del juego: almacenamiento interno", "Game's location: internal storage");
+    }
+
+    private void addStorageRows(LinearLayout root) {
+        LinearLayout where = row(storageLabel());
+        storageName = (TextView) where.getChildAt(0);
+        where.addView(button(t("Cambiar", "Change"), 180, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (hasAccess()) changeStorage();
+                else askAccess();
+            }
+        }));
+        root.addView(where);
+        LinearLayout spare = row(t("La otra copia de los archivos del juego", "The other copy of the game's files"));
+        spare.addView(button(t("Borrar", "Delete"), 180, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                deleteSpare();
+            }
+        }));
+        spareRow = spare;
+        root.addView(spare);
+    }
+
+    // The complete copy that is not played from; null: there is none.
+    private File spare() {
+        File at = GameStorage.romfs(this), internal = GameStorage.internal(), card = GameStorage.card(this);
+        if (!GameFiles.ready(at)) return null;
+        File other = at.equals(internal) ? card : internal;
+        return other != null && GameFiles.ready(other) ? other : null;
+    }
+
+    private void showStorage() {
+        storageName.setText(storageLabel());
+        spareRow.setVisibility(hasAccess() && spare() != null ? View.VISIBLE : View.GONE);
+    }
+
+    private void changeStorage() {
+        final String title = t("Dónde están los archivos del juego", "Where the game's files are");
+        final File at = GameStorage.romfs(this), internal = GameStorage.internal(), card = GameStorage.card(this);
+        final boolean toCard = at.equals(internal);
+        if (toCard && card == null) {
+            tell(title, t("No se encuentra ninguna tarjeta SD.", "No SD card was found."));
+            return;
+        }
+        final File to = toCard ? card : internal;
+        final boolean copy = GameFiles.ready(at) && !GameFiles.ready(to);
+        String text;
+        if (!toCard) text = copy ? t("Copiar los archivos del juego (unos 11 GB) de la tarjeta SD al almacenamiento interno y jugar desde ahí. Los de la tarjeta no se borran.",
+                "Copy the game's files (about 11 GB) from the SD card to internal storage and play from there. Those on the card are not deleted.")
+                : t("Usar el almacenamiento interno en vez de la tarjeta SD.", "Use internal storage instead of the SD card.");
+        else text = (copy ? t("Copiar los archivos del juego (unos 11 GB) a la tarjeta SD y jugar desde ahí. Los del almacenamiento interno no se borran.",
+                "Copy the game's files (about 11 GB) to the SD card and play from there. Those on internal storage are not deleted.")
+                : GameFiles.ready(to) ? t("La tarjeta SD ya tiene los archivos del juego. Jugar desde ahí.", "The SD card already has the game's files. Play from there.")
+                : t("Preparar el juego en la tarjeta SD (unos 11 GB ahí, y alrededor de 1 GB en el almacenamiento interno).",
+                "Prepare the game on the SD card (about 11 GB there, and around 1 GB on internal storage)."))
+                + "\n\n" + t("Es experimental. El juego carga zonas mientras corres: con una tarjeta lenta puede haber tirones, cargas largas u objetos que aparecen tarde. "
+                + "No saques la tarjeta mientras juegas. Partidas y ajustes siguen en el almacenamiento interno.",
+                "This is experimental. The game loads areas while you run: a slow card can cause stutter, long loading or objects that appear late. "
+                + "Do not take the card out while you play. Saves and settings stay on internal storage.")
+                + (Build.VERSION.SDK_INT >= 30 ? "" : "\n\n" + t("En Android 10, si desinstalas la app se borran los archivos de la tarjeta.",
+                "On Android 10, uninstalling the app deletes the files on the card."));
+        new AlertDialog.Builder(this).setTitle(title).setMessage(text)
+                .setPositiveButton(copy ? t("Copiar", "Copy") : t("Usar", "Use"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        if (copy) {
+                            Intent i = new Intent(Launcher.this, ImportActivity.class);
+                            i.putExtra(ImportActivity.EXTRA_COPY_FROM, at.getPath());
+                            i.putExtra(ImportActivity.EXTRA_COPY_TO, to.getPath());
+                            prefs().edit().putString("copy_to", to.getPath()).commit();
+                            startActivityForResult(i, COPY);
+                        } else {
+                            GameStorage.choose(Launcher.this, toCard ? to : null);
+                            refresh();
+                        }
+                    }
+                }).setNegativeButton(t("Cancelar", "Cancel"), null).show();
+    }
+
+    private void onCopied(int speed) {
+        String to = prefs().getString("copy_to", null);
+        if (to == null) return;
+        boolean card = !to.equals(GameStorage.internal().getPath());
+        GameStorage.choose(this, card ? new File(to) : null);
+        if (card && speed > 0) prefs().edit().putInt(GameStorage.SPEED, speed).apply();
+    }
+
+    private void deleteSpare() {
+        final File spare = spare();
+        if (spare == null) return;
+        final boolean internal = spare.equals(GameStorage.internal());
+        String title = internal ? t("Borrar la copia del almacenamiento interno", "Delete the copy on internal storage")
+                : t("Borrar la copia de la tarjeta SD", "Delete the copy on the SD card");
+        String other = internal ? GameStorage.sharedWith(this) : null;
+        if (other != null) {
+            tell(title, Lang.f("«%s» también está instalada y juega con esos archivos, así que no se borran. Si ya no la necesitas, desinstálala antes. "
+                            + "Tus partidas no se pierden: están en la carpeta %s.",
+                    "\"%s\" is installed too and plays from those files, so they are not deleted. If you no longer need it, uninstall it first. "
+                            + "Your saves are not lost by that: they are in the folder %s.", other, DATA));
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle(title)
+                .setMessage(t("Libera unos 11 GB. Hazlo cuando hayas jugado un rato desde la otra copia y todo vaya bien. Partidas y ajustes no se tocan.",
+                        "This frees about 11 GB. Do it once you have played from the other copy for a while and everything is fine. Saves and settings are not touched."))
+                .setPositiveButton(t("Borrar", "Delete"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        // The one that is played from must still be there: a card can be taken out while this is asked.
+                        File again = spare();
+                        if (again == null || !again.equals(spare)) {
+                            refresh();
+                            return;
+                        }
+                        GameStorage.choose(Launcher.this, internal ? GameStorage.romfs(Launcher.this) : null);
+                        if (!GameFiles.delete(spare)) tell("", Lang.f("No se pudo borrar todo: %s", "Not everything could be deleted: %s", spare.getPath()));
+                        refresh();
+                    }
+                }).setNegativeButton(t("Cancelar", "Cancel"), null).show();
+    }
+
+    private final android.content.BroadcastReceiver cardChanged = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) { refresh(); }
+    };
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        registerReceiver(cardChanged, GameStorage.changes());
     }
 
     private void addIconRow(LinearLayout root) {
@@ -1048,6 +1206,29 @@ public class Launcher extends Activity {
         }
     }
 
+    private static final String MINIMAP = "NX_HIDE_MINIMAP", MINIMAP_DECIDED = "MINIMAP_DECIDED";
+    private String minimapNotice;
+
+    /**
+     * Up to 1.0.1 the main screen's minimap was shown unless the player hid it, and config.txt has that "shown" for everyone, chosen
+     * or not. So it is hidden once, and after that only the player changes it.
+     */
+    private void hideMinimap() {
+        if (!hasAccess()) return;
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        if (now.containsKey(MINIMAP_DECIDED) || now.isEmpty() && file.length() > 0) return;  // not readable: nothing is to be lost
+        dataDir().mkdirs();
+        boolean shown = "0".equals(now.get(MINIMAP));
+        now.put(MINIMAP, "1");
+        now.put(MINIMAP_DECIDED, "1");
+        if (!writeConfig(file, now) || !shown) return;
+        android.hardware.display.DisplayManager d = (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if ("0".equals(now.get("NX_SECOND_SCREEN")) || d.getDisplays().length < 2) return;
+        minimapNotice = t("El minimapa de la pantalla principal ahora se oculta mientras la segunda pantalla muestra el mapa. Se cambia en «Segunda pantalla».",
+                "The main screen's minimap is now hidden while the second screen shows the map. You can change that under \"Second screen\".");
+    }
+
     private String thorNotice;  // they were turned on since this screen was opened
 
     /**
@@ -1078,6 +1259,7 @@ public class Launcher extends Activity {
     private static String soc() { return Build.VERSION.SDK_INT >= 31 ? Build.SOC_MODEL : ""; }
 
     void refresh() {
+        hideMinimap();
         thorSettings();
         load();
         if (hasAccess() && dataReady()) {
@@ -1088,11 +1270,19 @@ public class Launcher extends Activity {
         showRows();
         updateButtons(getWindow().getDecorView());
         showDriver();
+        showStorage();
+        lookAgain = hasAccess() && GameStorage.cardOut(this);
         List<String> missing = hasAccess() ? missingData() : new ArrayList<String>();
         if (!hasAccess()) {
             status.setText(t("Hace falta el permiso de acceso a todos los archivos para leer los datos del juego.",
                     "All-files access is needed to read the game data."));
             play.setText(t("Dar permiso", "Grant access"));
+        } else if (lookAgain) {
+            status.setText(t("No se encuentra la tarjeta SD con los archivos del juego. Vuelve a ponerla. Tus partidas están a salvo en el almacenamiento interno.",
+                    "The SD card with the game's files was not found. Put it back in. Your saves are safe on internal storage.")
+                    + (GameFiles.ready(GameStorage.internal()) ? "\n" + t("También hay una copia en el almacenamiento interno: elígela abajo con «Cambiar».",
+                    "There is also a copy on internal storage: choose it below with \"Change\".") : ""));
+            play.setText(t("Buscar otra vez", "Look again"));
         } else if (!dataReady() && !readable(gameUri(false))) {
             status.setText(t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci, .nsp o .nsz), "
                             + "luego tus claves, y la actualización 1.0.3 si ese archivo no la lleva dentro. La app prepara el juego una sola vez "
@@ -1127,10 +1317,12 @@ public class Launcher extends Activity {
                     "Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and translates "
                             + "its shaders, once.", gameName(false), updateInside()
                             ? contents[2] == 131072 ? t("actualización 1.0.3 (dentro)", "update 1.0.3 (inside)")
-                            : t("actualización (dentro)", "update (inside)") : gameName(true), DATA));
+                            : t("actualización (dentro)", "update (inside)") : gameName(true), DATA)
+                    + (GameStorage.onCard(this) ? "\n" + t("Los archivos grandes van a la tarjeta SD.", "The big files go to the SD card.") : ""));
             play.setText(t("Preparar el juego", "Prepare the game"));
         } else {
-            status.setText(Lang.f("Datos listos: %s", "Data ready: %s", dataDir().getPath()));
+            status.setText(Lang.f("Datos listos: %s", "Data ready: %s", GameStorage.onCard(this)
+                    ? GameStorage.romfs(this).getPath() : dataDir().getPath()));
             play.setText(t("Jugar", "Play"));
         }
     }
@@ -1483,6 +1675,24 @@ public class Launcher extends Activity {
         }
     }
 
+    private static void storageLines(Context c, StringBuilder sb) {
+        try {
+            for (File f : GameStorage.cards(c)) {
+                File at = f;
+                while (at != null && at.getTotalSpace() == 0) at = at.getParentFile();  // its folders may not be there yet
+                sb.append("SD card: ").append(at == null ? 0 : at.getTotalSpace() / 1000000000L).append(" GB, ")
+                        .append(at == null ? 0 : at.getUsableSpace() / 1000000000L).append(" GB free, game ")
+                        .append(GameFiles.ready(f) ? "complete" : f.isDirectory() ? "not complete" : "not there").append('\n');
+            }
+            int speed = GameStorage.prefs(c).getInt(GameStorage.SPEED, 0);
+            sb.append("Game files: ").append(GameStorage.onCard(c) ? "SD card" : "internal storage")
+                    .append(GameStorage.cardOut(c) ? ", which is not in" : "").append(GameFiles.ready(GameStorage.internal()) ? "; complete on internal storage" : "")
+                    .append(speed > 0 ? "; copied to the card at " + speed + " MB/s" : "").append('\n');
+        } catch (RuntimeException e) {
+            sb.append("Game files: ").append(e).append('\n');
+        }
+    }
+
     /** Writes the logs to a file of this name in Download; from the menu during play too (GameMenu), on any thread. */
     static File writeLogs(Context c, String name) throws java.io.IOException {
         File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
@@ -1498,6 +1708,7 @@ public class Launcher extends Activity {
         sb.append("Chip: ").append(soc()).append(" (").append(Build.BOARD).append(")\n");
         sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Date: ").append(new java.util.Date()).append('\n');
+        storageLines(c, sb);
         for (String part : new String[] {"nx.log", "nx.log.prev"}) {
             File log = new File(dataDir(), part);
             String marks = log.canRead() ? LogMarks.of(log, LOG_TAIL) : "";
@@ -1562,7 +1773,8 @@ public class Launcher extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == PREPARE) {
+        if (request == PREPARE || request == COPY) {
+            if (request == COPY && result == RESULT_OK) onCopied(data == null ? 0 : data.getIntExtra(ImportActivity.RESULT_SPEED, 0));
             refresh();
             return;
         }

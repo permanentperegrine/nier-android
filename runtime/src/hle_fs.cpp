@@ -25,6 +25,7 @@
 
 #include "game_image.h"
 #include "platform.h"
+#include "romfs_dir.h"
 #include "users.h"
 
 namespace fs = std::filesystem;
@@ -140,7 +141,8 @@ fs::path resolve(const std::string& guest) {
 }
 
 void mount(const std::string& name, const fs::path& p) {
-    fs::create_directories(p);
+    std::error_code ec;  // a card that is gone must not end the program here
+    fs::create_directories(p, ec);
     g_mounts[name] = p;
     log("fs: mounted %s: -> %s", name.c_str(), p.string().c_str());
 }
@@ -306,11 +308,11 @@ void MountRom(CPU& c) {
     std::string name = cstr(c.x[0]);
     scan_mods();
     if (game_image()) {
-        g_mounts[name] = data_root() / "extract" / "romfs";
+        g_mounts[name] = fs::u8path(romfs_dir());
         g_image_mounts[name] = true;
         log("fs: mounted %s: -> the game file's RomFS", name.c_str());
     } else {
-        mount(name, data_root() / "extract" / "romfs");
+        mount(name, fs::u8path(romfs_dir()));
     }
     c.x[0] = kOk;
 }
@@ -526,11 +528,25 @@ void GetFileSize(CPU& c) {  // (s64* out, FileHandle)
     c.x[0] = kOk;
 }
 
+// Once a minute: how much was read and how long it took, to tell a slow SD card from another cause in a player's log.
+void count_read(uint64_t t0, uint64_t t1, uint64_t bytes) {
+    static std::mutex m;
+    static uint64_t since = 0, reads = 0, total = 0, ns = 0, slowest = 0;
+    std::lock_guard lk(m);
+    if (!since) since = t0;
+    reads++, total += bytes, ns += t1 - t0, slowest = std::max(slowest, t1 - t0);
+    if (t1 < since + 60'000'000'000ull) return;
+    log("fs: the last %.0f s: %llu reads, %.1f MB in %.0f ms (%.0f MB/s), the slowest %.0f ms", double(t1 - since) / 1e9,
+        (unsigned long long)reads, double(total) / 1e6, double(ns) / 1e6, ns ? double(total) * 1e3 / double(ns) : 0.0, double(slowest) / 1e6);
+    since = t1, reads = total = ns = slowest = 0;
+}
+
 uint64_t read_at(const File& file, int64_t off, uint64_t buf, uint64_t size) {
     uint64_t t0 = plat::monotonic_ns();
     uint64_t n = file.entry ? game_image()->read(*file.entry, uint64_t(off), reinterpret_cast<void*>(buf), size)
                             : plat::read_at(file.f, off, reinterpret_cast<void*>(buf), size);
-    uint64_t ms = (plat::monotonic_ns() - t0) / 1'000'000;
+    const uint64_t t1 = plat::monotonic_ns(), ms = (t1 - t0) / 1'000'000;
+    count_read(t0, t1, n);
     if (g_trace) log("fs: read %s at %lld size %llu -> %llu", file.path.c_str(), (long long)off, (unsigned long long)size,
                      (unsigned long long)n);
     if (trace_fs() && file.path.find(".bwav") != std::string::npos) {  // streamed audio: is it being consumed?
@@ -827,7 +843,7 @@ std::string read_game_file(const std::string& relative_to_romfs) {
         s.resize(size_t(img->read(*e, 0, s.data(), e->size)));
         return s;
     }
-    FILE* f = plat::fopen_utf8(utf8(data_root() / "extract" / "romfs" / fs::u8path(relative_to_romfs)), "rb");
+    FILE* f = plat::fopen_utf8(utf8(fs::u8path(romfs_dir()) / fs::u8path(relative_to_romfs)), "rb");
     if (!f) return {};
     std::string s;
     char buf[65536];

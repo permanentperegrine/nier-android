@@ -17,6 +17,13 @@
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- The apps that play from the same data folder: their files are not deleted from under them (GameStorage.java). -->
+    <queries>
+        <package android:name="io.github.nierrecomp" />
+        <package android:name="io.github.permanentperegrine.nierautomataduo" />
+        <package android:name="io.github.permanentperegrine.nierautomataduo.sdtest" />
+    </queries>
+
     <application
         android:label="NieR Automata"
         android:requestLegacyExternalStorage="true"

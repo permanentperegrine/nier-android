@@ -25,7 +25,7 @@ PlatinumGames, Virtuos or Nintendo.
 ## The companion screen
 
 - **Map:** the game's own map, live, and it stays when the game's minimap fades. Pinch to zoom, drag to look around, double
-  tap to come back to yourself. The minimap on the main screen can be hidden.
+  tap to come back to yourself. The minimap on the main screen is hidden meanwhile (from 1.1 on); **Second screen → Main screen minimap** shows it again.
 - **Next to the map:** three buttons for your pod, your weapon set and a consumable. Tap to use or switch, hold to choose from a list, swipe the
   pod to change pods.
 - **Quests:** active, cleared and all.

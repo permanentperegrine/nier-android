@@ -37,7 +37,7 @@ constexpr Switch kSwitches[] = {
     {"NX_NIER_MIN_SCALE", 6000, [](const char* s) { return int(std::clamp(std::atof(s), 0.3, 1.0) * 10000 + 0.5); }},
     {"NX_FPS_CAP", 0, [](const char* s) { return std::max(whole(s), 0); }},
     {"NX_DISABLE_BLOOM", 0, [](const char* s) { return int(s[0] == '1' || std::strcmp(s, "true") == 0); }},
-    {"NX_HIDE_MINIMAP", 0, one},
+    {"NX_HIDE_MINIMAP", 1, one},
     {"NX_SHOW_FPS", 0, one},
     {"NX_UPSCALE", 0, [](const char* s) { return s[0] >= '1' && s[0] <= '3' ? s[0] - '0' : 0; }},
     {"NX_DIRECT_LOOKUPS", 1, [](const char* s) { return s[0] == '0' || s[0] == '2' ? s[0] - '0' : 1; }},

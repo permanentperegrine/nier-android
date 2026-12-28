@@ -31,11 +31,17 @@ public class ImportActivity extends Activity {
     /** With this extra (and no others) the screen converts that .nsz to a .nsp in Download instead; its name goes with it. */
     static final String EXTRA_CONVERT = "convert", EXTRA_CONVERT_NAME = "convert_name";
 
+    /** With these the screen copies the game's files from one folder to the other instead (GameFiles.copy). */
+    static final String EXTRA_COPY_FROM = "copy_from", EXTRA_COPY_TO = "copy_to", RESULT_SPEED = "speed";
+    /** Where the game's files (extract/romfs) go when that is not the data folder. */
+    static final String EXTRA_ROMFS = "romfs";
+
     TextView status;
     ProgressBar bar;
     Button back;
     final Handler ui = new Handler(Looper.getMainLooper());
-    volatile boolean running;
+    volatile boolean running, stop;
+    private volatile long[] at = {0, 0, 0};  // phase, done, total of the copy
     boolean unpacked;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
@@ -52,14 +58,17 @@ public class ImportActivity extends Activity {
         int pad = dp(32);
         root.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
-        final boolean convert = getIntent().hasExtra(EXTRA_CONVERT);
-        title.setText(convert ? t("Convirtiendo a .nsp", "Converting to .nsp") : t("Preparando el juego", "Preparing the game"));
+        final boolean convert = getIntent().hasExtra(EXTRA_CONVERT), copy = getIntent().hasExtra(EXTRA_COPY_FROM);
+        title.setText(copy ? t("Copiando los archivos del juego", "Copying the game's files") : convert ? t("Convirtiendo a .nsp", "Converting to .nsp") : t("Preparando el juego", "Preparing the game"));
         title.setTextColor(Launcher.PARCHMENT);
         title.setTextSize(28);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView note = new TextView(this);
-        note.setText(convert ? t("Deja la app abierta hasta que termine. El .nsp queda en la carpeta Download; tu .nsz no cambia.",
+        note.setText(copy ? t("Deja la app abierta hasta que termine. Copia unos 11 GB y luego los comprueba; según la tarjeta, puede tardar bastante. "
+                        + "La copia de origen no se borra. Si lo paras, la próxima vez sigue donde estaba.",
+                "Keep the app open until it ends. It copies about 11 GB and then checks them, which can take a long time with a slow card. "
+                        + "The files that are copied from stay where they are. If you stop it, it goes on from there the next time.") : convert ? t("Deja la app abierta hasta que termine. El .nsp queda en la carpeta Download; tu .nsz no cambia.",
                 "Keep the app open until it ends. The .nsp goes to the Download folder; your .nsz is not changed.") : t("Solo hace falta una vez. Deja la app abierta hasta que termine: copia el juego con su "
                         + "actualización (unos 12 GB) y traduce sus shaders, unos minutos.",
                 "This is needed only once. Keep the app open until it ends: it writes the game with its update (about "
@@ -84,18 +93,95 @@ public class ImportActivity extends Activity {
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                if (running) {
+                    stop = true;
+                    back.setEnabled(false);
+                } else finish();
             }
         });
         root.addView(back);
         setContentView(root);
-        if (convert) convert();
+        if (copy) copy();
+        else if (convert) convert();
         else start();
     }
 
     @Override
     public void onBackPressed() {
         if (!running) super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stop = true;
+        super.onDestroy();
+    }
+
+    void copy() {
+        final File from = new File(getIntent().getStringExtra(EXTRA_COPY_FROM)), to = new File(getIntent().getStringExtra(EXTRA_COPY_TO));
+        running = true;
+        back.setText(t("Parar", "Stop"));
+        back.setVisibility(View.VISIBLE);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                int speed = 0;
+                try {
+                    speed = GameFiles.copy(from, to, new GameFiles.Watch() {
+                        @Override
+                        public boolean stop(int phase, long done, long total) {
+                            at = new long[] {phase, done, total};
+                            return stop;
+                        }
+                    });
+                } catch (GameFiles.Stopped e) {
+                    error = t("Parado.", "Stopped.");
+                } catch (GameFiles.NoSpace e) {
+                    error = Lang.f("No hay espacio: hacen falta %.1f GB y hay %.1f GB libres.", "Not enough space: %.1f GB are needed and %.1f GB are free.",
+                            e.needed / 1e9, e.free / 1e9);
+                } catch (GameFiles.Damaged e) {
+                    error = Lang.f("%s no se leyó igual que se escribió, dos veces. Puede que la tarjeta esté dañada o sea falsa.",
+                            "%s did not read back as it was written, twice. The card may be damaged or fake.", e.getMessage());
+                } catch (Exception e) {
+                    error = Lang.f("No se pudo copiar: %s", "It could not be copied: %s", String.valueOf(e.getMessage()));
+                }
+                final String message = error;
+                final int mbs = speed;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        running = false;
+                        back.setEnabled(true);
+                        back.setText(t("Volver", "Back"));
+                        if (message != null) {
+                            status.setText(message);
+                            return;
+                        }
+                        bar.setProgress(1000);
+                        status.setText(t("Listo: copiado y comprobado.", "Done: copied and checked.")
+                                + (mbs > 0 ? " " + Lang.f("Velocidad de copia: %d MB/s.", "Copying speed: %d MB/s.", mbs) : ""));
+                        setResult(RESULT_OK, new Intent().putExtra(RESULT_SPEED, mbs));
+                    }
+                });
+            }
+        }).start();
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!running) return;
+                long[] p = at;
+                if (p[2] > 0) {
+                    // Copying is the longer half: 0-65 %, the check to 100 %.
+                    double share = (double) p[1] / p[2];
+                    bar.setProgress((int) (p[0] == GameFiles.COPYING ? 650 * share : 650 + 350 * share));
+                    status.setText(p[0] == GameFiles.COPYING
+                            ? Lang.f("Copiando (%d de %d MB)…", "Copying (%d of %d MB)…", p[1] >> 20, p[2] >> 20)
+                            : Lang.f("Comprobando (%d de %d MB)…", "Checking (%d of %d MB)…", p[1] >> 20, p[2] >> 20));
+                }
+                ui.postDelayed(this, 500);
+            }
+        }, 500);
     }
 
     void convert() {
@@ -160,6 +246,7 @@ public class ImportActivity extends Activity {
                 ? null : Uri.parse(getIntent().getStringExtra(EXTRA_UPDATE));
         final String baseName = getIntent().getStringExtra(EXTRA_BASE_NAME), updateName = getIntent().getStringExtra(EXTRA_UPDATE_NAME);
         final File keys = Launcher.keysFile(this, "prod.keys"), titleKeys = Launcher.keysFile(this, "title.keys");
+        final String romfs = getIntent().getStringExtra(EXTRA_ROMFS);
         final File data = Launcher.dataDir(), work = new File(getCacheDir(), "import");
         running = true;
         status.setText(t("Abriendo el juego…", "Opening the game…"));
@@ -173,7 +260,8 @@ public class ImportActivity extends Activity {
                     int jobs = Math.max(2, Runtime.getRuntime().availableProcessors());
                     data.mkdirs();
                     rc = Importer.run(b.getFd(), baseName, u == null ? -1 : u.getFd(), update == null ? "" : updateName, keys.getPath(),
-                            titleKeys.exists() ? titleKeys.getPath() : "", data.getPath(), work.getPath(), jobs);
+                            titleKeys.exists() ? titleKeys.getPath() : "", data.getPath(), romfs == null ? "" : romfs,
+                            work.getPath(), jobs);
                     if (rc != 0) error = Importer.error();
                 } catch (Exception e) {
                     rc = 1;
