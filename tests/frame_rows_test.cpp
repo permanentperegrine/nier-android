@@ -92,7 +92,7 @@ int main() {
     if (rows.size() > 6) {
         check(rows[2][3] == "25.0" && rows[1][3] == "16.0", "the time until the next one began");
         check(rows[2][7] == "1.0" && rows[2][10] == "5.0", "its own waits, and the GPU's time that came two frames later");
-        check(rows[2][33] == "7" && rows[1][33] == "0", "what was counted while it ran");
+        check(rows[2][34] == "7" && rows[1][34] == "0", "what was counted while it ran");
         check(std::stoi(rows[5][1]) == std::stoi(rows[4][1]) + 2, "a frame with hardly any draws is left out");
     }
     std::printf("%zu bytes a line\n", g_text.size() / 12000);

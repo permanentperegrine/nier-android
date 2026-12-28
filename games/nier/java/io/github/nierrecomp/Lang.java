@@ -354,6 +354,15 @@ final class Lang {
                 "Desenho em thread própria (experimental)", "描画を別スレッドで実行（実験的）", "별도 스레드에서 그리기 (실험적)", "在独立线程中绘制（实验性）", "在獨立執行緒中繪製（實驗性）");
         put("GPU hang diagnosis", "Diagnostic des blocages du GPU", "Diagnose von GPU-Hängern", "Diagnosi dei blocchi della GPU",
                 "Diagnóstico de travamentos da GPU", "GPU停止の診断", "GPU 멈춤 진단", "GPU 卡死诊断", "GPU 當機診斷");
+        put("Draw less when hidden objects appear (experimental)", "Dessiner moins quand des objets cachés apparaissent (expérimental)", "Weniger zeichnen, wenn verdeckte Objekte auftauchen (experimentell)",
+                "Disegna meno quando appaiono oggetti nascosti (sperimentale)", "Desenhar menos quando objetos ocultos aparecem (experimental)", "隠れた物が現れたときの描画を減らす（実験的）",
+                "가려진 물체가 나타날 때 덜 그리기 (실험적)", "隐藏物体出现时减少绘制（实验性）", "隱藏物體出現時減少繪製（實驗性）");
+        put("Off (everything is drawn for a moment)", "Désactivé (tout est dessiné un instant)", "Aus (kurz wird alles gezeichnet)", "Disattivato (per un attimo si disegna tutto)",
+                "Desativado (tudo é desenhado por um instante)", "オフ（一瞬すべてを描画）", "끔 (잠시 모두 그림)", "关（短暂绘制全部）", "關（短暫繪製全部）");
+        put("On (fewer dips while running; things may show a little later)", "Activé (moins de ralentissements en courant ; des objets peuvent apparaître un peu plus tard)",
+                "An (weniger Einbrüche beim Laufen; manches erscheint etwas später)", "Attivato (meno cali mentre corri; qualcosa può apparire un po' più tardi)",
+                "Ativado (menos quedas ao correr; algo pode aparecer um pouco mais tarde)", "オン（走行中の低下が減る。物が少し遅れて見えることがある）",
+                "켬 (달릴 때 끊김 감소, 물체가 조금 늦게 보일 수 있음)", "开（奔跑时掉帧更少；物体可能稍晚出现）", "開（奔跑時掉幀更少；物體可能稍晚出現）");
         put("Off (normal)", "Désactivé (normal)", "Aus (normal)", "Disattivato (normale)", "Desativado (normal)", "オフ（標準）", "끔 (기본)", "关（默认）", "關（預設）");
         put("Reduced (to report a freeze)", "Réduit (pour signaler un blocage)", "Reduziert (um einen Hänger zu melden)", "Ridotta (per segnalare un blocco)",
                 "Reduzido (para relatar um travamento)", "簡易（フリーズの報告用）", "간단히 (멈춤 현상 보고용)", "精简（用于报告卡死）", "精簡（用於回報當機）");

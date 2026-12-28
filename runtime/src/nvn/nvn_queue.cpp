@@ -212,6 +212,7 @@ void wait_submits(uint64_t seq, int site) {
             (unsigned long long)g_sub_done);
     uint64_t dt = plat::monotonic_ns() - t0;
     w.blocked++, w.ns += dt, w.frame_ns += dt;
+    row_add(RowSum::GameWaitNs, dt);
 }
 
 void log_wait_sites() {
@@ -608,8 +609,6 @@ void frame_time_probe(CPU& c) {
             double(plat::memguard_overlap_ns(now > span ? now - span : 0, now)) / 1e6);
     }
     cpu_prev = cpu;
-    row_add(RowSum::GameNs, uint64_t(ms * 1e6));
-    for (const WaitSite& w : g_wait_sites) row_add(RowSum::GameWaitNs, w.frame_ns);
     for (int k = 0; k < 2; k++) faults_prev[k] = faults[k], switches_prev[k] = switches[k];
     for (WaitSite& w : g_wait_sites) w.frame_ns = 0;
     bins[ms < 12 ? 0 : ms < 15.83 ? 1 : ms < 20 ? 2 : ms < 33 ? 3 : 4]++;
@@ -678,19 +677,23 @@ void QueuePresentTexture(CPU& c) {
     plat::perf_hint_thread();
     // With a replay thread the frame's work is the longer of the two threads'.
     const uint64_t replay_busy = worker_on() ? worker_take_busy_ns() : 0;
+    if (work_from) row_add(RowSum::GameNs, t_in - work_from);
     if (work_from) plat::perf_hint_frame(int64_t(std::max(t_in - work_from, replay_busy)));
     if (auto* w = get<Window>(c.x[1])) {
         // At most two presents queued: the game runs at most two frames ahead of the replay.
         static uint64_t queued[2] = {};
         static int next_slot = 0;
         worker_wait(queued[next_slot]);
+        row_add(RowSum::GamePresentWaitNs, plat::monotonic_ns() - t_in);
         if (int(c.x[2]) >= 0 && size_t(c.x[2]) < w->textures.size()) {
             uint64_t texture = w->textures[size_t(c.x[2])];
             std::array<int32_t, 4> crop{w->crop[0], w->crop[1], w->crop[2], w->crop[3]};
             queued[next_slot] = worker_run([texture, crop, origin] { gpu_present(texture, crop.data(), origin); });
             next_slot ^= 1;
         }
+        const uint64_t t_pace = plat::monotonic_ns();
         pace_present(w->interval);
+        row_add(RowSum::GamePaceNs, plat::monotonic_ns() - t_pace);
     }
     work_from = plat::monotonic_ns();
     uint64_t n = ++g_presents;

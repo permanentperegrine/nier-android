@@ -32,6 +32,7 @@ enum class Live : int {
     StillLight,   // NX_STILL_LIGHT
     QuickWake,    // NX_QUICK_WAKE
     FarDetail,    // NX_FAR_DETAIL
+    ShowLess,     // NX_SHOW_LESS
     kCount
 };
 

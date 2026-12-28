@@ -16,7 +16,9 @@ enum class RowSum {
     Pipelines, PipelineNs,          // made by the replay
     PipelineWaits, PipelineWaitNs,  // made by a worker, and waited for
     Reads, ReadBytes,               // the game's files
-    GameNs, GameWaitNs,             // the main thread's frame, and of it waiting for the replay
+    // The game's thread that presents: its frames without the pacing, of them waiting for the replay (its results, and a present
+    // that is still queued), and the pacing.
+    GameNs, GameWaitNs, GamePresentWaitNs, GamePaceNs,
     kCount
 };
 extern std::array<std::atomic<uint64_t>, size_t(RowSum::kCount)> g_row_sums;
@@ -29,7 +31,7 @@ struct RowReplay {  // of one submit
 struct RowHidden {  // of one submit (nvn_skip_hidden.cpp)
     uint32_t drawn[3] = {}, left_out[3] = {};  // the depth before the scene, the scene, shadow maps
     uint32_t tests = 0, appeared = 0, came_in = 0;
-    bool show_all = false;
+    bool show_all = false, more_tests = false;
 };
 struct RowPasses {  // milliseconds of the GPU
     float shadow = 0, depth = 0, scene = 0, effects = 0, outside = 0;

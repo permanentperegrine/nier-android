@@ -25,8 +25,8 @@ constexpr uint64_t kLeastDraws = 200;   // fewer: a menu or a loading screen
 constexpr const char* kColumns =
     "frame,at_ms,took_ms,replay_ms,replay_cpu_ms,interrupted,gpu_wait_ms,queue_ms,present_ms,gpu_ms,gpu_shadow,gpu_depth,gpu_scene,"
     "gpu_effects,gpu_outside,gpu_mhz,cpu_mid_mhz,cpu_big_mhz,draws,drawn_depth,drawn_scene,drawn_shadow,left_depth,left_scene,left_shadow,"
-    "tests,appeared,came_in,show_all,upload_kb,inline_kb,join_ms,textures,texture_kb,pipelines,pipeline_ms,pipeline_waits,pipeline_wait_ms,"
-    "reads,read_kb,game_ms,game_wait_ms,x,y,z,look_x,look_y,look_z";
+    "tests,appeared,came_in,show_all,more_tests,upload_kb,inline_kb,join_ms,textures,texture_kb,pipelines,pipeline_ms,pipeline_waits,pipeline_wait_ms,"
+    "reads,read_kb,game_ms,game_wait_ms,game_present_wait_ms,game_pace_ms,x,y,z,look_x,look_y,look_z";
 
 struct Row {
     uint64_t serial = 0, frame = 0, begin = 0, took = 0, fence_ns = 0, encode_ns = 0, gpu_ns = 0;
@@ -58,17 +58,18 @@ std::string line(const Row& r) {
     const auto sum = [&](RowSum s) { return r.sums[size_t(s)]; };
     char b[640];
     std::snprintf(b, sizeof b,
-        "f,%llu,%.0f,%.1f,%.1f,%.1f,%llu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%d,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%llu,%llu,%.1f,"
-        "%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%llu,%.1f,%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f",
+        "f,%llu,%.0f,%.1f,%.1f,%.1f,%llu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%d,%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%d,%llu,%llu,%.1f,"
+        "%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%llu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f",
         (unsigned long long)r.frame, ms(r.begin - g_first), ms(r.took), ms(r.replay.replay_ns), ms(r.replay.cpu_ns),
         (unsigned long long)r.replay.interrupted, ms(r.fence_ns), ms(r.encode_ns), ms(sum(RowSum::PresentNs)), ms(r.gpu_ns),
         double(r.passes.shadow), double(r.passes.depth), double(r.passes.scene), double(r.passes.effects), double(r.passes.outside),
         r.gpu_mhz, r.cpu_mhz[0], r.cpu_mhz[1], (unsigned long long)r.replay.draws, r.hidden.drawn[0], r.hidden.drawn[1], r.hidden.drawn[2],
         r.hidden.left_out[0], r.hidden.left_out[1], r.hidden.left_out[2], r.hidden.tests, r.hidden.appeared, r.hidden.came_in,
-        int(r.hidden.show_all), kb(r.replay.upload_bytes), kb(sum(RowSum::InlineBytes)), ms(sum(RowSum::JoinNs)),
+        int(r.hidden.show_all), int(r.hidden.more_tests), kb(r.replay.upload_bytes), kb(sum(RowSum::InlineBytes)), ms(sum(RowSum::JoinNs)),
         (unsigned long long)sum(RowSum::Textures), kb(sum(RowSum::TextureBytes)), (unsigned long long)sum(RowSum::Pipelines),
         ms(sum(RowSum::PipelineNs)), (unsigned long long)sum(RowSum::PipelineWaits), ms(sum(RowSum::PipelineWaitNs)),
         (unsigned long long)sum(RowSum::Reads), kb(sum(RowSum::ReadBytes)), ms(sum(RowSum::GameNs)), ms(sum(RowSum::GameWaitNs)),
+        ms(sum(RowSum::GamePresentWaitNs)), ms(sum(RowSum::GamePaceNs)),
         double(r.eye[0]), double(r.eye[1]), double(r.eye[2]), double(r.look[0]), double(r.look[1]), double(r.look[2]));
     return b;
 }

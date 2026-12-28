@@ -167,7 +167,7 @@ public class Launcher extends Activity {
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
-                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
+                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
             TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS");
@@ -588,6 +588,10 @@ public class Launcher extends Activity {
                 new String[] {"Desactivado", "Activado (menos trabajo; algo que aparece puede verse unos fotogramas tarde)",
                         "Activado, también en las sombras"},
                 new String[] {"Off", "On (less work; something coming into view may show a few frames late)", "On, in shadows too"}, 0));
+        options.add(new Option("NX_SHOW_LESS", "Al aparecer objetos ocultos, dibujar menos (experimental)",
+                "Draw less when hidden objects appear (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado (se dibuja todo por un momento)", "Activado (menos tirones al correr; algo puede verse un poco más tarde)"},
+                new String[] {"Off (everything is drawn for a moment)", "On (fewer dips while running; things may show a little later)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},

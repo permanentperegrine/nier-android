@@ -305,6 +305,8 @@ int perf_lean_results() {
     return p && p->lean >= 0 ? p->lean : live(Live::LeanResults);
 }
 
+bool perf_show_less() { return live(Live::ShowLess) != 0; }
+
 int perf_skip_hidden() {
     // NX_PERF_TEST=3 compares whole frames, and NX_ZERO_DRAWS puts its own queries around the same draws.
     static const bool own_queries = std::getenv("NX_ZERO_DRAWS") != nullptr;

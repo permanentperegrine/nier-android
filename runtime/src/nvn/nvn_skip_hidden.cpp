@@ -13,7 +13,9 @@
 //   as always for that one frame, so a tree that came into view flashed: there for the test, gone until its result was known.
 //   Now a thing that comes into view is up to kEvery submits late, and those its result is under way.
 // - One that shows up after having been left out must stay hidden for four times as many tests before it is left out again.
-// - When several show up at once the camera is turning: everything is drawn for the next kShowAll submits.
+// - When kSeveral show up at once the camera is turning: everything is drawn for the next kShowAll submits. In the city ruins that is a
+//   fifth of the frames while running, ~600 draws more each, and most of the frames that come late. NX_SHOW_LESS=1: only from kMany on;
+//   before that, what is left out is tested twice as often for as long, so that the others that come into view are less late.
 // - When there are more or fewer objects of a mesh than in the submit before, all of them start again.
 // Where the mesh's box is on the screen is known for most (nvn_skip_bounds.h). Outside the view an object leaves no pixel either, and in
 // builds 58 to 65 it came back late when the camera turned to it (the player saw it at the edge of the view). So with a known box:
@@ -41,6 +43,7 @@ using namespace vk;
 namespace {
 
 constexpr uint64_t kEvery = 4, kShowAll = 12;
+constexpr uint32_t kSeveral = 4, kMany = 12;
 constexpr uint8_t kNeeded = 3, kNeededMost = 96;
 constexpr uint32_t kQueries = 2048;
 constexpr int kSlots = 6;             // submits whose results can be under way
@@ -157,7 +160,7 @@ struct Slot {
 Slot g_slots[kSlots];
 Slot* g_slot = nullptr;    // the submit's; null: no tests in this one
 uint64_t g_submit = 1;
-uint64_t g_show_until = 0;
+uint64_t g_show_until = 0, g_test_until = 0;  // everything is drawn; tested twice as often (NX_SHOW_LESS)
 Test g_testing;
 Mesh* g_testing_mesh = nullptr;     // of g_testing, until the next draw
 Placed* g_testing_place = nullptr;
@@ -165,7 +168,7 @@ bool g_test_next = false;  // the draw skip_draw just let through
 bool g_unseen = false;     // and it is not to be seen
 
 struct {
-    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, outside = 0, came_in = 0, cuts = 0;
+    uint64_t submits = 0, draws[4] = {}, left_out[4] = {}, known = 0, tests = 0, appeared = 0, show_all = 0, more_tests = 0, outside = 0, came_in = 0, cuts = 0;
 } g_stats, g_before;  // g_before: when this submit began
 
 void read_results() {
@@ -205,18 +208,19 @@ void read_results() {
             else appeared += came;
         }
         g_stats.appeared += appeared + shadows;
-        if (appeared >= 4) g_show_until = g_submit + kShowAll;
+        if (appeared >= (perf_show_less() ? kMany : kSeveral)) g_show_until = g_submit + kShowAll;
+        else if (appeared >= kSeveral) g_test_until = g_submit + kShowAll;
     }
 }
 
 void report() {
     const double n = double(g_stats.submits);
     log("nvn: hidden objects per frame: left out %.0f of %.0f draws that fill the depth (%.0f with a known place), %.0f of %.0f of the scene, %.0f of %.0f "
-        "into shadow maps; %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames; %.0f outside the view, %.1f drawn as they came in "
+        "into shadow maps; %.0f tested, %.2f came into view, everything drawn in %.0f%% of the frames, tested twice as often in %.0f%%; %.0f outside the view, %.1f drawn as they came in "
         "over its edge, %llu cuts",
         double(g_stats.left_out[1]) / n, double(g_stats.draws[1]) / n, double(g_stats.known) / n, double(g_stats.left_out[2]) / n,
         double(g_stats.draws[2]) / n, double(g_stats.left_out[3]) / n, double(g_stats.draws[3]) / n,
-        double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n, double(g_stats.outside) / n,
+        double(g_stats.tests) / n, double(g_stats.appeared) / n, 100.0 * double(g_stats.show_all) / n, 100.0 * double(g_stats.more_tests) / n, double(g_stats.outside) / n,
         double(g_stats.came_in) / n, (unsigned long long)g_stats.cuts);
     g_stats = {};
 }
@@ -267,7 +271,7 @@ void skip_begin_submit(VkCommandBuffer cb, uint64_t serial) {
     if (g_stats.submits == 600) report();
     g_before = g_stats;
     read_results();
-    g_stats.show_all += g_submit < g_show_until;
+    g_stats.show_all += g_submit < g_show_until, g_stats.more_tests += g_submit < g_test_until;
     g_stats.submits++;
     if (g_submit % 64 == 0) g_placed.erase_if([](const Placed& p) { return p.submit + 8 < g_submit; });
     if (g_submit % kForgotten == 0) g_meshes.erase_if([](const Mesh& m) { return m.submit + kForgotten < g_submit; });
@@ -314,7 +318,7 @@ bool skip_draw(const SkipDraw& d) {
             if (seen.outside) p->left_out = true, g_stats.outside++;
         }
     }
-    const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % kEvery == 0, room = g_slot && g_slot->tests.size() < kQueries;
+    const bool turn = (g_submit + (KeyHash{}(d.place ? place : key) >> 20)) % (g_submit < g_test_until ? kEvery / 2 : kEvery) == 0, room = g_slot && g_slot->tests.size() < kQueries;
     g_testing_place = p;
     if (d.pass == SkipPass::Shadow) {
         if (!p) return false;
@@ -376,7 +380,7 @@ void skip_row() {
         h.drawn[k] = uint32_t(g_stats.draws[k + 1] - g_before.draws[k + 1]) - h.left_out[k];
     }
     h.tests = uint32_t(g_stats.tests - g_before.tests), h.appeared = uint32_t(g_stats.appeared - g_before.appeared);
-    h.came_in = uint32_t(g_stats.came_in - g_before.came_in), h.show_all = g_stats.show_all != g_before.show_all;
+    h.came_in = uint32_t(g_stats.came_in - g_before.came_in), h.show_all = g_stats.show_all != g_before.show_all, h.more_tests = g_stats.more_tests != g_before.more_tests;
     rows_hidden(h);
 }
 
