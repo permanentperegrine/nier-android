@@ -70,6 +70,7 @@ void each_block(Range r, size_t overlap, const std::function<bool(uint64_t, cons
 
 bool slot_used(const Slot& s) { return s.status == kSlotUsed && s.id < 20000 && s.count >= 1 && s.count <= 9999; }
 bool slot_empty(const Slot& s) { return s.id == kNone && (s.status == kNone || s.status == 0) && (s.count == 0 || s.count == kNone); }
+bool slot_held(const Slot& s) { return s.id < 20000 && s.count >= 1 && s.count <= 9999; }
 
 std::vector<Slot> read_slots(uint64_t address, int count) {
     std::vector<Slot> s(count);

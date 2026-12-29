@@ -37,6 +37,9 @@ struct Slot {
 };
 bool slot_used(const Slot& s);
 bool slot_empty(const Slot& s);
+// Whether there is an item in a slot of a table that is known to be one. The game itself asks only whether the number is
+// kNone (main+64d480); what the other word is differs, and in a new game the slots are not as the two above expect.
+bool slot_held(const Slot& s);
 
 struct ItemTable {
     uint64_t address = 0;
