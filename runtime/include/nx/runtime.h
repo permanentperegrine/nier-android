@@ -129,6 +129,9 @@ void hle_short_calls(bool on);
 // Call guest code at `addr` on context c (args already in x0..).
 inline void guest_call(CPU& c, uint64_t addr) { call(c, addr); }
 
+// `fn` is called whenever the game has finished writing its saves (nn::fs::Commit), on its thread (hle_fs.cpp). For recordings.
+void on_save_commit(void (*fn)(CPU& c));
+
 // ---- kernel ---------------------------------------------------------------------------------------------------
 
 extern std::atomic<uint64_t> g_frame;  // frames presented so far (vkQueuePresentKHR)

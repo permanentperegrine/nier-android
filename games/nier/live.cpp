@@ -49,6 +49,7 @@
 #include "nvn/nvn_ui_quads.h"
 #include "nvn/nvn_window_grab.h"
 #include "own_map.h"
+#include "pair_record.h"
 #include "platform.h"
 #include "romfs_dir.h"
 #include "steady.h"
@@ -1392,6 +1393,11 @@ void run() {
         if (command == kRecordDraws) record_draws("request", "3 20");
         if (command == kRecordMarkers) record_markers();
         if (command == kLearnUse) learn_use();
+        if (nier::pair::wants_save_data() && g_players) {
+            Report r(nier::pair::file_name());
+            if (r.ok()) report_save_data(r);
+            nier::pair::save_data_done();
+        }
 #endif
         if (command == kFindItems) {
             status("Looking for your items");
