@@ -235,6 +235,7 @@ VkSemaphore frame_rendered_semaphore(uint32_t image);
 void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> write_backs, bool wait_done,
                   std::vector<WriteBack> late_write_backs = {});  // late: applied at retire, never waited for
 void frame_wait_all();
+void frame_two_presents(bool on);  // NX_FRAME_GEN: two presents for each frame, so slots for three submits. Between submits
 uint64_t frame_upload_used();
 uint64_t frame_ring_size();  // the slots' upload ring (0: synchronous submits, no ring)
 uint64_t frame_completed();  // the serial of the last retired submit (for free_retired_images)

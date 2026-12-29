@@ -22,6 +22,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_even_pacing.h"
+#include "nvn_framegen.h"
 #include "nvn_flicker_test.h"
 #include "nvn_frame_rows.h"
 #include "nvn_skip_hidden.h"
@@ -68,10 +69,12 @@ bool g_list_restart = false;  // VK_EXT_primitive_topology_list_restart (P5R's p
 PFN_vkGetPastPresentationTimingGOOGLE g_past_timing = nullptr;
 PFN_vkGetRefreshCycleDurationGOOGLE g_refresh_cycle = nullptr;
 uint64_t g_refresh = 0;     // the screen's, ns; 0: not told
-bool g_sc_even = false;     // the swapchain is one for NX_EVEN_PACING
+bool g_sc_even = false;     // the swapchain is one for NX_EVEN_PACING (or the next)
+bool g_sc_twice = false;    // for NX_FRAME_GEN
 ScreenSlots g_slots;
+PairSlots g_pairs;          // NX_FRAME_GEN
 uint32_t g_present_id = 0;
-struct PresentOrigin { uint32_t id = 0; uint64_t origin = 0, queued = 0; };
+struct PresentOrigin { uint32_t id = 0; uint64_t origin = 0, queued = 0, meant = 0; };
 PresentOrigin g_present_origins[64];
 std::atomic<uint64_t> g_picture_latency{0};  // ns, smoothed
 bool g_dynamic_rendering = true;  // vkCmdBeginRendering (core 1.3); else render pass objects
@@ -444,8 +447,9 @@ bool make_swapchain() {
     ci.surface = g_surface;
     ci.minImageCount = std::max(caps.minImageCount, 3u);
     // In line: one on the screen, one that takes its place, one being drawn, and one more so that the GPU never waits for it.
-    g_sc_even = live(Live::EvenPacing) != 0;
-    if (g_sc_even) ci.minImageCount = std::max(caps.minImageCount, 4u);
+    g_sc_twice = framegen_on() && g_refresh_cycle && present_pass_wanted() && !present_pass_failed();
+    g_sc_even = live(Live::EvenPacing) != 0 || g_sc_twice;
+    if (g_sc_even) ci.minImageCount = std::max(caps.minImageCount, g_sc_twice ? 6u : 4u);  // two more, for the made-up ones
     if (caps.maxImageCount) ci.minImageCount = std::min(ci.minImageCount, caps.maxImageCount);
     ci.imageFormat = g_sc_format;
     ci.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -504,7 +508,7 @@ bool make_swapchain() {
     p_vkGetSwapchainImagesKHR(g_device, g_swapchain, &n, g_sc_images.data());
     g_sc_extent = extent;
     g_sc_transform = ci.preTransform;
-    if (n > 8) log("nvn/vk: %u swapchain images: more than the 8 present semaphores (nvn_frames.cpp)", n);
+    if (n > 16) log("nvn/vk: %u swapchain images: more than the 16 present semaphores (nvn_frames.cpp)", n);
     bool drawn = pass && present_pass_targets(g_sc_format, g_sc_images, extent, ci.preTransform);
     if (pass && !drawn && present_pass_failed()) {  // the pass is out: an upright swapchain for the blit
         log("nvn/vk: present pass failed: swapchain made again for the blit");
@@ -512,7 +516,7 @@ bool make_swapchain() {
     }
     if (VkRefreshCycleDurationGOOGLE d{}; g_refresh_cycle && g_refresh_cycle(g_device, g_swapchain, &d) == VK_SUCCESS) {
         g_refresh = d.refreshDuration;
-        g_slots.refresh(g_refresh);
+        g_slots.refresh(g_refresh), g_pairs.refresh(g_refresh);
         log("nvn/vk: the screen refreshes every %.3f ms", double(g_refresh) / 1e6);
     }
     log("nvn/vk: swapchain %ux%u, %u images, transform %u, %s", extent.width, extent.height, n,
@@ -846,6 +850,105 @@ void present_headless(uint64_t texture) {
 
 uint64_t picture_latency_ns() { return g_picture_latency.load(std::memory_order_relaxed); }
 
+// NX_FRAME_GEN: what became of the last 600 frames, and whether two pictures a frame are too many for the screen.
+struct TwiceStats {
+    uint64_t frames = 0, made = 0, blocked_ns = 0, no_scene = 0, slow_screen = 0, late = 0, told = 0;
+    uint64_t recent_blocked = 0, recent = 0, rest = 0;  // rest: so many frames without a made-up picture
+} g_twice;
+
+// The present queue is full again and again although two pictures fit in a frame by what the system says of the screen: it does
+// not show that many. The game would run at half its speed.
+void twice_watch(uint64_t blocked_ns) {
+    TwiceStats& t = g_twice;
+    t.blocked_ns += blocked_ns, t.recent_blocked += blocked_ns;
+    if (++t.recent < 60) return;
+    if (t.recent_blocked > 60 * 5'000'000ull && !t.rest) {
+        t.rest = 600;
+        log("frame generation: the screen does not take two pictures a frame (%.1f ms of waiting for it); off for 600 frames",
+            double(t.recent_blocked) / 60e6);
+    }
+    t.recent = t.recent_blocked = 0;
+}
+
+void twice_log() {
+    TwiceStats& t = g_twice;
+    if (++t.frames < 600) return;
+    log("frame generation: %llu of 600 frames got a picture before them (%llu without a scene, %llu with the screen at too low a rate); "
+        "%.2f ms of GPU time each; a screen refresh every %.2f ms; %llu of %llu pictures came too late, %.1f ms allowed; %.2f ms a "
+        "frame waiting for the screen", (unsigned long long)t.made, (unsigned long long)t.no_scene, (unsigned long long)t.slow_screen,
+        framegen_take_gpu_ms(), double(g_refresh) / 1e6, (unsigned long long)t.late, (unsigned long long)t.told,
+        double(g_pairs.lead()) / 1e6, double(t.blocked_ns) / 600e6);
+    t.frames = t.made = t.blocked_ns = t.no_scene = t.slow_screen = t.late = t.told = 0;
+}
+
+// The screen may go to another rate after the swapchain was made (plat::display_rate_for).
+void ask_refresh() {
+    static uint32_t n = 0;
+    VkRefreshCycleDurationGOOGLE d{};
+    if (n++ % 30 || !g_refresh_cycle || g_refresh_cycle(g_device, g_swapchain, &d) != VK_SUCCESS || !d.refreshDuration) return;
+    if (d.refreshDuration > g_refresh + g_refresh / 20 || d.refreshDuration + g_refresh / 20 < g_refresh)
+        log("nvn/vk: the screen refreshes every %.3f ms now", double(d.refreshDuration) / 1e6);
+    g_refresh = d.refreshDuration;
+    g_slots.refresh(g_refresh), g_pairs.refresh(g_refresh);
+}
+
+// The swapchain's next image. False: none (the swapchain is made again when it no longer fits).
+bool acquire_image(uint32_t* index, VkSemaphore* acquired) {
+    *acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
+    const uint64_t t_acquire = plat::monotonic_ns();
+    VkResult r = p_vkAcquireNextImageKHR(g_device, g_swapchain, UINT64_MAX, *acquired, VK_NULL_HANDLE, index);
+    const uint64_t acquire_ns = plat::monotonic_ns() - t_acquire;
+    if (g_sc_even && acquire_ns > 500'000) even_pacing_blocked(acquire_ns);
+    if (g_sc_twice) twice_watch(acquire_ns);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+        make_swapchain();
+        return false;
+    }
+    return check(r, "vkAcquireNextImageKHR");
+}
+
+// The drawn image `index` to the screen, once `rendered` is signaled. NX_FRAME_GEN: not before that time, and meant for that refresh.
+VkResult queue_picture(uint32_t index, VkSemaphore rendered, uint64_t origin_ns, uint64_t not_before, uint64_t meant) {
+    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &rendered;
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &g_swapchain;
+    pi.pImageIndices = &index;
+    VkPresentTimeGOOGLE when{0, 0};
+    VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
+    const bool timed = g_past_timing && (origin_ns || g_sc_even || live(Live::Test) == 4);
+    if (timed) {
+        when.presentID = ++g_present_id;
+        const uint64_t now = plat::monotonic_ns();
+        if (g_sc_twice) when.desiredPresentTime = not_before;
+        else if (g_sc_even) when.desiredPresentTime = g_slots.next(now, even_pacing_period(), 10'000'000);
+        g_present_origins[when.presentID % 64] = {when.presentID, origin_ns, now, meant};
+        times.swapchainCount = 1, times.pTimes = &when;
+        pi.pNext = &times;
+    }
+    const VkResult r = p_vkQueuePresentKHR(g_queue, &pi);
+    if (timed && r >= 0) {  // the pictures that reached the screen since the last present
+        VkPastPresentationTimingGOOGLE past[16];
+        uint32_t n = 16;
+        if (g_past_timing(g_device, g_swapchain, &n, past) >= 0)
+            for (uint32_t k = 0; k < n; k++) {
+                const PresentOrigin& o = g_present_origins[past[k].presentID % 64];
+                if (o.id != past[k].presentID || !past[k].actualPresentTime) continue;
+                g_slots.shown(past[k].actualPresentTime);
+                g_pairs.shown(past[k].actualPresentTime, o.meant);
+                if (o.meant) g_twice.told++, g_twice.late += past[k].actualPresentTime > o.meant + g_refresh * 3 / 4;
+                screen_told(o.id, o.queued, past[k].actualPresentTime, g_refresh);
+                if (!o.origin || past[k].actualPresentTime <= o.origin) continue;
+                const uint64_t l = past[k].actualPresentTime - o.origin;
+                if (l > 2'000'000'000ull) continue;
+                const uint64_t old = g_picture_latency.load(std::memory_order_relaxed);
+                g_picture_latency.store(old ? old + (int64_t(l) - int64_t(old)) / 8 : l, std::memory_order_relaxed);
+            }
+    }
+    return r;
+}
+
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
     std::lock_guard lk(g_gpu);
@@ -864,20 +967,16 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         log("nvn/vk: new window: surface and swapchain re-made");
         if (!make_surface()) return;
     }
-    if ((!g_swapchain || g_sc_even != (live(Live::EvenPacing) != 0)) && !make_swapchain()) return;
-    uint32_t index = 0;
-    VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
-    const uint64_t t_acquire = plat::monotonic_ns();
-    VkResult r = p_vkAcquireNextImageKHR(g_device, g_swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
-    const uint64_t acquire_ns = plat::monotonic_ns() - t_acquire;
-    if (g_sc_even && acquire_ns > 500'000) even_pacing_blocked(acquire_ns);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
-        make_swapchain();
-        return;
+    const bool twice = framegen_on() && g_refresh_cycle && present_pass_wanted() && !present_pass_failed();  // NX_FRAME_GEN
+    if ((!g_swapchain || g_sc_even != (live(Live::EvenPacing) != 0 || twice) || g_sc_twice != twice) && !make_swapchain()) return;
+    static bool was_twice = false;
+    if (twice != was_twice) {
+        if (async_gpu()) frame_two_presents(twice);
+        framegen_forget();
+        g_twice = {};
+        was_twice = twice;
+        log("frame generation: %s", twice ? "on" : "off");
     }
-    if (!check(r, "vkAcquireNextImageKHR") || !begin()) return;
-    static uint64_t probes = 0;
-    gpu_probe_record(g_cb, ++probes);  // NX_GPU_PROBE (nvn_gpu_probe.cpp)
     GpuImage* src = image_of(texture);
     int32_t hud_crop[4];  // NX_HUD_1080: the window texture is 3/2 of its guest size, and so is the crop
     if (src && src->hud && crop) {
@@ -885,6 +984,41 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         hud_crop[2] = hud_up_end(crop[0] + crop[2]) - hud_crop[0], hud_crop[3] = hud_up_end(crop[1] + crop[3]) - hud_crop[1];
         crop = hud_crop;
     }
+    PairSlots::Times pair;
+    bool kept = false;
+    if (twice) {
+        ask_refresh();
+        uint64_t before = 0;
+        const bool scene = src && framegen_ready(*src, &before), room = g_pairs.refreshes(even_pacing_period()) >= 2;
+        g_twice.no_scene += !scene, g_twice.slow_screen += scene && !room;
+        GpuImage* old = scene && room && !g_twice.rest ? image_of(before) : nullptr;
+        if (g_twice.rest) g_twice.rest--;
+        pair = g_pairs.next(plat::monotonic_ns(), even_pacing_period(), old != nullptr);
+        even_pacing_shift(pair.shift);
+        if (old) {
+            uint32_t index = 0;
+            VkSemaphore acquired = VK_NULL_HANDLE;
+            if (!acquire_image(&index, &acquired) || !begin()) return framegen_forget();
+            framegen_keep(g_cb, *src, texture), kept = true;
+            GpuImage* made = framegen_between(g_cb, *old, *src, pair.phase);
+            g_twice.made += made != nullptr;
+            present_pass_record(g_cb, made ? *made : *src, crop, index);
+            VkSemaphore rendered = async_gpu() ? frame_rendered_semaphore(index) : g_rendered;
+            if (async_gpu()) frame_submit(acquired, rendered, {}, false);
+            else end_and_wait(acquired, rendered);
+            if (queue_picture(index, rendered, 0, pair.between, pair.between_at) == VK_ERROR_OUT_OF_DATE_KHR) {
+                framegen_forget();
+                make_swapchain();
+                return;
+            }
+        }
+        twice_log();
+    }
+    uint32_t index = 0;
+    VkSemaphore acquired = VK_NULL_HANDLE;
+    if (!acquire_image(&index, &acquired) || !begin()) return framegen_forget();
+    static uint64_t probes = 0;
+    gpu_probe_record(g_cb, ++probes);  // NX_GPU_PROBE (nvn_gpu_probe.cpp)
     GpuImage dst;
     dst.image = g_sc_images[index];
     dst.format = g_sc_format;
@@ -896,6 +1030,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
             p_vkCmdClearColorImage(g_cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &rr);
         }
     }
+    if (twice && !kept && src) framegen_keep(g_cb, *src, texture);
     bool drawn = src && present_pass_record(g_cb, *src, crop, index);  // nvn_present.cpp: leaves dst PRESENT_SRC
     if (src && !drawn) transition(g_cb, *src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -935,40 +1070,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!async_gpu()) window_grab_collect();
     if (due) debug_dump_textures(presents);
     debug_hud_dump(presents);  // dump_hud (nvn_debug.cpp): only when a frame was armed
-    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    pi.waitSemaphoreCount = 1;
-    pi.pWaitSemaphores = &rendered;
-    pi.swapchainCount = 1;
-    pi.pSwapchains = &g_swapchain;
-    pi.pImageIndices = &index;
-    VkPresentTimeGOOGLE when{0, 0};
-    VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
-    const bool timed = g_past_timing && (origin_ns || g_sc_even || live(Live::Test) == 4);
-    if (timed) {
-        when.presentID = ++g_present_id;
-        const uint64_t now = plat::monotonic_ns();
-        if (g_sc_even) when.desiredPresentTime = g_slots.next(now, even_pacing_period(), 10'000'000);
-        g_present_origins[when.presentID % 64] = {when.presentID, origin_ns, now};
-        times.swapchainCount = 1, times.pTimes = &when;
-        pi.pNext = &times;
-    }
-    r = p_vkQueuePresentKHR(g_queue, &pi);
-    if (timed && r >= 0) {  // the pictures that reached the screen since the last present
-        VkPastPresentationTimingGOOGLE past[16];
-        uint32_t n = 16;
-        if (g_past_timing(g_device, g_swapchain, &n, past) >= 0)
-            for (uint32_t k = 0; k < n; k++) {
-                const PresentOrigin& o = g_present_origins[past[k].presentID % 64];
-                if (o.id != past[k].presentID || !past[k].actualPresentTime) continue;
-                g_slots.shown(past[k].actualPresentTime);
-                screen_told(o.id, o.queued, past[k].actualPresentTime, g_refresh);
-                if (!o.origin || past[k].actualPresentTime <= o.origin) continue;
-                const uint64_t l = past[k].actualPresentTime - o.origin;
-                if (l > 2'000'000'000ull) continue;
-                const uint64_t old = g_picture_latency.load(std::memory_order_relaxed);
-                g_picture_latency.store(old ? old + (int64_t(l) - int64_t(old)) / 8 : l, std::memory_order_relaxed);
-            }
-    }
+    VkResult r = queue_picture(index, rendered, origin_ns, pair.picture, pair.picture_at);
     plat::frame_presented();  // cores, CPU time, present intervals (frame_stats.cpp)
     // SUBOPTIMAL re-makes the swapchain only when the surface size changed: Android returns it for every present when
     // the swapchain's transform is not the display's (a Galaxy S23 did for Hades), a rebuild per frame.

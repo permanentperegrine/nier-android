@@ -135,6 +135,14 @@ if(NX_TESTS AND NOT ANDROID)
         add_executable(even_pacing_test tests/even_pacing_test.cpp runtime/src/nvn/nvn_even_pacing.cpp)
         target_include_directories(even_pacing_test PRIVATE runtime/include runtime/src/nvn)
         add_test(NAME even_pacing COMMAND even_pacing_test)
+        find_library(NX_TEST_VULKAN_LIB NAMES vulkan libvulkan.so.1)
+        if(NX_TEST_VULKAN_LIB)  # draws on whatever device there is; none: skipped
+            add_executable(framegen_test tests/framegen_test.cpp runtime/src/nvn/nvn_framegen.cpp)
+            target_include_directories(framegen_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
+            target_link_libraries(framegen_test PRIVATE "${NX_TEST_VULKAN_LIB}")
+            add_test(NAME framegen COMMAND framegen_test)
+            set_tests_properties(framegen PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
         add_executable(index_ahead_test tests/index_ahead_test.cpp runtime/src/nvn/nvn_index_ahead.cpp)
         target_include_directories(index_ahead_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         target_link_libraries(index_ahead_test PRIVATE Threads::Threads)
@@ -304,6 +312,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_binds.cpp
     runtime/src/nvn/nvn_copy.cpp
     runtime/src/nvn/nvn_upscale.cpp
+    runtime/src/nvn/nvn_framegen.cpp
     runtime/src/nvn/nvn_pipeline.cpp
     runtime/src/nvn/nvn_dummy.cpp
     runtime/src/nvn/nvn_pipeline_cache.cpp

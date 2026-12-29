@@ -23,9 +23,32 @@ private:
     uint64_t refresh_ = 0, shown_ = 0, last_ = 0;
 };
 
+// The same with a made-up picture before each of the game's (NX_FRAME_GEN): both get a refresh of their own.
+class PairSlots {
+public:
+    struct Times {
+        uint64_t between = 0, picture = 0;  // not to be shown before; 0: as soon as it can be
+        uint64_t between_at = 0, picture_at = 0;  // the refreshes they are meant for; 0: not known
+        float phase = 0.5f;                 // when the made-up one is, between the game's last picture (0) and this one (1)
+        int64_t shift = 0;                  // the game's next frame is to start so much later (earlier, if below 0)
+    };
+    void refresh(uint64_t ns) { refresh_ = ns; }
+    void shown(uint64_t at, uint64_t meant);  // a picture came on the screen; meant for this refresh (0: none)
+    int refreshes(uint64_t period) const { return refresh_ ? int((period + refresh_ / 2) / refresh_) : 0; }  // for each of the game's
+    Times next(uint64_t now, uint64_t period, bool between);
+    uint64_t lead() const { return lead_; }
+
+private:
+    uint64_t refresh_ = 0, shown_ = 0, last_ = 0;
+    // From handing a picture over until the GPU has finished it: learnt from those that came too late.
+    uint64_t lead_ = 12'000'000;
+};
+
 void even_pacing_period(uint64_t ns);   // the game's thread: the time between presents
 uint64_t even_pacing_period();
 void even_pacing_blocked(uint64_t ns);  // the presenting thread waited so long for an image of the screen's
+void even_pacing_shift(int64_t ns);       // PairSlots::Times::shift
+int64_t even_pacing_take_shift();
 uint64_t even_pacing_take_blocked();    // the game's thread: how much later its next frame is to be
 
 // What the screen did with the pictures, as the system tells it: a line for every 600 of them.

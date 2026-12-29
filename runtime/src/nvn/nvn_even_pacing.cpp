@@ -24,9 +24,39 @@ uint64_t ScreenSlots::next(uint64_t now, uint64_t period, uint64_t lead) {
     return slot - refresh_ / 2;
 }
 
+void PairSlots::shown(uint64_t at, uint64_t meant) {
+    shown_ = std::max(shown_, at);
+    if (!meant || !refresh_) return;
+    // About one in 80 may be late: less wait for all the others.
+    if (at > meant + refresh_ * 3 / 4) lead_ = std::min<uint64_t>(lead_ + 800'000, 22'000'000);
+    else lead_ = std::max<uint64_t>(lead_ - 10'000, 3'000'000);
+}
+
+PairSlots::Times PairSlots::next(uint64_t now, uint64_t period, bool between) {
+    Times t;
+    const int n = refreshes(period), k = n / 2;  // the made-up one comes k refreshes after the game's last
+    if (n >= 2) t.phase = float(k) / float(n);
+    if (!shown_ || n < 1) return t;
+    const uint64_t ready = now + lead_, whole = uint64_t(n) * refresh_;
+    auto grid = [&](uint64_t at) { return at <= shown_ ? shown_ : shown_ + (at - shown_ + refresh_ / 2) / refresh_ * refresh_; };
+    const uint64_t first = ready <= shown_ ? shown_ : shown_ + (ready - shown_ + refresh_ - 1) / refresh_ * refresh_;
+    const uint64_t want = last_ ? grid(last_ + (between ? uint64_t(k) : uint64_t(n)) * refresh_) : 0;
+    const uint64_t slot = want >= first && want <= first + 2 * whole ? want : first;
+    t.picture_at = last_ = between ? slot + uint64_t(n - k) * refresh_ : slot;
+    t.picture = t.picture_at - refresh_ / 2;
+    if (between) t.between_at = slot, t.between = slot - refresh_ / 2;
+    // The game's clock follows the screen's: half a refresh to spare, no more waiting than that and no skipped refresh.
+    t.shift = std::clamp<int64_t>((int64_t(slot - ready) - int64_t(refresh_ / 2)) / 16, -100'000, 1'000'000);
+    return t;
+}
+
 namespace {
 std::atomic<uint64_t> g_period{0}, g_blocked{0};
+std::atomic<int64_t> g_shift{0};
 }
+
+void even_pacing_shift(int64_t ns) { g_shift.store(ns, std::memory_order_relaxed); }
+int64_t even_pacing_take_shift() { return g_shift.exchange(0, std::memory_order_relaxed); }
 
 void even_pacing_period(uint64_t ns) { g_period.store(ns, std::memory_order_relaxed); }
 uint64_t even_pacing_period() { return g_period.load(std::memory_order_relaxed); }

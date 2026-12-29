@@ -650,16 +650,24 @@ void pace_present(int interval) {
         log("nvn: %llu of the last 600 presents at interval >= 2", (unsigned long long)at2), at2 = 0, log_wait_sites();
     uint64_t period = uint64_t(interval) * display_period_ns();
     // NX_EVEN_PACING: the screen had no image free for so long, its clock is behind ours.
-    if (const uint64_t blocked = even_pacing_take_blocked(); blocked && live(Live::EvenPacing)) next += std::min(blocked, period);
+    if (const uint64_t blocked = even_pacing_take_blocked(); blocked && (live(Live::EvenPacing) || live(Live::FrameGen)))
+        next += std::min(blocked, period);
+    if (const int64_t shift = even_pacing_take_shift(); shift && live(Live::FrameGen)) next += uint64_t(shift);
     // NX_FPS_CAP=31..59 (the launcher's 40): the game asks for every vsync and its logic follows the time a frame took.
     const int cap = perf_frame_cap();
     if (cap) period = std::max<uint64_t>(period, 1'000'000'000ull / uint64_t(cap));
     even_pacing_period(period);
     static const bool cap30 = std::getenv("NX_FPS_CAP") && std::atoi(std::getenv("NX_FPS_CAP")) > 0 &&
                               std::atoi(std::getenv("NX_FPS_CAP")) <= 30;
+    // NX_FRAME_GEN: two pictures for each frame.
+    static bool told_twice = false;
+    if (const bool twice = live(Live::FrameGen) != 0; twice != told_twice) {
+        plat::display_rate_for(twice ? 120 : cap ? cap : 60);
+        told_twice = twice;
+    }
     static int told = -1;
     if (cap != told) {  // the time a frame's work may take; a game that falls back to 30 by itself is still pushed to 60
-        if (cap || told > 0) plat::display_rate_for(cap ? cap : 60);
+        if ((cap || told > 0) && !told_twice) plat::display_rate_for(cap ? cap : 60);
         plat::perf_hint_target(cap ? 1'000'000'000 / cap : cap30 ? 33'333'333 : 16'666'667);
         told = cap;
     }

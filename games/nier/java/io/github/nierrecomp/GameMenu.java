@@ -28,7 +28,7 @@ final class GameMenu extends FrameLayout {
     // Those of nvn_live_settings.cpp that the launcher has. The rest are for the next start.
     private static final List<String> LIVE = java.util.Arrays.asList("NX_FPS_CAP", "NX_SHADOWS", "NX_NIER_MIN_SCALE", "NX_UPSCALE",
             "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_MAP_RATE", "NX_HIDE_MINIMAP", "NX_DPAD", "NX_EARLY_SUBMIT", "NX_HANG_DIAGNOSIS",
-            "NX_LATE_RESULTS", "NX_PASS_TRIM", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_CLEARS_V2", "NX_HOLD_FPS", "NX_DIRECT_LOOKUPS",
+            "NX_LATE_RESULTS", "NX_PASS_TRIM", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_FRAME_GEN", "NX_CLEARS_V2", "NX_HOLD_FPS", "NX_DIRECT_LOOKUPS",
             "NX_LEAN_RESULTS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS",
             "NX_STILL_LIGHT", "NX_QUICK_WAKE");
     // Not a setting of its own (Launcher.setFastest), and one with a place of its own here.
@@ -37,7 +37,7 @@ final class GameMenu extends FrameLayout {
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
     private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", "NX_FPS_CAP", "NX_UPSCALE",
-            "NX_NIER_MIN_SCALE", "NX_SHADOWS", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
+            "NX_NIER_MIN_SCALE", "NX_SHADOWS", "NX_FRAME_GEN", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
     private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, Launcher.PERFORMANCE, Launcher.CONTROLS,
             Launcher.SECOND_SCREEN, Launcher.GAME};
     private static final float WIDE = 372, LOW = 450;  // dp: the panel, and a screen that has less room than others

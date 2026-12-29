@@ -111,9 +111,11 @@ struct Slot {
 };
 
 Slot g_slots[kMaxSlots];
-uint32_t g_slot_count = 0, g_next = 0;
+uint32_t g_slot_count = 0, g_next = 0;  // those in use
+uint32_t g_slots_made = 0, g_slots_normal = 0;
 Slot* g_current = nullptr;               // the slot being recorded
-VkSemaphore g_rendered[kMaxSlots] = {};  // per swapchain image: signaled for its present
+constexpr uint32_t kMaxImages = 16;
+VkSemaphore g_rendered[kMaxImages] = {};  // per swapchain image: signaled for its present
 std::atomic<uint64_t> g_submitted{0}, g_completed{0};
 std::atomic<uint64_t> g_barrier{0};  // NX_ASYNC_GPU: the last submit with write-backs, retired before the next replay
 FrameTimes g_times;
@@ -476,10 +478,11 @@ void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* rin
     // NX_PIPELINED likewise (at most that many submits in flight, whatever the slots).
     uint32_t frames = uint32_t(std::clamp(env_int(pipelined() ? "NX_PIPELINED" : "NX_ASYNC_GPU"), 2, 4));
     g_max_replays = frames;
-    g_slot_count = std::min(kMaxSlots, frames * 2);
+    g_slot_count = g_slots_normal = std::min(kMaxSlots, frames * 2);
+    g_slots_made = std::min(kMaxSlots, frames * 3);  // frame_two_presents
     VkDevice d = vk_device();
     g_slot_pools = std::getenv("NX_CB_RESET") == nullptr;
-    for (uint32_t k = 0; k < g_slot_count; k++) {
+    for (uint32_t k = 0; k < g_slots_made; k++) {
         if (g_slot_pools) {
             VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
             pci.queueFamilyIndex = family;
@@ -622,7 +625,7 @@ VkSemaphore frame_acquire_semaphore() {  // the next slot's (frame_begin takes t
 }
 
 VkSemaphore frame_rendered_semaphore(uint32_t image) {
-    if (image >= kMaxSlots) image = kMaxSlots - 1;
+    if (image >= kMaxImages) image = kMaxImages - 1;
     if (!g_rendered[image]) {
         VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         p_vkCreateSemaphore(vk_device(), &sci, nullptr, &g_rendered[image]);
@@ -696,6 +699,13 @@ void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> w
 void frame_wait_all() {
     retire_through(g_submitted);
     for (uint32_t k = 0; k < g_slot_count; k++) janitor_wait(g_slots[k].reset_done);
+}
+
+void frame_two_presents(bool on) {
+    const uint32_t want = on ? g_slots_made : g_slots_normal;
+    if (g_current || !g_slot_count || want == g_slot_count) return;
+    frame_wait_all();
+    g_slot_count = want, g_next = 0;
 }
 
 uint64_t frame_upload_used() { return g_head - g_begin; }

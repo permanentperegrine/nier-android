@@ -456,7 +456,10 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
         uint64_t now = plat::monotonic_ns();
         frames++;
         if (now - t0 >= 1'000'000'000ull) fps = uint32_t((frames * 1'000'000'000ull + (now - t0) / 2) / (now - t0)), frames = 0, t0 = now;
-        uint32_t v = std::min<uint32_t>(fps, 99);
+        uint32_t v = std::min<uint32_t>(fps, 999);
+        if (v >= 100 && count + 1 < kOverlayMax)  // NX_FRAME_GEN: the third digit is a circle of its own, nine of the font's cells to the left
+            shapes[count++] = {0.20f - 0.0315f * th / tw, 0.05f, 0.035f, 0.0f, plat::kGlyphDigit0 + v / 100};
+        v %= 100;
         uint32_t label = (plat::kGlyphDigit0 + v / 10) | (plat::kGlyphDigit0 + v % 10) << 5;
         shapes[count++] = {0.20f, 0.05f, 0.035f, 0.0f, label};
     }

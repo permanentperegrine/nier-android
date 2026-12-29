@@ -163,7 +163,7 @@ public class Launcher extends Activity {
     static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
                     "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
-            PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
+            PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "NX_FRAME_GEN", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
                     "NX_SHOW_FPS"),
             CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_DPAD", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
@@ -597,6 +597,10 @@ public class Launcher extends Activity {
                 "Show frames in step with the screen (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado (cada fotograma en cuanto está listo)", "Activado (movimiento más uniforme; algo más de retardo en los controles)"},
                 new String[] {"Off (each frame as soon as it is ready)", "On (more even motion; slightly more input delay)"}, 0));
+        options.add(new Option("NX_FRAME_GEN", "Generación de fotogramas (experimental)",
+                "Frame generation (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivada", "Activada (de 60 a 120 imágenes por segundo en una pantalla de 120 Hz; algo más de retardo en los controles y de consumo)"},
+                new String[] {"Off", "On (60 to 120 pictures a second on a 120 Hz screen; slightly more input delay and power use)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
