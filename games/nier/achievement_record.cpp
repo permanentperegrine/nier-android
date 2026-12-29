@@ -12,10 +12,13 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <nx/runtime.h>
 
+#include "achievement_save.h"
 #include "achievement_scan.h"
+#include "gear_use.h"
 #include "item_use.h"
 #include "live_scan.h"
 #include "platform.h"
@@ -38,6 +41,7 @@ constexpr uint64_t kPlain = 0x857490;     // unlock(number)
 constexpr uint64_t kCounted = 0x857590;   // one more of what is counted for (number)
 constexpr uint64_t kObject = 0x12c5060;   // where the object's address is
 constexpr uint64_t kData = 0x12b5d10;     // where the address of the player's data is
+constexpr uint64_t kBefore = 0xc;         // the block that a save holds starts this much before it
 constexpr uint64_t kSkip = 0x12b8670;     // where the address of a word is with which, when negative, nothing is unlocked
 constexpr uint64_t kCounters = 0x304f0;   // 8 bytes in the player's data; the fish caught follow after 0x10
 
@@ -55,7 +59,7 @@ std::map<std::pair<char, uint32_t>, uint32_t> g_times;
 
 std::atomic<bool> g_want{false}, g_asked{false};
 uint8_t g_answers[kNumbers];  // written before g_asked is
-std::atomic<uint64_t> g_seen{0}, g_said{0};  // a bit for each number
+std::atomic<uint64_t> g_seen{0}, g_said{0}, g_proven{0};  // a bit for each number
 
 template <class T>
 T get(uint64_t a) {
@@ -156,6 +160,40 @@ void report_sites(Out& out) {
     out.line("sites: %zu", sites.size());
 }
 
+// The save as the game has it, and what it proves; the marks of the story when they changed, to learn which mean what.
+void look_at_save(std::vector<std::string>& say, std::vector<std::string>& last_marks) {
+    const uint64_t data = get<uint64_t>(g_main->base + kData);
+    std::vector<uint8_t> save(kSaveSize);
+    if (!data || !read_memory(data - kBefore, save.data(), save.size())) return;
+    uint32_t pods = 0;
+    for (uint32_t k = 0; k < 3; k++) pods |= uint32_t(use::has_pod(k)) << k;
+    const uint64_t is = proven(save.data(), save.size(), pods);
+    const std::string frame = "frame " + std::to_string(g_frame.load());
+    std::string s;
+    for (int k = 0; k < kNumbers; k++) s += is >> k & 1 ? '1' : '0';
+    say.push_back(frame + ": the save proves: " + s);
+    g_proven.fetch_or(is);
+    auto marks = story_marks(save.data(), save.size());
+    if (marks == last_marks) return;
+    s.clear();
+    for (const std::string& m : marks)
+        if (!std::binary_search(last_marks.begin(), last_marks.end(), m)) s += " +" + m;
+    for (const std::string& m : last_marks)
+        if (!std::binary_search(marks.begin(), marks.end(), m)) s += " -" + m;
+    say.push_back(frame + ": marks of the story:" + s);
+    last_marks = std::move(marks);
+}
+
+// A number that changes when the game has loaded or written a save: of the story's text, which it makes anew only then.
+uint64_t text_sum() {
+    const uint64_t data = get<uint64_t>(g_main->base + kData);
+    std::vector<uint64_t> w(0x30480 / 8);
+    if (!data || !read_memory(data - kBefore + 0x7c, w.data(), w.size() * 8)) return 0;
+    uint64_t sum = 0;
+    for (uint64_t v : w) sum = (sum ^ v) * 0x100000001b3ull;
+    return sum;
+}
+
 void keep_state(size_t seen, int unlocked) {
     if (FILE* f = plat::fopen_utf8(plat::data_root() + "/achievement_state.txt", "wb")) std::fprintf(f, "%zu %d", seen, unlocked), std::fclose(f);
 }
@@ -183,7 +221,12 @@ void run() {
     std::string last_answers, last_counters;
     int unlocked = -1;
     bool away = false;
-    for (;;) {
+    // The save is looked at only a while after it was loaded or written: what is earned in play comes from the listener, and must
+    // not be taken for something earned earlier.
+    int look = 4;
+    uint64_t last_sum = 0;
+    std::vector<std::string> last_marks;
+    for (unsigned turn = 0;; turn++) {
         plat::sleep_ns(500'000'000ll);
         std::vector<Event> events;
         {
@@ -210,6 +253,10 @@ void run() {
         }
         if (present)
             if (const std::string s = counters(); s != last_counters) last_counters = s, say.push_back("frame " + std::to_string(g_frame.load()) + ": counters " + s);
+        if (use::loading()) look = 4;
+        if (present && turn % 8 == 0)
+            if (const uint64_t sum = text_sum(); sum != last_sum) last_sum = sum, look = 4;
+        if (present && look > 0 && --look == 0) look_at_save(say, last_marks);
         if (say.empty()) continue;
         Out out;
         for (const std::string& s : say) out.line("%s", s.c_str());
@@ -238,7 +285,7 @@ void tick(CPU& c) {
 bool state(State& s) {
     if (!g_main) return false;
     // The answers first: what is unlocked in between is then in both, and counts as new.
-    s.said = g_said.load(), s.seen = g_seen.load();
+    s.said = g_said.load() | g_proven.load(), s.seen = g_seen.load();
     std::fill(std::begin(s.counts), std::end(s.counts), -1);
     const uint64_t data = use::player_present() ? get<uint64_t>(g_main->base + kData) : 0;
     uint8_t b[8] = {};

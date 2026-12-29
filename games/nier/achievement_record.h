@@ -17,7 +17,8 @@ void install();          // once, before the game starts
 void tick(nx::CPU& c);   // on the game's thread, in each frame of play; changes the registers
 // The functions behind the two calls, for the recording of the code (pair_record.cpp): known once the game runs.
 std::vector<uint64_t> behind();
-// For the menu: bits of the numbers unlocked in this session, of those that the game says are, and how far the counted ones are:
+// For the menu: bits of the numbers unlocked in this session, of those that the game says are or
+// that the save proves (achievement_save.h), and how far the counted ones are:
 // its 8 counters and the kinds of fish, -1 while there is no save. False: nothing is listened to. From any thread.
 struct State {
     uint64_t seen, said;
