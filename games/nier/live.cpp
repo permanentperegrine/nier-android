@@ -179,6 +179,28 @@ void find_items(bool heap) {
         log("live: item table at %s: %d items, %d slots, money %u", where(c.table.address).c_str(), c.table.used, c.table.run, c.money);
 }
 
+// The player's items where the game's own item manager has them, once someone is played: also in a new game, whose table
+// find_item_tables() does not take for one (seen in the prologue, until the first save is loaded). 0: not known.
+uint64_t managers_table() {
+    static bool played = false;
+    static uint64_t logged = 0;
+    if (!played && !(played = nier::use::player_present())) return 0;
+    const uint64_t at = nier::use::items();
+    const Range globals = module_ranges().data;
+    const bool ok = at && globals.has(at - 0x30570) && globals.has(at + kItemSlots * sizeof(Slot));
+    if (at != logged) {
+        logged = at;
+        log("live: the game's own items are at %s%s", where(at).c_str(), ok ? "" : ", not where they are expected");
+        int odd = 0;  // what keeps the table from being found by its shape
+        const std::vector<Slot> slots = ok ? read_slots(at) : std::vector<Slot>();
+        for (size_t k = 0; k < slots.size(); k++)
+            if (!slot_used(slots[k]) && !slot_empty(slots[k]) && odd++ < 6)
+                log("live: slot %zu is of another shape: %x %x %x", k, slots[k].id, slots[k].status, slots[k].count);
+        if (ok) log("live: %d of %zu slots are of another shape", odd, slots.size());
+    }
+    return ok ? at : 0;
+}
+
 // The saves the game has loaded hold tables of the same shape: players_table().
 void poll_items() {
     const Range globals = module_ranges().data;
@@ -198,6 +220,17 @@ void poll_items() {
         if (now != c.last || money != c.money) c.changes++, c.last = std::move(now), c.money = money;
         states.push_back({c.money, c.table.used, c.changes, globals.has(c.table.address)});
         valid_ones.push_back(&c);
+    }
+    if (const uint64_t at = managers_table()) {
+        std::vector<Slot> slots = read_slots(at);
+        if (slots.empty()) return;
+        const uint32_t money = money_of(at);
+        if (at != g_players) log("live: the player's items are at %s, money %u, as the game has it", where(at).c_str(), money);
+        g_players = at;
+        std::lock_guard lk(g_lock);
+        g_found = true, g_items = std::move(slots), g_money = money;
+        std::erase_if(g_tables, [](const Candidate& c) { return c.misses > 5; });
+        return;
     }
     const int k = players_table(states);
     if (k >= 0) {
@@ -242,13 +275,17 @@ void poll_quests() {
 void poll_gear() {
     std::vector<uint32_t> w((kGearTo - kGearFrom) / 4);
     Gear now;
+    uint32_t bad = 0;
     const bool ok = g_players && read_memory(g_players - 0x30570 + kGearFrom, w.data(), w.size() * 4) &&
-                    read_gear([&](uint32_t at) { return w[(at - kGearFrom) / 4]; }, now);
+                    read_gear([&](uint32_t at) { return w[(at - kGearFrom) / 4]; }, now, &bad);
     uint32_t kind = 0, set = 2, out = 3;
     const uint64_t player = nier::use::player();
     const int who = player && read_memory(player + nier::use::kEntityKind, &kind, 4) && read_memory(player + nier::use::kSetInUse, &set, 4) ? nier::use::sets_of(kind) : -1;
     if (who < 0 || !read_memory(player + nier::use::kPodOut, &out, 4) || out > 3) out = 3;
-    static int logged = 0;
+    static int logged = 0, bads = 0;
+    static uint32_t last_bad = 0;
+    if (bad && bad != last_bad && bads++ < 20) log("live: gear: not as expected at +%x: %x", bad, w[(bad - kGearFrom) / 4]);
+    last_bad = bad;
     std::lock_guard lk(g_lock);
     if (ok == g_gear_found && now == g_gear && who == g_who && set == g_set && out == g_pod_out) return;
     if (logged++ < 200) {
@@ -463,7 +500,7 @@ void learn_use() {
     auto counts = [&] {
         std::map<uint32_t, uint32_t> n;
         for (const Slot& s : read_slots(from))
-            if (slot_used(s)) n[s.id] += s.count;
+            if (slot_held(s)) n[s.id] += s.count;
         return n;
     };
     const auto before = counts();
@@ -1337,6 +1374,7 @@ void run() {
     log("live: started, %llu MB of memory in %zu ranges", (unsigned long long)(heap_bytes() >> 20), heap_ranges().size());
     int turn = 0, next_scan = 1, scan_gap = 600;  // turns of 0.2 s
     bool named = false;
+    int name_again = 0, name_tries = 0;  // turns; the texts may not be loaded yet when the first items are there
     for (;;) {
         int command = 0;
         {
@@ -1359,7 +1397,7 @@ void run() {
             status("Looking for your items");
             find_items(true);
             named = false;
-            status(g_tables.empty() ? "No items found. Load a save first" : "");
+            status(g_tables.empty() && !g_players ? "No items found. Load a save first" : "");
         }
         if (turn++ % 3) continue;
         poll_items();
@@ -1374,12 +1412,13 @@ void run() {
         const bool sure = globals >= 2;  // the save's and the player's
         if (!sure && turn % (g_tables.empty() ? 15 : 30) == 1) find_items(false);
         if (!sure && turn >= next_scan) {
-            find_items(true);
+            if (!managers_table()) find_items(true);
             if (g_names.empty()) named = false;  // the names may have been loaded since
             next_scan = turn + scan_gap, scan_gap = std::min(scan_gap * 2, 3000);
         }
-        if (!g_tables.empty() && !named) {
-            named = true;
+        if (named && g_names.empty() && turn >= name_again && name_tries < 8) named = false, name_tries++;
+        if ((!g_tables.empty() || g_players) && !named) {
+            named = true, name_again = turn + 150;
             std::string how = "the game's texts";
             auto texts = find_text_tables(everything(), 200000);
             auto names = item_titles(texts);
@@ -1424,7 +1463,7 @@ std::string text_state() {
     s += "money\t" + std::to_string(g_money) + "\n";
     std::vector<Slot> sorted;
     for (const Slot& i : g_items)
-        if (slot_used(i)) sorted.push_back(i);
+        if (slot_held(i)) sorted.push_back(i);
     std::stable_sort(sorted.begin(), sorted.end(), [](const Slot& a, const Slot& b) {
         return std::pair(item_kind(a.id), a.id) < std::pair(item_kind(b.id), b.id);
     });
@@ -1498,7 +1537,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_command(JNIEnv*
 extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_use(JNIEnv*, jclass, jint id) {
     std::lock_guard lk(nx::g_lock);
     for (const auto& i : nx::g_items)
-        if (nx::slot_used(i) && i.id == uint32_t(id) && i.count > 0 && nx::usable(i.id)) return nier::use::request(i.id);
+        if (nx::slot_held(i) && i.id == uint32_t(id) && nx::usable(i.id)) return nier::use::request(i.id);
 }
 
 // Puts a weapon in a set or takes another set or loadout: what and the numbers as in gear_use.h.

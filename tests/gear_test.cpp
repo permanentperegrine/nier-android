@@ -50,6 +50,11 @@ int main() {
     check(!g.pod[0] && !g.pod[1], "no program is none");
     at(0x38734) = 1, at(0x3873c) = 24;
     check(read_gear(word, g) && g.pod[0] == 2001 && g.pod[1] == 0 && g.pod[2] == 2024, "the pods' programs");
+    check(!refused(0x31dfc, 0) && !refused(0x38738, kNone) && !refused(0x324b4, kNone), "words that a new game has not written yet are not refused");
+    uint32_t bad = 0;
+    at(0x324b4) = 3;
+    check(!read_gear(word, g, &bad) && bad == 0x324b4, "where it is not as expected");
+    at(0x324b4) = 1;
     check(refused(0x38738, 2001), "an item's number is not a program's");
 
     std::printf("%d failed\n", g_failed);

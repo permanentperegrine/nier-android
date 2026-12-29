@@ -47,8 +47,8 @@ constexpr uint32_t kGearFrom = 0x31d70, kGearTo = 0x38740;
 constexpr uint32_t kFirstProgram = 2000;  // a pod's word has a program's number without this
 
 // `word` gives the 32 bits at an offset between kGearFrom and kGearTo. False when anything there is not as expected: then
-// it is another version's block, or none.
-bool read_gear(const std::function<uint32_t(uint32_t)>& word, Gear& out);
+// it is another version's block, or none. `bad`: the offset of what was not.
+bool read_gear(const std::function<uint32_t(uint32_t)>& word, Gear& out, uint32_t* bad = nullptr);
 
 // The number in the key of a weapon's (CORE_WP_NAME_1070), a program's (CORE_ACT_SKILL_NAME_01) and a chip's name
 // (CORE_PSV_SKILL_NAME_338).

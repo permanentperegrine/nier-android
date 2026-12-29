@@ -40,6 +40,10 @@ int main() {
     check(t.size() == 1 && t[0].run == 512 && t[0].used == 57, "many items, one table");
     check(read_slots(t.at(0).address)[3].count == 7, "their counts");
 
+    // Without the shape a scan looks for, as the prologue's: what the game itself takes for an item.
+    check(slot_held({0, 0, 3}) && slot_held({160, 0x00030000, 1}) && slot_held({5, kSlotUsed, 99}), "items whatever the other word is");
+    check(!slot_held({kNone, kNone, 0}) && !slot_held({kNone, kSlotUsed, 1}) && !slot_held({0, 0, 0}) && !slot_held({5, kSlotUsed, kNone}), "no items");
+
     // Unmapped pages in the middle.
     munmap(m + (40 << 20), 1 << 16);
     check(find_item_tables(all).size() == 1, "a hole in the memory does not matter");
