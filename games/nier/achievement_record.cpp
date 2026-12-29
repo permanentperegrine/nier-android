@@ -55,6 +55,7 @@ std::map<std::pair<char, uint32_t>, uint32_t> g_times;
 
 std::atomic<bool> g_want{false}, g_asked{false};
 uint8_t g_answers[kNumbers];  // written before g_asked is
+std::atomic<uint64_t> g_seen{0}, g_said{0};  // a bit for each number
 
 template <class T>
 T get(uint64_t a) {
@@ -75,6 +76,7 @@ void unlock_hook(CPU& c) {
     const uint32_t number = uint32_t(c.x[2]);
     const uint64_t from = c.x[30];
     call(c, g_unlock);
+    if (number < uint32_t(kNumbers)) g_seen.fetch_or(uint64_t(1) << number);
     note('u', number, from, uint32_t(c.x[0]));
 }
 void plain_hook(CPU& c) {
@@ -122,14 +124,18 @@ uint64_t platform_object() {
     return object ? get<uint64_t>(object + 0x50) : 0;
 }
 
+int kinds_of_fish(uint64_t data) {
+    const uint32_t fish[2] = {get<uint32_t>(data + kCounters + 0x10), get<uint32_t>(data + kCounters + 0x14)};
+    return __builtin_popcount(fish[0]) + __builtin_popcount(fish[1] & 0xffe00000u);
+}
+
 std::string counters() {
     uint8_t b[8] = {};
     const uint64_t data = get<uint64_t>(g_main->base + kData);
     if (!data || !read_memory(data + kCounters, b, sizeof b)) return "not known";
     std::string s;
     for (uint8_t v : b) s += (s.empty() ? "" : " ") + std::to_string(v);
-    const uint32_t fish[2] = {get<uint32_t>(data + kCounters + 0x10), get<uint32_t>(data + kCounters + 0x14)};
-    return s + ", kinds of fish " + std::to_string(__builtin_popcount(fish[0]) + __builtin_popcount(fish[1] & 0xffe00000u));
+    return s + ", kinds of fish " + std::to_string(kinds_of_fish(data));
 }
 
 // Every place in the code that unlocks one: whether the listener misses any, and where the story's are.
@@ -218,12 +224,28 @@ void tick(CPU& c) {
     const uint64_t object = ld<uint64_t>(g_main->base + kObject);
     if (!object) return;
     g_want = false;
+    uint64_t said = 0;
     for (int k = 0; k < kNumbers; k++) {
         c.x[0] = object, c.x[1] = 0, c.x[2] = uint64_t(k);
         call(c, g_main->base + kAsk);
         g_answers[k] = uint32_t(c.x[0]) != 0;
+        said |= uint64_t(g_answers[k]) << k;
     }
+    g_said = said;
     g_asked = true;
+}
+
+bool state(State& s) {
+    if (!g_main) return false;
+    // The answers first: what is unlocked in between is then in both, and counts as new.
+    s.said = g_said.load(), s.seen = g_seen.load();
+    std::fill(std::begin(s.counts), std::end(s.counts), -1);
+    const uint64_t data = use::player_present() ? get<uint64_t>(g_main->base + kData) : 0;
+    uint8_t b[8] = {};
+    if (!data || !read_memory(data + kCounters, b, sizeof b)) return true;
+    std::copy(std::begin(b), std::end(b), s.counts);
+    s.counts[8] = kinds_of_fish(data);
+    return true;
 }
 
 std::vector<uint64_t> behind() {

@@ -43,6 +43,7 @@
 #include "map_store.h"
 #include "marker_quest.h"
 #include "menu_symbols.h"
+#include "achievement_record.h"
 #include "movie_rate.h"
 #include "nvn/nvn_frame_rows.h"
 #include "nvn/nvn_live_settings.h"
@@ -1595,6 +1596,20 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_io_github_nierrecomp_Live_symbols(J
     jbyteArray out = env->NewByteArray(jsize(p.ink.size()));
     if (out) env->SetByteArrayRegion(out, 0, jsize(p.ink.size()), reinterpret_cast<const jbyte*>(p.ink.data()));
     return out;
+}
+
+// Live.achievementsNow(): the two sets of bits, each as two ints, the lower ones first, and the counters.
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_achievements(JNIEnv* env, jclass, jintArray out) {
+#if defined(NX_PUBLIC)
+    return JNI_FALSE;  // nothing listens in it yet
+#else
+    nier::achievements::State s;
+    if (!nier::achievements::state(s) || env->GetArrayLength(out) < 13) return JNI_FALSE;
+    jint v[13] = {jint(s.seen), jint(s.seen >> 32), jint(s.said), jint(s.said >> 32)};
+    std::copy(std::begin(s.counts), std::end(s.counts), v + 4);
+    env->SetIntArrayRegion(out, 0, 13, v);
+    return JNI_TRUE;
+#endif
 }
 
 // The minimap, enlarged for the panel: 0 when it is what the panel has (`last`, an earlier answer), else its number.

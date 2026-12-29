@@ -935,17 +935,20 @@ void hide_system_bars(JNIEnv* env, jobject activity) {
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
-constexpr char kHideBars = 1, kEdgeMenu = 2;
+constexpr char kHideBars = 1, kEdgeMenu = 2, kTopMenu = 3;
 
 int on_ui_request(int fd, int, void*) {
     char buf[16];
-    bool menu = false;
-    for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) menu |= std::find(buf, buf + n, kEdgeMenu) != buf + n;
+    bool menu = false, top = false;
+    for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) {
+        menu |= std::find(buf, buf + n, kEdgeMenu) != buf + n;
+        top |= std::find(buf, buf + n, kTopMenu) != buf + n;
+    }
     if (!g_activity) return 1;
     JNIEnv* env = g_activity->env;
     hide_system_bars(env, g_activity->clazz);  // the swipe may have shown them too
-    if (menu) {
-        jmethodID m = env->GetMethodID(env->GetObjectClass(g_activity->clazz), "onEdgeSwipe", "()V");
+    if (menu || top) {
+        jmethodID m = env->GetMethodID(env->GetObjectClass(g_activity->clazz), menu ? "onEdgeSwipe" : "onTopSwipe", "()V");
         if (m) env->CallVoidMethod(g_activity->clazz, m);
         if (env->ExceptionCheck()) env->ExceptionDescribe(), env->ExceptionClear();
     }
@@ -960,8 +963,8 @@ void request_immersive() {
 }  // namespace
 
 namespace nx::plat {
-void open_edge_menu() {
-    const char c = kEdgeMenu;
+void open_edge_menu(bool top) {
+    const char c = top ? kTopMenu : kEdgeMenu;
     if (g_ui_pipe[1] >= 0) (void)write(g_ui_pipe[1], &c, 1);
 }
 

@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The port's settings during play, on a swipe from the right edge of the screen or on Back (GameActivity): a panel at the
+ * The port's settings during play, on a swipe from the right edge of the screen or from the strip at its top (TopMenu): a panel at the
  * right of the game's screen, in the look of the launcher (MenuLook) and with its tabs. The first tab has what is changed most
  * during play. Touching a setting shows its choices below it; those that do not change at once (runtime nvn_live_settings.h)
  * come after the others and say so. They go into config.txt as from the launcher. The performance tests, one tap for each and only
@@ -40,9 +40,10 @@ final class GameMenu extends FrameLayout {
             "NX_NIER_MIN_SCALE", "NX_SHADOWS", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
     private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, Launcher.PERFORMANCE, Launcher.CONTROLS,
             Launcher.SECOND_SCREEN, Launcher.GAME};
-    private static final float WIDE = 372, LOW = 450;  // dp: the panel, and a screen that has less room than others
+    static final float WIDE = 372;
+    private static final float LOW = 450;  // dp: WIDE is the panel, LOW a screen that has less room than others
 
-    private final Runnable close, launcher;
+    private final Runnable close, launcher, sample;
     private final MenuLook.TabRows tabs;
     private final MenuLook.Title title;
     private final LinearLayout list;
@@ -60,11 +61,12 @@ final class GameMenu extends FrameLayout {
     private boolean leaving;    // the launcher was asked for once
     private static boolean exporting;
 
-    /** @param width of the game's screen in pixels, @param height as well */
-    GameMenu(Context c, int width, int height, Runnable close, Runnable launcher) {
+    /** @param width of the game's screen in pixels, @param height of what the panel has, @param sample shows an achievement that is none */
+    GameMenu(Context c, int width, int height, Runnable close, Runnable launcher, Runnable sample) {
         super(scaled(c, width, height));
         this.close = close;
         this.launcher = launcher;
+        this.sample = sample;
         c = getContext();
         setClickable(true);  // nothing behind it gets a touch
         boolean low = height < px(LOW);
@@ -131,7 +133,7 @@ final class GameMenu extends FrameLayout {
     int wide() { return px(WIDE); }
 
     // As large as the launcher, but smaller where the panel would take much more than two fifths of the screen, or where it is very low.
-    private static Context scaled(Context c, int width, int height) {
+    static Context scaled(Context c, int width, int height) {
         float unit = MenuLook.unit(c), by = Math.min(width * 0.41f / WIDE, height / 400f) / unit;
         if (by >= 1) return c;
         android.content.res.Configuration to = new android.content.res.Configuration(c.getResources().getConfiguration());
@@ -300,6 +302,14 @@ final class GameMenu extends FrameLayout {
         String pair = Release.PUBLIC ? "" : pairState();
         if (!pair.isEmpty()) list.addView(MenuLook.text(getContext(), pair, 12, INK), across(0, 0, 0, 4));
         if (!Release.PUBLIC) list.addView(MenuLook.text(getContext(), achievementState(), 12, INK), across(0, 0, 0, 4));
+        if (Release.PUBLIC) return;
+        MenuLook.Bar s = new MenuLook.Bar(getContext(), MenuLook.Bar.BUTTON, 14, 32);
+        s.set(t("Mostrar un aviso de ejemplo", "Show a sample popup"), "");
+        s.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) { sample.run(); }
+        });
+        list.addView(s, across(0, 0, 0, 4));
     }
 
     // What the test of the achievements has seen so far (achievement_record.cpp). Only how many: their names tell the story.

@@ -71,8 +71,8 @@ import java.util.Map;
  *               turned on once by themselves, but for what the player changed
  *   debug  DEBUG_TOOLS=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default, and
  *               then no performance test runs
- *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
- *               A swipe from the right edge of the screen opens that menu either way
+ *   back button what Back does in the game: the port's menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
+ *               Swipes from the top edge (that menu) and the right one (its settings) work either way
  *   d-pad during play  the game's shortcuts (NX_DPAD=0, default) or the camera's distance and the pod's fire (1: dpad.h)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
@@ -517,9 +517,9 @@ public class Launcher extends Activity {
                 new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},
                 new String[] {"Shown", "Hidden (while the second screen shows it)"}, 1));
         options.add(new Option("NX_BACK_MENU", "Botón Atrás en el juego", "Back button in the game", new String[] {"1", "0"},
-                new String[] {"Menú de ajustes (Atrás abre estos ajustes durante la partida)",
+                new String[] {"Menú de logros y ajustes (Atrás lo abre durante la partida)",
                     "Botón menos (Atrás abre el menú de atajos del juego. Deslizar desde el borde derecho sigue abriendo estos ajustes)"},
-                new String[] {"Settings menu (Back opens these settings while you play)",
+                new String[] {"Achievements and settings (Back opens their menu while you play)",
                     "Minus button (Back opens the game's shortcut menu. A swipe from the right edge still opens these settings)"}, 0));
         options.add(new Option("NX_DPAD", "Cruceta durante la partida", "D-pad while you play", new String[] {"0", "1"},
                 new String[] {"La del juego (normal)", "Cámara y disparo del pod (arriba: acerca la cámara; abajo: la aleja; derecha: el pod dispara sin parar, sí o no)"},

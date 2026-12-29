@@ -9,6 +9,6 @@ namespace nx::plat {
 
 ANativeWindow* android_window();                   // platform_android.cpp: the current window, or null
 int32_t on_input(android_app*, AInputEvent* e);    // platform_android_input.cpp: the glue's input callback
-void open_edge_menu();                             // platform_android.cpp: calls the activity's onEdgeSwipe, on its thread
+void open_edge_menu(bool top);                     // platform_android.cpp: calls the activity's onEdgeSwipe or onTopSwipe, on its thread
 
 }  // namespace nx::plat

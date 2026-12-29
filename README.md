@@ -122,11 +122,11 @@ one there to restore it. They are ZIP files in `Internal storage/NieR Automata/u
 chose a value yourself. The launcher still shows after a crash or a start that did not get into the game. To get back to it for saves,
 mods, the GPU driver or the game's files, press **Open the launcher** in the menu below, which has this setting too.
 
-During play, **swipe in from the right edge of the screen** or press **Back** to open these settings in a panel
-at the side of the game's screen, while the game goes on. It has the launcher's tabs, and a first one, **Quick**, with what is changed most during play. Touch a setting to see its choices. In each tab, those that change at once come first,
+During play, press **Back** or **swipe down from the top edge of the screen** for a strip with two tabs, **Achievements** and **Settings**.
+A **swipe in from the right edge** goes straight to the settings. They open in a panel at the side of the game's screen, while the game goes on. It has the launcher's tabs, and a first one, **Quick**, with what is changed most during play. Touch a setting to see its choices. In each tab, those that change at once come first,
 the others are below "From the next start of the game". The logs can be exported to Download from **Game and app**. If your
 controller has no minus button, set **Back button in the game** to **Minus button**: Back then opens the game's shortcut menu, and the
-swipe from the right edge still opens these settings.
+two swipes still work.
 
 **D-pad while you play** (in **Controls**, off by default) gives the d-pad other uses, for those who have its shortcuts on the second screen:
 up brings the camera closer, down moves it further away, and right keeps the pod firing until you press it again. In menus the d-pad works as always.

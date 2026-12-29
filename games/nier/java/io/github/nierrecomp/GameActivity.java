@@ -46,7 +46,12 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             } else clock.postDelayed(this, 1000);
         }
     };
-    private android.app.Dialog menu;  // the settings, on the game's own screen
+    private android.app.Dialog strip, panel;  // the menu, and what is open at the right: from one of its tabs or by a swipe
+    private TopMenu top;                      // in the strip
+    private AchievementMenu list;             // in the panel, null: the settings are
+    private int shown;                        // the tab that the panel is of
+    private Achievements achievements;
+    private final int[] told = new int[13];   // Live.achievementsNow()
 
     private File romfs;  // the game's files, on internal storage or a card
 
@@ -99,6 +104,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         }
         super.onCreate(state);
         alive = loaded = true;
+        achievements = new Achievements(Launcher.dataDir());
+        java.util.Arrays.fill(told, 4, told.length, -1);
         if (card) registerReceiver(cardGone, GameStorage.changes());
         Live.load();
         keepRightEdge();
@@ -111,6 +118,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         super.onStart();
         started = true;
         if (good < RUNS) clock.postDelayed(watch, 1000);
+        clock.postDelayed(listen, 1000);
         power = new PowerSampler(this);
         saves = new SaveBackups.Watcher(new SaveBackups(new File(Launcher.dataDir(), "user")), new SaveBackups.Told() {
             @Override
@@ -133,6 +141,11 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         saves = null;
         if (displays != null) displays.unregisterDisplayListener(this);
         close();
+        clock.removeCallbacks(listen);
+        clock.removeCallbacks(sayNext);
+        sayings.clear();
+        dismiss(popup);
+        popup = null;
         closeMenu();
         super.onStop();
     }
@@ -146,7 +159,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     }
 
     /**
-     * Back shows the settings and hides them again. The runtime sees every key first and only leaves this one to us. The
+     * Back shows the menu (TopMenu) and hides it again, with what was opened from it. The runtime sees every key first and only leaves this one to us. The
      * game goes on, and keeps the controller: the menu is for the fingers. On the game's screen, so that it is there on every
      * device.
      */
@@ -160,10 +173,13 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
 
     private long swiped = -1000;
 
-    /** From the runtime, which gets the touches (edge_swipe.h): a finger came in from the right edge. It only opens. */
+    /** From the runtime, which gets the touches (edge_swipe.h): a finger came in from the right edge. Straight to the settings, without the strip. */
     void onEdgeSwipe() {
         swiped = android.os.SystemClock.uptimeMillis();
-        if (started && menu == null) toggleMenu();
+        if (!started || panel != null) return;
+        closeMenu();
+        View game = getWindow().getDecorView();
+        settings(game.getWidth(), game.getHeight());
     }
 
     // Android's own Back gesture is at both edges. The right one is for the menu, so that it opens there even where Back is
@@ -179,39 +195,156 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         });
     }
 
-    void toggleMenu() {
-        if (menu != null) {
-            closeMenu();
+    // Back: the menu, or away with all of it.
+    private void toggleMenu() {
+        if (strip != null || panel != null) closeMenu();
+        else openStrip();
+    }
+
+    /** From the runtime, as onEdgeSwipe: a finger came in from the top edge. */
+    void onTopSwipe() {
+        if (started && strip == null && panel == null) openStrip();
+    }
+
+    private void openStrip() {
+        View game = getWindow().getDecorView();
+        top = new TopMenu(this, game.getWidth(), game.getHeight(), new TopMenu.Opener() {
+            @Override
+            public void open(int tab) { openTab(tab, -1); }
+        }, closer);
+        top.mark(-1);
+        top.earned(achievements.count());
+        strip = window(top, WindowManager.LayoutParams.MATCH_PARENT, top.high(), Gravity.TOP | Gravity.START);
+    }
+
+    // Below the strip. Another touch on the tab that is open closes it again.
+    private void openTab(int tab, int number) {
+        boolean again = panel != null && shown == tab && number < 0;
+        closePanel();
+        top.mark(again ? -1 : tab);
+        if (again) return;
+        View game = getWindow().getDecorView();
+        int width = game.getWidth(), height = game.getHeight() - top.high();
+        shown = tab;
+        if (tab == TopMenu.SETTINGS) {
+            settings(width, height);
             return;
         }
-        android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
-        View game = getWindow().getDecorView();
-        GameMenu content = new GameMenu(this, game.getWidth(), game.getHeight(), new Runnable() {
-            @Override
-            public void run() { closeMenu(); }
-        }, new Runnable() {
+        list = new AchievementMenu(this, width, height, achievements, java.util.Arrays.copyOfRange(told, 4, told.length));
+        if (number >= 0) list.show(number);
+        panel = window(list, list.wide(), height, Gravity.BOTTOM | Gravity.END);
+    }
+
+    private void settings(int width, int height) {
+        GameMenu content = new GameMenu(this, width, height, closer, new Runnable() {
             @Override
             public void run() { showLauncher(); }
+        }, new Runnable() {
+            @Override
+            public void run() { say(Lang.t("Logro conseguido", "Achievement earned"), "Paper Lantern", -1); }
         });
+        panel = window(content, content.wide(), height, Gravity.BOTTOM | Gravity.END);
+    }
+
+    private final Runnable closer = new Runnable() {
+        @Override
+        public void run() { closeMenu(); }
+    };
+
+    // Over the game, which keeps the controller and every touch beside it.
+    private android.app.Dialog window(View content, int width, int height, int where) {
+        android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
         d.setContentView(content);
         d.setCancelable(false);
         Window w = d.getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-        w.setLayout(content.wide(), WindowManager.LayoutParams.MATCH_PARENT);
-        w.setGravity(Gravity.TOP | Gravity.END);
+        w.setLayout(width, height);
+        w.setGravity(where);
         d.show();
-        menu = d;
+        return d;
     }
 
-    private void closeMenu() {
-        if (menu == null) return;
+    private static void dismiss(android.app.Dialog d) {
+        if (d == null) return;
         try {
-            menu.dismiss();
+            d.dismiss();
         } catch (RuntimeException e) {
             Log.w(TAG, "menu: dismiss", e);
         }
-        menu = null;
+    }
+
+    private void closePanel() {
+        dismiss(panel);
+        panel = null;
+        list = null;
+    }
+
+    private void closeMenu() {
+        closePanel();
+        dismiss(strip);
+        strip = null;
+        top = null;
+    }
+
+    // ---- the achievements: once a second, what the game did with them ----
+
+    private final Runnable listen = new Runnable() {
+        @Override
+        public void run() {
+            if (!started) return;
+            clock.postDelayed(this, 1000);
+            if (!Live.achievementsNow(told)) return;
+            int[] earlier = {0};
+            java.util.List<Achievements.One> fresh = achievements.add(bits(told[0], told[1]), bits(told[2], told[3]), System.currentTimeMillis(), earlier);
+            if (earlier[0] > 0) say(Lang.t("Logros conseguidos antes", "Achievements earned earlier"), String.valueOf(earlier[0]), -1);
+            for (Achievements.One a : fresh) say(Lang.t("Logro conseguido", "Achievement earned"), a.name, a.number);
+            if (fresh.isEmpty() && earlier[0] == 0) return;
+            if (top != null) top.earned(achievements.count());
+            if (list != null) list.again();
+        }
+    };
+
+    private static long bits(int low, int high) { return low & 0xffffffffL | (long) high << 32; }
+
+    private final java.util.ArrayDeque<Object[]> sayings = new java.util.ArrayDeque<>();  // those that wait for the one that is shown
+    private android.app.Dialog popup;
+
+    /** @param number the one that a touch shows in the list, -1: only the list */
+    private void say(String above, String name, int number) {
+        sayings.add(new Object[] {above, name, number});
+        if (popup == null) sayNext();
+    }
+
+    private final Runnable sayNext = new Runnable() {
+        @Override
+        public void run() { sayNext(); }
+    };
+
+    private void sayNext() {
+        clock.removeCallbacks(sayNext);
+        dismiss(popup);
+        popup = null;
+        final Object[] s = sayings.poll();
+        if (s == null || !started) return;
+        View game = getWindow().getDecorView();
+        AchievementPopup v = new AchievementPopup(this, game.getWidth(), game.getHeight(), (String) s[0], (String) s[1]);
+        v.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                sayNext();
+                closeMenu();
+                openStrip();
+                openTab(TopMenu.ACHIEVEMENTS, (Integer) s[2]);
+            }
+        });
+        popup = window(v, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+        WindowManager.LayoutParams at = popup.getWindow().getAttributes();
+        float u = MenuLook.unit(v.getContext());
+        at.x = Math.round(20 * u);
+        at.y = Math.round(24 * u);
+        popup.getWindow().setAttributes(at);
+        clock.postDelayed(sayNext, AchievementPopup.TIME);
     }
 
     /** The display for the panel: one Android offers for presentations, else any other than the game's own. */
