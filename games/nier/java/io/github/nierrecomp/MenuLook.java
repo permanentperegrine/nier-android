@@ -354,6 +354,42 @@ final class MenuLook {
         }
     }
 
+    /** An achievement's picture: a star on ink, or the crossed box that the game's menu has for what is not there. */
+    static final class Medal extends View {
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final boolean earned;
+
+        Medal(Context c, boolean earned) {
+            super(c);
+            this.earned = earned;
+            pen.setStyle(Paint.Style.STROKE);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), in = w * 0.012f;
+            pen.setStrokeWidth(w * (earned ? 0.045f : 0.02f));
+            pen.setColor(earned ? PAPER : INK);
+            if (!earned) {
+                c.drawColor(BAR);
+                c.drawRect(in, in, w - in, w - in, pen);
+                c.drawLine(0, 0, w, w, pen);
+                c.drawLine(w, 0, 0, w, pen);
+                return;
+            }
+            c.drawColor(INK);
+            for (float r : new float[] {0.34f, 0.15f}) {
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(w / 2, w * (0.5f - r));
+                p.lineTo(w * (0.5f + r), w / 2);
+                p.lineTo(w / 2, w * (0.5f + r));
+                p.lineTo(w * (0.5f - r), w / 2);
+                p.close();
+                c.drawPath(p, pen);
+            }
+        }
+    }
+
     /**
      * A bar with a name and, at its right, a value: a setting, one of its choices or a button. Around the bar there is room for the
      * two thin lines of the one that is selected.
@@ -365,6 +401,7 @@ final class MenuLook {
         private final float u;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final TextView name, value;
+        boolean hollow;  // the square, also when it is not a choice
 
         /** below: the value goes under the name, smaller. */
         Bar(Context c, int kind, float sp, float high) {
@@ -471,7 +508,7 @@ final class MenuLook {
                 c.drawPath(p, fill);
                 return;
             }
-            if (kind == CHOICE && !isSelected()) {
+            if (hollow || kind == CHOICE && !isSelected()) {
                 fill.setStyle(Paint.Style.STROKE);
                 fill.setStrokeWidth(1.5f * u);
                 float in = 0.75f * u;

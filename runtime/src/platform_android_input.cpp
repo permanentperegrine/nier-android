@@ -78,7 +78,7 @@ constexpr uint64_t kMinHoldNs = 25'000'000;
 void release_touch(const Touch& t, uint64_t now) {
     if (t.button && now < t.down_ns + kMinHoldNs) g_latched.push_back({t.button, t.down_ns + kMinHoldNs});
 }
-EdgeSwipe g_edge;
+EdgeSwipe g_edge, g_top_edge(EdgeSwipe::kTop);
 float g_w = 1, g_h = 1;
 bool g_gamepad = false;  // the last input came from a controller: the drawn touch controls hide
 uint64_t g_last_touch_ns = 0;  // the drawn controls dim after kTouchIdleNs without a touch
@@ -201,7 +201,7 @@ void begin_touch(int32_t id, float x, float y, uint64_t now) {
     }
 }
 
-// NX_EDGE_MENU=1 (set by the activities that have a menu): a swipe from the right edge opens it, also without touch
+// NX_EDGE_MENU=1 (set by the activities that have a menu): a swipe from the right or the top edge opens it, also without touch
 // controls. A button that the player has moved there keeps its touches. Whether the finger is not the game's for now.
 bool edge_touch(const AInputEvent* e, int32_t kind, size_t index, uint64_t now) {
     static const bool on = [] {
@@ -210,25 +210,28 @@ bool edge_touch(const AInputEvent* e, int32_t kind, size_t index, uint64_t now) 
     }();
     if (!on) return false;
     if (kind == AMOTION_EVENT_ACTION_DOWN || kind == AMOTION_EVENT_ACTION_POINTER_DOWN) {
-        if (kind == AMOTION_EVENT_ACTION_DOWN) g_edge.clear();
+        if (kind == AMOTION_EVENT_ACTION_DOWN) g_edge.clear(), g_top_edge.clear();
         const float x = AMotionEvent_getX(e, index), y = AMotionEvent_getY(e, index);
         size_t drawn = 0;
         touch_buttons(drawn);
         if (touch_enabled() && drawn && touch_hit(x / g_w, y / g_h, g_w / g_h)) return false;
-        return g_edge.down(AMotionEvent_getPointerId(e, index), x, y, g_w, g_h, now);
+        const int32_t id = AMotionEvent_getPointerId(e, index);
+        return g_edge.down(id, x, y, g_w, g_h, now) || g_top_edge.down(id, x, y, g_w, g_h, now);
     }
     if (kind == AMOTION_EVENT_ACTION_MOVE) {
         for (size_t k = 0; k < AMotionEvent_getPointerCount(e); k++) {
             const float x = AMotionEvent_getX(e, k), y = AMotionEvent_getY(e, k);
             const int32_t id = AMotionEvent_getPointerId(e, k);
-            const EdgeSwipe::Result r = g_edge.move(id, x, y, now);
-            if (r == EdgeSwipe::kSwipe) open_edge_menu();
-            if (r == EdgeSwipe::kOrdinary && touch_enabled()) begin_touch(id, x, y, now);
+            for (EdgeSwipe* edge : {&g_edge, &g_top_edge}) {
+                const EdgeSwipe::Result r = edge->move(id, x, y, now);
+                if (r == EdgeSwipe::kSwipe) open_edge_menu(edge == &g_top_edge);
+                if (r == EdgeSwipe::kOrdinary && touch_enabled()) begin_touch(id, x, y, now);
+            }
         }
     } else if (kind == AMOTION_EVENT_ACTION_POINTER_UP) {
-        g_edge.up(AMotionEvent_getPointerId(e, index));
+        g_edge.up(AMotionEvent_getPointerId(e, index)), g_top_edge.up(AMotionEvent_getPointerId(e, index));
     } else if (kind == AMOTION_EVENT_ACTION_UP || kind == AMOTION_EVENT_ACTION_CANCEL) {
-        g_edge.clear();
+        g_edge.clear(), g_top_edge.clear();
     }
     return false;
 }

@@ -41,6 +41,8 @@ final class Live {
 
     private static native byte[] symbols();
 
+    private static native boolean achievements(int[] out);
+
     private static native int minimap(int last, int[] pixels, int[] size);
 
     private static native int map(float[] quads, long[] ids);
@@ -125,6 +127,12 @@ final class Live {
 
     /** The menu's symbols for TabSymbols, null until the game has shown its minimap or its menu. From one thread at a time. */
     static byte[] menuSymbols() { return loaded ? symbols() : null; }
+
+    /**
+     * What the game did with its achievements in this session (achievement_record.h): bits of those unlocked (out[0] and out[1], the
+     * higher ones) and of those that it says are (out[2], out[3]), then its counters, -1: not known. False: nothing to tell.
+     */
+    static boolean achievementsNow(int[] out) { return loaded && achievements(out); }
 
     /** Has the game use one of the player's items; what became of it is in the next states. */
     static void useItem(int id) { if (loaded) use(id); }

@@ -1,4 +1,4 @@
-// The swipe from the right edge (edge_swipe.h) and the touches there that are none.
+// The swipes from the right and the top edge (edge_swipe.h) and the touches there that are none.
 #include <cstdio>
 #include <cstdlib>
 
@@ -33,5 +33,15 @@ int main() {
     check(s.move(0, 2000, 600, 60 * ms) == EdgeSwipe::kNotOurs, "stays the game's");
     check(s.down(0, 2330, 500, w, h, 0), "again");
     check(s.move(0, 2325, 500, 500 * ms) == EdgeSwipe::kOrdinary, "a thumb that rests there");
+
+    EdgeSwipe t(EdgeSwipe::kTop);
+    check(!t.down(0, 1000, 200, w, h, 0), "not at the top");
+    check(!t.down(0, 2330, 500, w, h, 0), "the right edge is not the top");
+    check(t.down(1, 1000, 5, w, h, 0), "at the top");
+    check(t.move(1, 1010, 60, 30 * ms) == EdgeSwipe::kWaiting, "on its way down");
+    check(t.move(1, 1020, 140, 60 * ms) == EdgeSwipe::kSwipe, "far enough down");
+    t.up(1);
+    check(t.down(1, 1000, 5, w, h, 0), "at the top again");
+    check(t.move(1, 1200, 10, 50 * ms) == EdgeSwipe::kOrdinary, "along the top");
     std::printf("edge swipe: ok\n");
 }
