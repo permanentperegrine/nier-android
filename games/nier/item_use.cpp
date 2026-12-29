@@ -6,6 +6,7 @@
 
 #include <nx/runtime.h>
 
+#include "achievement_record.h"
 #include "dpad.h"
 #include "gear_use.h"
 #include "live_scan.h"
@@ -79,6 +80,9 @@ void tick_hook(CPU& c) {
     }
     const uint64_t returned = c.x[0];
     play_sounds(c);
+#if !defined(NX_PUBLIC)
+    achievements::tick(c);
+#endif
     c.x[0] = returned;
     if (!g_waiting.load(std::memory_order_relaxed)) return;
     uint32_t id;

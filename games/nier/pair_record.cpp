@@ -20,6 +20,7 @@
 
 #include <nx/runtime.h>
 
+#include "achievement_record.h"
 #include "gear_use.h"
 #include "item_use.h"
 #include "live_scan.h"
@@ -35,7 +36,7 @@ using live::read_memory;
 
 constexpr const char* kCodeFile = "nier-pair-code.txt";
 constexpr const char* kFile = "nier-pair.txt";  // deleted: begun anew
-constexpr const char* kEnd = "=== end of the code, 1";
+constexpr const char* kEnd = "=== end of the code, 2";
 constexpr long kMostFile = 5 << 20;         // of the recording in play
 constexpr uint64_t kMostCode = 1700 << 10;  // bytes of code; as text a third more
 
@@ -45,6 +46,7 @@ constexpr uint64_t kGiven = 0x2df0d0, kTaken = 0x2df260;      // which calls the
 constexpr uint64_t kGivenAt = 0x604328, kTakenAt = 0x6041b4;  // there
 constexpr uint64_t kPlayed = 0x12c20e8;                       // where the address of the played one's handle is
 constexpr uint64_t kEntities = 0x12c0148;                     // where the address of the table of all entities is (main+571088)
+constexpr uint32_t kCompanion = 0x1644c;                      // in the played one: the companion's handle
 constexpr uint32_t kInfo = 0x620, kFlags = 0x5a4, kObject = 0x16600;
 
 const LoadedModule* g_main = nullptr;
@@ -213,12 +215,18 @@ bool record_code() {
     const GuestCode code(t.base, t.words.data(), t.words.size(), t.pointers());
     const auto names = names_in(t);
     Wanted w;
-    // The change itself; the last four are the game's achievement calls, which the recordings lack as well.
+    const uint64_t table = get<uint64_t>(use::player());  // the class's functions
+    for (uint64_t at : {0x358, 0x360})  // what one that is not played does in each frame, and the played one
+        if (const uint64_t f = table ? get<uint64_t>(table + at) : 0) w.functions.push_back(f);
+    for (uint64_t f : achievements::behind())
+        if (f) w.functions.push_back(f);
+    // The change itself; the last six are the game's achievement calls, which the recordings lack as well.
     for (uint64_t f : {0x604150, 0x2df0d0, 0x2df260, 0x2b2780, 0x5f4d4c, 0x568a48, 0x54efc8, 0x7d4da4, 0x7d48a0, 0x19d278, 0x19d324, 0x19d38c, 0x13acd0,
                        0x603eb0, 0x604780, 0x604b10, 0x2c0bcc, 0x2e0690, 0x222e90, 0x2ac264, 0x5f5be0, 0x2a1f8c, 0x224cec, 0x541584, 0x2263a8, 0x220da0,
-                       0x2df2f0, 0x571088, 0x857490, 0x8577f0, 0x9a6ad8, 0x9a6be8})
+                       0x2df2f0, 0x571088, 0x21b38c, 0x21b4dc, 0x21d6dc, 0x2360c4, 0x6043a0, 0x0bd524, 0x5fc430, 0x9a97ec, 0x857490, 0x857590, 0x857700, 0x8577f0, 0x9a6ad8, 0x9a6be8})
         w.functions.push_back(g_main->base + f);
-    w.callers_of = {g_main->base + kTakeOver, g_main->base + kGiven, g_main->base + kTaken};
+    w.callers_of = {g_main->base + kTakeOver, g_main->base + kGiven, g_main->base + kTaken, g_main->base + 0x21b38c, g_main->base + 0x21b4dc, g_main->base + 0x21d6dc,
+                    g_main->base + 0x9a97ec, g_main->base + 0x857490, g_main->base + 0x857590};
     const uint64_t commit = stub_of(t, code, "_ZN2nn2fs6CommitEPKc");  // who saves
     if (commit) w.callers_of.push_back(commit);
     for (const auto& [a, name] : names) w.names.push_back(a);
@@ -239,6 +247,8 @@ bool record_code() {
         for (size_t j = k - std::min<size_t>(k, 4); j < std::min(t.data.size(), k + 6); j++) s += " " + where(t.data[j]);
         out.line("table %s:%s", where(t.data_at + k * 8).c_str(), s.c_str());
     }
+    if (table) out.line("the class's functions at %s, 600", where(table).c_str()), out.memory(table, 0x600);
+    out.line("tables of the modes at main+fe4260, 60"), out.memory(g_main->base + 0xfe4260, 0x60);
     for (const Piece& p : pieces) write_code(out, t, p), total += p.to - p.from;
     out.line("%s", kEnd);
     log("pair: %zu pieces of code, %llu KB, %zu names", pieces.size(), (unsigned long long)(total >> 10), names.size());
@@ -288,7 +298,6 @@ uint32_t entity_slot(uint64_t player) {
     return 0;
 }
 
-bool playable(uint32_t kind) { return kind >= 0x10000 && kind < 0x10300; }
 bool nines(uint32_t kind) { return kind >> 8 == 0x102; }
 
 std::string class_name(uint64_t object) {
@@ -328,7 +337,7 @@ struct State {
 };
 
 // For the menu of the game (GameMenu), which shows it; kept, as what is still missing can take more than one session.
-std::string state_path() { return plat::data_root() + "/pair_state.txt"; }
+std::string state_path() { return plat::data_root() + "/pair_state2.txt"; }  // the first recorder ticked its scene off wrongly
 State load_state() {
     State s;
     char b[8] = {};
@@ -403,6 +412,7 @@ void run() {
     uint64_t last_handle = ~0ull;
     uint64_t scene_from = 0, next_list = 0;
     long lines = 0, states = 0;
+    bool linked = false, linked_before = false;  // whether the partner follows the player: now, and when the scene began
     bool was_loading = false;
     for (uint64_t turn = 0;; turn++) {
         plat::sleep_ns(200'000'000ll);
@@ -429,7 +439,7 @@ void run() {
             say.push_back(s);
             if (std::strcmp(e.what, "save") == 0) {
                 wants_whole = true;
-                if (partner.at && !state.save) state.save = true, keep_state(state);
+                if (linked && !state.save) state.save = true, keep_state(state);
             }
         }
         const uint32_t kind = player ? get<uint32_t>(player + use::kEntityKind) : 0;
@@ -440,11 +450,12 @@ void run() {
         const uint32_t played = get<uint32_t>(get<uint64_t>(g_main->base + kPlayed));
         if (played != last_handle) last_handle = played, add("frame %llu: the played one's handle is %x", (unsigned long long)frame, played);
 
-        if (scene && !scene_from) scene_from = frame, mine.times.clear(), theirs.times.clear();
+        if (scene && !scene_from) scene_from = frame, linked_before = linked, mine.times.clear(), theirs.times.clear();
         if (!scene && scene_from) {
-            if (partner.at && frame - scene_from > 60 && !state.scene) state.scene = true, keep_state(state);
+            if (linked_before && frame - scene_from > 60 && !state.scene) state.scene = true, keep_state(state);
             scene_from = 0, wants_whole = true, mine.times.clear(), theirs.times.clear();
         }
+        if (loading) linked = false;
         if (loading && !was_loading) wants_whole = true, mine.times.clear(), theirs.times.clear();
         was_loading = loading;
 
@@ -453,10 +464,14 @@ void run() {
             if (slot && turn % 10 == 0) {
                 const std::vector<Entity> all = entities(slot);
                 Entity me, other;
+                const uint32_t companion = get<uint32_t>(player + kCompanion);
                 for (const Entity& e : all) {
                     if (e.at == player) me = e;
-                    else if (playable(e.kind) && (!other.at || e.at == partner.at || (other.at != partner.at && nines(e.kind) && !nines(other.kind)))) other = e;
+                    else if (e.handle == companion && companion) other = e;
+                    else if (nines(e.kind) && (!other.at || other.handle != companion)) other = e;  // there, but not following
                 }
+                const bool now_linked = other.at && other.handle == companion;
+                if (now_linked != linked) linked = now_linked, wants_whole |= linked, add("frame %llu: %s", (unsigned long long)frame, linked ? "following" : "not following");
                 if (other.at != partner.at) add("frame %llu: %s", (unsigned long long)frame, other.at ? "somebody is with the player" : "nobody is with the player"), partner = other;
                 if (me.at && listed < 8 && turn >= next_list && (wants_whole || !listed)) {
                     listed++, next_list = turn + 900;
@@ -478,7 +493,7 @@ void run() {
                             const uint64_t to = get<uint64_t>(g_main->base + global);
                             out.line("global main+%llx to %s, 200", (unsigned long long)global, where(to).c_str()), out.memory(to, 0x200);
                         }
-                        if (!state.pair) state.pair = true, keep_state(state);
+                        if (linked && !state.pair) state.pair = true, keep_state(state);
                     }
                 }
             }

@@ -2163,7 +2163,7 @@ public class Launcher extends Activity {
         }
         // The second screen's recordings (live.cpp). They hold the game's code and texts, so never in the build for others, not
         // even those that another build left there.
-        for (String part : Release.PUBLIC ? new String[0] : new String[] {"nier-code.txt", "nier-progress.txt", "nier-probe.txt", "nier-pair-code.txt", "nier-pair.txt"}) {
+        for (String part : Release.PUBLIC ? new String[0] : new String[] {"nier-code.txt", "nier-progress.txt", "nier-probe.txt", "nier-pair-code.txt", "nier-pair.txt", "nier-achievements.txt"}) {
             File probe = new File(dl, part);
             if (!probe.canRead()) continue;
             sb.append("\n=== ").append(part).append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");

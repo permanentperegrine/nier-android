@@ -13,6 +13,7 @@
 
 #include "far_detail.h"
 #include "pair_record.h"
+#include "achievement_record.h"
 #include "item_use.h"
 #include "lighting.h"
 #include "platform.h"
@@ -256,6 +257,7 @@ void game::after_init() {
 #if !defined(NX_PUBLIC)  // NX_FAR_DETAIL is for tests: too little gain on a Thor for a setting
     nier::far_detail::install(m->base, m->info->text + m->info->text_size);
     nier::pair::install();
+    nier::achievements::install();
 #endif
 }
 

@@ -299,12 +299,28 @@ final class GameMenu extends FrameLayout {
         list.addView(done, across(0, 0, 0, 4));
         String pair = Release.PUBLIC ? "" : pairState();
         if (!pair.isEmpty()) list.addView(MenuLook.text(getContext(), pair, 12, INK), across(0, 0, 0, 4));
+        if (!Release.PUBLIC) list.addView(MenuLook.text(getContext(), achievementState(), 12, INK), across(0, 0, 0, 4));
+    }
+
+    // What the test of the achievements has seen so far (achievement_record.cpp). Only how many: their names tell the story.
+    private String achievementState() {
+        String[] n = {};
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(new java.io.File(Launcher.dataDir(), "achievement_state.txt")))) {
+            String line = r.readLine();
+            if (line != null) n = line.split(" ");
+        } catch (java.io.IOException e) {
+            // none yet
+        }
+        if (n.length != 2) return t("Prueba de logros: aún nada.", "Achievements test: nothing yet.");
+        return t("Prueba de logros: en esta sesión, ", "Achievements test: in this session, ") + n[0]
+                + t(" desbloqueos vistos. Según el juego, ya había ", " unlocks seen. The game says that ")
+                + (n[1].startsWith("-") ? "?" : n[1]) + t(" de 47.", " of 47 are unlocked.");
     }
 
     // What the recording of the two characters has so far (pair_record.cpp).
     private String pairState() {
         String s = "";
-        try (java.io.FileReader r = new java.io.FileReader(new java.io.File(Launcher.dataDir(), "pair_state.txt"))) {
+        try (java.io.FileReader r = new java.io.FileReader(new java.io.File(Launcher.dataDir(), "pair_state2.txt"))) {
             char[] b = new char[4];
             if (r.read(b) == 4) s = new String(b);
         } catch (java.io.IOException e) {
