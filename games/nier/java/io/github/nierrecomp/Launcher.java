@@ -94,7 +94,7 @@ import java.util.Map;
  * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), goes back to
  * one of the copies that are made of them after each save in the game (user/save_backups, SaveBackups.java), installs
  * or turns on and off the mods (mods/<Name>/romfs, Mods.java) and exports the logs (logcat tag "nier" and nx.log) to
- * Download/nier-log.txt.
+ * Download/nier-log.txt. The prepared game's own files can be copied out, too (ExeFS and RomFS, GameExport.java).
  * The game data: the player picks their base game (.xci / .nsp, or compressed .xcz / .nsz), update 1.0.3 (.nsp / .nsz) and keys here, and
  * ImportActivity writes the game with its update to Internal storage/NieR Automata (exefs/, extract/romfs/) and
  * translates its shaders (spirv/), once. A data folder prepared on the PC (the same layout as private/nier) works too.
@@ -178,7 +178,8 @@ public class Launcher extends Activity {
     final List<Option> options = new ArrayList<>();
     final Map<String, String> config = new LinkedHashMap<>();
     static final int PICK_ZIP = 1, PICK_FOLDER = 2, PICK_ICON = 3, PICK_MOD = 4, PICK_DRIVER = 5, PICK_BASE = 6, PICK_UPDATE = 7,
-            PICK_KEYS = 8, PREPARE = 9, PICK_CONVERT = 10, COPY = 11;
+            PICK_KEYS = 8, PREPARE = 9, PICK_CONVERT = 10, COPY = 11,
+            EXEFS_TO = 12, ROMFS_TO = 13;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -1425,6 +1426,95 @@ public class Launcher extends Activity {
                 }));
             }
         });
+        // The game's own files, for the player's own use: a copy of what is in the data folder.
+        items.add(new Item() {
+            @Override
+            String name() { return t("Extraer archivos del juego", "Dump game files"); }
+
+            @Override
+            String value() { return "ExeFS / RomFS"; }
+
+            @Override
+            void side() {
+                heading(name());
+                note(t("Una copia de los archivos de tu juego con la actualización, tal como los usa la app, sin mods. No contiene tus claves. Es para uso propio: no la compartas.",
+                        "A copy of your game's files with the update, as the app runs them, without mods. Your keys are not in it. It is for your own use: do not share it."));
+                long code = hasAccess() ? GameExport.size(GameExport.exefs(dataDir())) : 0;
+                offer("ExeFS: " + t("El código del juego", "The game's code") + (code > 0 ? ", " + (code >> 20) + " MB" : ""), withAccess(new Runnable() {
+                    @Override
+                    public void run() { askDump(EXEFS_TO); }
+                }));
+                offer("RomFS: " + t("Todo lo demás, unos 11 GB", "Everything else, about 11 GB"), withAccess(new Runnable() {
+                    @Override
+                    public void run() { askDump(ROMFS_TO); }
+                }));
+            }
+        });
+    }
+
+    // ---- the game's own files, copied out (GameExport) ----
+
+    private static String dumpTitle(int what) { return what == EXEFS_TO ? "ExeFS" : "RomFS"; }
+
+    // Where to: Download, a card, or a folder of the player's choice (the system's picker refuses Download and a card's root).
+    private void askDump(final int what) {
+        if (what == EXEFS_TO ? GameExport.exefs(dataDir()).isEmpty() : !GameFiles.ready(GameStorage.romfs(this))) {
+            tell(dumpTitle(what), t("Los archivos del juego no están aquí. Prepara antes el juego (o vuelve a poner la tarjeta SD).",
+                    "The game's files are not here. Prepare the game first (or put the SD card back in)."));
+            return;
+        }
+        final List<File> places = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        places.add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+        names.add(t("Carpeta Download", "Download folder"));
+        for (File card : GameStorage.cards(this)) {
+            places.add(card.getParentFile().getParentFile().getParentFile());  // <card>/NieR Automata/extract/romfs
+            names.add(t("Tarjeta SD", "SD card"));
+        }
+        for (int k = 0; k < places.size(); k++)
+            names.set(k, names.get(k) + " (" + Lang.f("%.1f GB libres", "%.1f GB free", places.get(k).getUsableSpace() / 1e9) + ")");
+        names.add(t("Otra carpeta…", "Another folder…"));
+        new AlertDialog.Builder(this).setTitle(Lang.f("¿Dónde guardar %s?", "Where to save the %s?", dumpTitle(what)))
+                .setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        if (which < places.size()) dump(what, places.get(which));
+                        else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), what);
+                    }
+                }).setNegativeButton(t("Cancelar", "Cancel"), null).show();
+    }
+
+    private void onDumpFolder(int what, Uri tree) {
+        String provider = String.valueOf(tree.getAuthority());
+        File at = null;
+        try {
+            if (provider.equals("com.android.externalstorage.documents") || provider.equals("com.android.providers.downloads.documents"))
+                at = GameExport.picked(android.provider.DocumentsContract.getTreeDocumentId(tree), Environment.getExternalStorageDirectory());
+        } catch (IllegalArgumentException ignored) {
+        }
+        if (at == null) tell(dumpTitle(what), t("Esa carpeta no se puede usar. Elige una del almacenamiento interno o de una tarjeta SD.",
+                "That folder cannot be used. Choose one on internal storage or on an SD card."));
+        else dump(what, at);
+    }
+
+    private void dump(int what, File place) {
+        File romfs = GameStorage.romfs(this);
+        File to = new File(place, GameExport.folder(dataDir(), BUILD_ID) + (what == EXEFS_TO ? "/exefs" : "/romfs"));
+        boolean own;
+        try {  // not among the files that the game is played from
+            own = GameExport.inside(to, dataDir()) || GameExport.inside(to, romfs.getParentFile().getParentFile());
+        } catch (java.io.IOException e) {
+            own = true;
+        }
+        if (own) {
+            tell(dumpTitle(what), t("Esa es la carpeta desde la que juega la app. Elige otra.", "That is the folder the app plays from. Choose another one."));
+            return;
+        }
+        Intent i = new Intent(this, ImportActivity.class);
+        if (what == ROMFS_TO) i.putExtra(ImportActivity.EXTRA_COPY_FROM, romfs.getPath());
+        i.putExtra(ImportActivity.EXTRA_COPY_TO, to.getPath());
+        i.putExtra(ImportActivity.EXTRA_DUMP, true);
+        startActivity(i);
     }
 
     // ---- the game's files on an SD card (GameStorage) ----
@@ -2223,6 +2313,7 @@ public class Launcher extends Activity {
         } else if (request == PICK_DRIVER && data.getData() != null) importDriver(data.getData());
         else if (request == PICK_ICON) onIconPicked(data.getData());
         else if (request == PICK_MOD) installMod(data.getData());
+        else if (request == EXEFS_TO || request == ROMFS_TO) onDumpFolder(request, data.getData());
         else if (request == PICK_ZIP || request == PICK_FOLDER) importSaves(request, data.getData());
     }
 

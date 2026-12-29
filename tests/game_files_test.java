@@ -1,5 +1,5 @@
 // games/nier/java/.../GameFiles.java, the game's files copied to an SD card and back (made-up files):
-//   javac -d /tmp/gf games/nier/java/io/github/nierrecomp/GameFiles.java tests/game_files_test.java && java -cp /tmp/gf io.github.nierrecomp.GameFilesTest
+//   javac -d /tmp/gf games/nier/java/io/github/nierrecomp/{GameFiles,GameExport}.java tests/game_files_test.java && java -cp /tmp/gf io.github.nierrecomp.GameFilesTest
 package io.github.nierrecomp;
 
 import java.io.File;
@@ -126,6 +126,25 @@ final class GameFilesTest {
         } catch (IOException e) {
             check(GameFiles.ready(to), "from an incomplete folder: refused");
         }
+
+        // The dump for the player
+        File data = new File(top, "data"), phone = new File("/storage/emulated/0");
+        check(GameExport.exefs(data).isEmpty(), "no ExeFS before the game is prepared");
+        for (String n : new String[] {"exefs/main", "exefs/sdk", "exefs/subsdk0", "exefs/prod.keys", "analysis/main.npdm", "analysis/main.bin"})
+            file(data, n, 5000);
+        File exefs = new File(top, "out/exefs");
+        check(GameFiles.copy(GameExport.exefs(data), exefs, ON) > 0
+                && GameFiles.list(exefs).equals(Arrays.asList("main", "main.npdm", "sdk", "subsdk0")), "the ExeFS, and nothing else beside it");
+        check(Arrays.equals(Files.readAllBytes(new File(exefs, "main.npdm").toPath()), Files.readAllBytes(new File(data, "analysis/main.npdm").toPath())),
+                "main.npdm from where the importer has it");
+        String id = GameExport.folder(data, "").replaceAll(".*build |\\)", "");
+        check(id.length() == 16 && GameExport.folder(data, id).equals("NieR Automata 1.0.3") && GameExport.folder(top, id).equals("NieR Automata files"),
+                "the folder's name has the version");
+        check(GameExport.inside(new File(data, "x/../y/z"), data) && !GameExport.inside(new File(top, "data2"), data), "inside a folder");
+        check(new File(phone, "Games/a").equals(GameExport.picked("primary:Games/a", phone)) && phone.equals(GameExport.picked("primary:", phone))
+                && new File("/storage/1A2B-3C4D/x").equals(GameExport.picked("1A2B-3C4D:x", phone))
+                && new File("/storage/1A2B-3C4D").equals(GameExport.picked("1A2B-3C4D:", phone))
+                && GameExport.picked("acc=1;doc=2", phone) == null && GameExport.picked("msd:12", phone) == null, "the picked folder's path");
 
         check(GameFiles.delete(to) && !to.exists() && same(from, once), "deleted, and only that one");
         check(GameFiles.delete(top), "cleaned up");

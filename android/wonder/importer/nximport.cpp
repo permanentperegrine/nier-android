@@ -1644,6 +1644,11 @@ int import_main(Run& run, const std::vector<InputFile>& inputs, std::string& err
             std::vector<uint8_t> outb;
             if (size >= 4 && std::memcmp(blob.data(), "NSO0", 4) == 0) {
                 if (name == "rtld") {  // the runtime does not load rtld (HLE): keep it out of analysis/
+                    if (opt.keep_exefs) {
+                        Writer raw(root + "/exefs/" + name);
+                        raw.write(blob.data(), blob.size());
+                        raw.commit();
+                    }
                     run.pr.done += size;
                     continue;
                 }

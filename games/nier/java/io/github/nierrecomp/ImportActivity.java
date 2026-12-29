@@ -30,6 +30,8 @@ public class ImportActivity extends Activity {
 
     /** With these the screen copies the game's files from one folder to the other instead (GameFiles.copy). */
     static final String EXTRA_COPY_FROM = "copy_from", EXTRA_COPY_TO = "copy_to", RESULT_SPEED = "speed";
+    /** With this the copy is one for the player (GameExport): the RomFS, or without EXTRA_COPY_FROM the ExeFS. */
+    static final String EXTRA_DUMP = "dump";
     /** Where the game's files (extract/romfs) go when that is not the data folder. */
     static final String EXTRA_ROMFS = "romfs";
 
@@ -52,11 +54,15 @@ public class ImportActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         MenuLook.Title title = new MenuLook.Title(this);
-        final boolean convert = getIntent().hasExtra(EXTRA_CONVERT), copy = getIntent().hasExtra(EXTRA_COPY_FROM);
+        final boolean convert = getIntent().hasExtra(EXTRA_CONVERT), copy = getIntent().hasExtra(EXTRA_COPY_TO),
+                dump = getIntent().hasExtra(EXTRA_DUMP);
         title.set(copy ? t("Copiando los archivos del juego", "Copying the game's files") : convert ? t("Convirtiendo a .nsp", "Converting to .nsp") : t("Preparando el juego", "Preparing the game"));
         root.addView(title);
         TextView note = MenuLook.text(this, "", 15, MenuLook.INK);
-        note.setText(copy ? t("Deja la app abierta hasta que termine. Copia unos 11 GB y luego los comprueba; según la tarjeta, puede tardar bastante. "
+        note.setText(dump ? t("Deja la app abierta hasta que termine. Los archivos se copian y luego se comprueban. Si lo paras, sigue donde estaba "
+                        + "cuando vuelvas a elegir la misma carpeta.",
+                "Keep the app open until it ends. The files are copied and then checked. If you stop it, it goes on from there when you "
+                        + "choose the same folder again.") : copy ? t("Deja la app abierta hasta que termine. Copia unos 11 GB y luego los comprueba; según la tarjeta, puede tardar bastante. "
                         + "La copia de origen no se borra. Si lo paras, la próxima vez sigue donde estaba.",
                 "Keep the app open until it ends. It copies about 11 GB and then checks them, which can take a long time with a slow card. "
                         + "The files that are copied from stay where they are. If you stop it, it goes on from there the next time.") : convert ? t("Deja la app abierta hasta que termine. El .nsp queda en la carpeta Download; tu .nsz no cambia.",
@@ -116,7 +122,9 @@ public class ImportActivity extends Activity {
     }
 
     void copy() {
-        final File from = new File(getIntent().getStringExtra(EXTRA_COPY_FROM)), to = new File(getIntent().getStringExtra(EXTRA_COPY_TO));
+        final String source = getIntent().getStringExtra(EXTRA_COPY_FROM);
+        final boolean dump = getIntent().hasExtra(EXTRA_DUMP);
+        final File to = new File(getIntent().getStringExtra(EXTRA_COPY_TO));
         running = true;
         back.set(t("Parar", "Stop"), "");
         back.setVisibility(View.VISIBLE);
@@ -126,13 +134,24 @@ public class ImportActivity extends Activity {
                 String error = null;
                 int speed = 0;
                 try {
-                    speed = GameFiles.copy(from, to, new GameFiles.Watch() {
+                    GameFiles.Watch watch = new GameFiles.Watch() {
                         @Override
                         public boolean stop(int phase, long done, long total) {
                             at = new long[] {phase, done, total};
                             return stop;
                         }
-                    });
+                    };
+                    if (source != null) speed = GameFiles.copy(new File(source), to, watch);
+                    else {
+                        java.util.Map<String, File> code = GameExport.exefs(Launcher.dataDir());
+                        if (code.isEmpty()) throw new java.io.IOException("exefs");
+                        speed = GameFiles.copy(code, to, watch);
+                    }
+                    if (dump) {  // so that file pickers and a PC list them at once
+                        java.util.List<String> made = new java.util.ArrayList<>();
+                        for (String n : GameFiles.list(to)) made.add(new File(to, n).getPath());
+                        android.media.MediaScannerConnection.scanFile(getApplicationContext(), made.toArray(new String[0]), null, null);
+                    }
                 } catch (GameFiles.Stopped e) {
                     error = t("Parado.", "Stopped.");
                 } catch (GameFiles.NoSpace e) {
@@ -158,7 +177,8 @@ public class ImportActivity extends Activity {
                         }
                         bar.setProgress(1000);
                         status.setText(t("Listo: copiado y comprobado.", "Done: copied and checked.")
-                                + (mbs > 0 ? " " + Lang.f("Velocidad de copia: %d MB/s.", "Copying speed: %d MB/s.", mbs) : ""));
+                                + (mbs > 0 ? " " + Lang.f("Velocidad de copia: %d MB/s.", "Copying speed: %d MB/s.", mbs) : "")
+                                + (dump ? "\n" + to.getPath() : ""));
                         setResult(RESULT_OK, new Intent().putExtra(RESULT_SPEED, mbs));
                     }
                 });

@@ -6,6 +6,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
@@ -78,14 +79,22 @@ final class GameFiles {
     static int copy(File from, File to, Watch watch) throws IOException {
         if (!ready(from)) throw new IOException("the game's files are not complete in " + from);
         if (from.getCanonicalFile().equals(to.getCanonicalFile())) throw new IOException("the same folder: " + to);
-        final List<String> names = list(from);
+        final Map<String, File> sources = new LinkedHashMap<>();
+        for (String n : list(from)) sources.put(n, new File(from, n));
+        return copy(sources, to, watch);
+    }
+
+    /** The same for single files, each with its name in `to`; PROOF, if it is one of them, has to be the last. */
+    static int copy(Map<String, File> sources, File to, Watch watch) throws IOException {
+        final List<String> names = new ArrayList<>(sources.keySet());
         if (!to.isDirectory() && !to.mkdirs()) throw new IOException("cannot make the folder " + to);
         final File proof = new File(to, PROOF), hidden = new File(to, PROOF + PART);
-        if (proof.exists() && !proof.renameTo(hidden)) throw new IOException("cannot write " + proof);
+        final boolean proven = sources.containsKey(PROOF);
+        if (proven && proof.exists() && !proof.renameTo(hidden)) throw new IOException("cannot write " + proof);
 
         long total = 0, missing = 0;
         for (String n : names) {
-            long size = new File(from, n).length();
+            long size = sources.get(n).length();
             total += size;
             if (at(to, n).length() != size) missing += size - (n.equals(PROOF) ? hidden.length() : 0);
         }
@@ -98,7 +107,7 @@ final class GameFiles {
         final byte[] buf = new byte[CHUNK];
         long done = 0, written = 0, start = System.nanoTime();
         for (String n : names) {
-            File source = new File(from, n), target = at(to, n);
+            File source = sources.get(n), target = at(to, n);
             if (target.length() != source.length() || !target.isFile()) {
                 sums.put(n, write(source, target, buf, watch, done, total));
                 written += source.length();
@@ -109,7 +118,7 @@ final class GameFiles {
 
         done = 0;
         for (String n : names) {
-            File source = new File(from, n), target = at(to, n);
+            File source = sources.get(n), target = at(to, n);
             Long sum = sums.get(n);
             if (sum == null) sum = sum(source, buf, watch, done, total);
             if (sum(target, buf, watch, done, total) != sum) {
@@ -121,7 +130,7 @@ final class GameFiles {
             }
             done += source.length();
         }
-        if (!hidden.renameTo(proof)) throw new IOException("cannot write " + proof);
+        if (proven && !hidden.renameTo(proof)) throw new IOException("cannot write " + proof);
         return written == 0 ? 0 : (int) Math.max(1, written * 1000 / ns);
     }
 

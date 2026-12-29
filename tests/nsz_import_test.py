@@ -86,7 +86,7 @@ def romfs(files):
 
 
 def make_nca(files, title=TITLE_ID):
-    exe = pfs0([("main", nso(300_000)), ("main.npdm", b"META" + rng.randbytes(400))])
+    exe = pfs0([("main", nso(300_000)), ("main.npdm", b"META" + rng.randbytes(400)), ("rtld", nso(20_000))])
     bs = 0x10000
     table = b"".join(sha(exe[i:i + bs]) for i in range(0, len(exe), bs))
     exe_off = (len(table) + 0x1FF) & ~0x1FF
@@ -223,6 +223,7 @@ def main():
 
         rc, want, log, _ = run("plain.nsp", pfs0([("x.nca", nca)]))
         check(rc == 0 and want.get("extract/romfs/b.bin") == sha(files[1][1]), "NSP imports", log)
+        check("exefs/rtld" in want and "analysis/rtld.bin" not in want, "rtld is kept for a dump of the ExeFS, and only there")
         for name, blob in {"solid": make_ncz(nca, secs), "solid-threads": make_ncz(nca, secs, threads=2),
                            "blocks-16k": make_ncz(nca, secs, 14), "blocks-1m": make_ncz(nca, secs, 20),
                            "pieces-solid": make_ncz(nca, pieces), "pieces-blocks": make_ncz(nca, pieces, 17),
