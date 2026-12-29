@@ -30,7 +30,7 @@ struct Push {
     float size[4], how[4], more[4];  // tools/shaders/framegen/common.glsl
 };
 
-enum Shader { Scene, Facts, Half, Search, Refine, Calm, Aim, Whole, Between, kShaders };
+enum Shader { Scene, Facts, Half, Search, Refine, Calm, Aim, Whole, Plan, Between, kShaders };
 
 struct Pipelines {
     VkSampler sampler = VK_NULL_HANDLE;
@@ -111,7 +111,7 @@ Pipelines& pipelines() {
             {kFgScene, sizeof kFgScene, kScene},    {kFgFacts, sizeof kFgFacts, kFacts}, {kFgHalf, sizeof kFgHalf, kFacts},
             {kFgSearch, sizeof kFgSearch, kMoves},  {kFgRefine, sizeof kFgRefine, kMoves}, {kFgCalm, sizeof kFgCalm, kMoves},
             {kFgAim, sizeof kFgAim, kMoves},
-            {kFgWhole, sizeof kFgWhole, kMoves},    {kFgBetween, sizeof kFgBetween, kColor}};
+            {kFgWhole, sizeof kFgWhole, kMoves}, {kFgPlan, sizeof kFgPlan, kMoves},   {kFgBetween, sizeof kFgBetween, kColor}};
         n->ok = true;
         for (int k = 0; k < kShaders; k++) {
             n->made[k] = make_pipeline(n->layout, vertex, all[k].code, all[k].bytes, all[k].target);
@@ -133,12 +133,13 @@ struct Kept {
 
 struct Images {
     uint32_t w = 0, h = 0;  // of the window texture
-    GpuImage scene, raw[4], moves[5], whole, out;  // raw: before calm.frag; moves: the last is of the picture in between
+    GpuImage scene, raw[4], moves[5], whole, plan, out;  // raw: before calm.frag; moves: the last is of the picture in between
     Kept kept[2];
     bool ok = false;
 } g;
 VkImage g_scene_of = VK_NULL_HANDLE;  // the picture that g.scene was taken of
 int g_last = -1;                      // in g.kept; -1: none before the next picture
+bool g_paused = false;
 bool g_moves_known = false;           // g.moves[3] holds those of the pictures before
 
 bool make(GpuImage& img, VkFormat format, uint32_t w, uint32_t h) {
@@ -169,7 +170,7 @@ bool images(uint32_t w, uint32_t h) {
     uint32_t sw[4] = {(w + 3) / 4}, sh[4] = {(h + 3) / 4};
     for (int k = 1; k < 4; k++) sw[k] = (sw[k - 1] + 1) / 2, sh[k] = (sh[k - 1] + 1) / 2;
     bool ok = make(g.scene, kScene, sw[0], sh[0]) && make(g.whole, kMoves, 1, 1) && make(g.out, kColor, w, h) &&
-              make(g.moves[4], kMoves, sw[1], sh[1]);
+              make(g.moves[4], kMoves, sw[1], sh[1]) && make(g.plan, kMoves, sw[1], sh[1]);
     for (int k = 0; k < 4; k++) {
         const int of = std::max(3 - k, 1);
         ok = ok && make(g.raw[k], kMoves, sw[of], sh[of]) && make(g.moves[k], kMoves, sw[of], sh[of]);
@@ -234,36 +235,43 @@ void draw(VkCommandBuffer cb, Shader shader, GpuImage& to, std::initializer_list
     barrier(cb, to, false);
 }
 
-// The GPU's time for one picture, read some frames later.
+// The GPU's time for one picture and its parts, read some frames later.
 struct Clock {
-    static constexpr uint32_t kSlots = 8;
+    static constexpr uint32_t kSlots = 8, kMarks = 5;
     VkQueryPool pool = VK_NULL_HANDLE;
-    double period_ns = 0, sum_ms = 0;
-    uint32_t next = 0, n = 0;
+    double period_ns = 0;
+    FramegenTimes sum;
+    double lately = 0;
+    uint32_t next = 0, n = 0, mark = 0;
     bool used[kSlots] = {};
 
     void begin(VkCommandBuffer cb) {
         if (!pool && period_ns == 0) {
             VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-            qi.queryType = VK_QUERY_TYPE_TIMESTAMP, qi.queryCount = 2 * kSlots;
+            qi.queryType = VK_QUERY_TYPE_TIMESTAMP, qi.queryCount = kMarks * kSlots;
             VkPhysicalDeviceProperties props{};
             p_vkGetPhysicalDeviceProperties(vk_physical(), &props);
             period_ns = std::max(props.limits.timestampPeriod, 0.001f);
             if (p_vkCreateQueryPool(vk_device(), &qi, nullptr, &pool) != VK_SUCCESS) pool = VK_NULL_HANDLE;
         }
         if (!pool) return;
-        uint64_t t[2] = {};
-        if (used[next] && p_vkGetQueryPoolResults(vk_device(), pool, 2 * next, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
-            t[1] > t[0])
-            sum_ms += double(t[1] - t[0]) * period_ns / 1e6, n++;
-        p_vkCmdResetQueryPool(cb, pool, 2 * next, 2);
-        // Once the frame itself is done: what is measured is this work alone.
-        p_vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 2 * next);
+        uint64_t t[kMarks] = {};
+        if (used[next] && p_vkGetQueryPoolResults(vk_device(), pool, kMarks * next, kMarks, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
+            t[4] > t[0] && t[4] - t[0] < 1'000'000'000) {
+            auto ms = [&](int a, int b) { return t[b] > t[a] ? double(t[b] - t[a]) * period_ns / 1e6 : 0.0; };
+            sum.keep += ms(0, 1), sum.moves += ms(1, 2), sum.draw += ms(2, 3), sum.show += ms(3, 4), n++;
+            lately = lately ? 0.9 * lately + 0.1 * ms(0, 4) : ms(0, 4);
+        }
+        used[next] = false;
+        p_vkCmdResetQueryPool(cb, pool, kMarks * next, kMarks);
+        mark = 0;
+        stamp(cb);
     }
-    void end(VkCommandBuffer cb) {
-        if (!pool) return;
-        p_vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 2 * next + 1);
-        used[next] = true, next = (next + 1) % kSlots;
+    // Each once all before it is done: what is measured is this work alone.
+    void stamp(VkCommandBuffer cb) {
+        if (!pool || mark >= kMarks) return;
+        p_vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, kMarks * next + mark++);
+        if (mark == kMarks) used[next] = true, next = (next + 1) % kSlots;
     }
 } g_clock;
 
@@ -284,7 +292,7 @@ bool framegen_is_scene(uint32_t from_format, const GpuImage& dst, const int32_t 
 }
 
 void framegen_scene(VkCommandBuffer cb, GpuImage& dst) {
-    if (!images(dst.width, dst.height)) return;
+    if (g_paused || !images(dst.width, dst.height)) return;
     transition(cb, dst, VK_IMAGE_LAYOUT_GENERAL);
     draw(cb, Scene, g.scene, {&dst}, {});
     pass_mark_written(0);  // the next draw binds everything again
@@ -315,11 +323,11 @@ GpuImage* framegen_between(VkCommandBuffer cb, GpuImage& before, GpuImage& pictu
         return nullptr;
     transition(cb, before, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     transition(cb, picture, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    g_clock.begin(cb);
+    g_clock.stamp(cb);  // framegen_keep is done
     const Kept &is = g.kept[g_last], &was = g.kept[g_last ^ 1];
     // Where each part of this picture came from (at 1: seen from this picture, so that nothing in it is left out). The smallest
     // pictures decide the large movements, and a plain area takes those of what is around it.
-    draw(cb, Search, g.raw[0], {&is.half[2], &was.half[2]}, {{}, {1, kReach, 0.01f, 2}, {8}});
+    draw(cb, Search, g.raw[0], {&is.half[2], &was.half[2]}, {{}, {1, kReach, 0.01f}, {8}});
     draw(cb, Calm, g.moves[0], {&g.raw[0]}, {});
     const float known = g_moves_known ? 1.0f : 0.0f;
     const GpuImage* old = g_moves_known ? &g.moves[3] : &g.moves[0];
@@ -332,17 +340,26 @@ GpuImage* framegen_between(VkCommandBuffer cb, GpuImage& before, GpuImage& pictu
     g_moves_known = true;
     draw(cb, Aim, g.moves[4], {&is.facts, &was.facts, &g.moves[3], &g.moves[0]}, {{}, {phase, 0.01f, 0.1f}, {4, 8}});
     draw(cb, Whole, g.whole, {&g.moves[0], &is.half[2]}, {});
-    draw(cb, Between, g.out, {&picture, &before, &g.moves[4], &is.facts, &was.facts, &g.whole}, {{}, {phase, kCut, 0.5f}, {}});
-    g_clock.end(cb);
+    draw(cb, Plan, g.plan, {&g.moves[4], &is.half[0], &was.half[0], &g.whole}, {{}, {phase, kCut, 0.5f}, {}});
+    g_clock.stamp(cb);
+    draw(cb, Between, g.out, {&picture, &before, &g.plan, &is.facts, &was.facts, &g.whole}, {{}, {phase, kCut, 0.5f}, {}});
+    g_clock.stamp(cb);
     return &g.out;
 }
 
+void framegen_pause(bool on) { g_paused = on; }
 void framegen_forget() { g_last = -1, g_scene_of = VK_NULL_HANDLE, g_moves_known = false; }
 
-double framegen_take_gpu_ms() {
-    const double ms = g_clock.n ? g_clock.sum_ms / g_clock.n : 0;
-    g_clock.sum_ms = 0, g_clock.n = 0;
-    return ms;
+void framegen_clock_begin(VkCommandBuffer cb) { g_clock.begin(cb); }
+void framegen_clock_end(VkCommandBuffer cb) { g_clock.stamp(cb); }
+double framegen_gpu_ms() { return g_clock.lately; }
+
+FramegenTimes framegen_take_times() {
+    FramegenTimes t = g_clock.sum;
+    const double n = std::max(g_clock.n, 1u);
+    t.keep /= n, t.moves /= n, t.draw /= n, t.show /= n;
+    g_clock.sum = {}, g_clock.n = 0;
+    return t;
 }
 
 }  // namespace nx::nvn

@@ -396,7 +396,7 @@ bool present_pass_targets(VkFormat format, const std::vector<VkImage>& images, V
     return true;
 }
 
-bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, uint32_t index) {
+bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, uint32_t index, bool made_up) {
     if (!g.pipeline || index >= g.framebuffers.size() || !src.view || src.levels != 1 || src.layers != 1 ||
         src.view_type != VK_IMAGE_VIEW_TYPE_2D || !(src.aspect & VK_IMAGE_ASPECT_COLOR_BIT))
         return false;
@@ -451,17 +451,25 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     // NX_SHOW_FPS=1 (the launcher's FPS counter, off by default): presents over the last second, top left.
     const bool show_fps = live(Live::ShowFps) != 0;
     if (show_fps && count < kOverlayMax) {
-        static uint64_t t0 = plat::monotonic_ns(), frames = 0;
-        static uint32_t fps = 0;
-        uint64_t now = plat::monotonic_ns();
-        frames++;
-        if (now - t0 >= 1'000'000'000ull) fps = uint32_t((frames * 1'000'000'000ull + (now - t0) / 2) / (now - t0)), frames = 0, t0 = now;
-        uint32_t v = std::min<uint32_t>(fps, 999);
-        if (v >= 100 && count + 1 < kOverlayMax)  // NX_FRAME_GEN: the third digit is a circle of its own, nine of the font's cells to the left
-            shapes[count++] = {0.20f - 0.0315f * th / tw, 0.05f, 0.035f, 0.0f, plat::kGlyphDigit0 + v / 100};
-        v %= 100;
-        uint32_t label = (plat::kGlyphDigit0 + v / 10) | (plat::kGlyphDigit0 + v % 10) << 5;
-        shapes[count++] = {0.20f, 0.05f, 0.035f, 0.0f, label};
+        static uint64_t t0 = plat::monotonic_ns(), frames[2] = {};
+        static uint32_t fps[2] = {};
+        const uint64_t took = plat::monotonic_ns() - t0;
+        frames[made_up]++;
+        if (took >= 1'000'000'000ull) {
+            for (int k = 0; k < 2; k++) fps[k] = uint32_t((frames[k] * 1'000'000'000ull + took / 2) / took), frames[k] = 0;
+            t0 += took;
+        }
+        auto number = [](uint32_t v) {
+            v = std::min<uint32_t>(v, 99);
+            return (plat::kGlyphDigit0 + v / 10) | (plat::kGlyphDigit0 + v % 10) << 5;
+        };
+        shapes[count++] = {0.20f, 0.05f, 0.035f, 0.0f, number(fps[0])};
+        // NX_FRAME_GEN: the game's own + the made-up ones. Nine of the font's cells from middle to middle.
+        if (live(Live::FrameGen) && count + 2 <= kOverlayMax) {
+            const float cells = 9 * 0.0035f * th / tw;
+            shapes[count++] = {0.20f + cells, 0.05f, 0.035f, 0.0f, plat::kGlyphPlus};
+            shapes[count++] = {0.20f + 2 * cells, 0.05f, 0.035f, 0.0f, number(fps[1])};
+        }
     }
     auto* dst = reinterpret_cast<float*>(ubo.ptr);
     for (size_t k = 0; k < count; k++)

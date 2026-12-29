@@ -29,7 +29,13 @@ bool framegen_ready(const GpuImage& picture, uint64_t* before);
 void framegen_keep(VkCommandBuffer cb, GpuImage& picture, uint64_t texture);
 // After framegen_keep of `picture`: the one at `phase` of the way from `before` (0) to it (1). Null: failed.
 GpuImage* framegen_between(VkCommandBuffer cb, GpuImage& before, GpuImage& picture, float phase);
+void framegen_pause(bool on);  // no pictures for a while: framegen_scene does nothing
 void framegen_forget();        // the next picture has none before it
-double framegen_take_gpu_ms();  // the GPU's time for one, averaged since the last call; 0: not known
+// Around framegen_keep, framegen_between and the pass that shows it, in one command buffer: the GPU's time for them.
+void framegen_clock_begin(VkCommandBuffer cb);
+void framegen_clock_end(VkCommandBuffer cb);
+struct FramegenTimes { double keep = 0, moves = 0, draw = 0, show = 0; };  // ms
+FramegenTimes framegen_take_times();  // averaged since the last call; 0: not known
+double framegen_gpu_ms();             // all of it, lately
 
 }  // namespace nx::nvn

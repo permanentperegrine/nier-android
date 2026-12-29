@@ -162,7 +162,11 @@ Picture between(const Picture scenes[2], const Picture done[2], float phase, int
         run([&](VkCommandBuffer cb) { framegen_keep(cb, window[k], uint64_t(k + 1)); });
     }
     GpuImage* made = nullptr;
-    for (int k = 0; k < times; k++) run([&](VkCommandBuffer cb) { made = framegen_between(cb, window[0], window[1], phase); });
+    for (int k = 0; k < times; k++) run([&](VkCommandBuffer cb) {
+        framegen_clock_begin(cb);
+        made = framegen_between(cb, window[0], window[1], phase);
+        framegen_clock_end(cb);
+    });
     if (!made) return std::printf("FAILED: no picture\n"), g_failed++, scenes[0];
     return read(*made);
 }
@@ -268,7 +272,8 @@ int main(int argc, char** argv) {
         const Picture out = between(scenes, done, phase, times);
         FILE* f = std::fopen(files[4], "wb");
         std::fwrite(out.data(), 1, out.size(), f), std::fclose(f);
-        std::printf("%.1f ms on this device\n", framegen_take_gpu_ms());
+        const FramegenTimes t = framegen_take_times();
+        std::printf("%.1f ms for the movement, %.1f for the picture on this device\n", t.moves, t.draw);
         return g_failed;
     }
     for (float speed : {0.0f, 6.0f, 37.0f, 60.0f}) {

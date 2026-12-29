@@ -4,19 +4,18 @@
 // (t3), standing still; then steps around the best of them, from more.x down to more.y (more.z: not slantwise). The unit is the
 // quarter-size texel.
 #include "common.glsl"
+#define TAPS 5
 #include "match.glsl"
 layout(location = 0) out vec4 color;
-vec2 at, texel, best, near;
+vec2 at, best, near;
 float least, found;
-int reach;
 void attempt(vec2 d) {
-    float e = differs(at, d, texel, reach), c = e + p.how.z * length(d - near);
+    float e = differs(d), c = e + p.how.z * length(d - near);
     if (c < least) least = c, best = d, found = e;
 }
 void main() {
     at = gl_FragCoord.xy * p.size.xy;
-    texel = 1.0 / vec2(textureSize(t0, 0));
-    reach = int(p.how.y);
+    differs_at(at, 1.0 / vec2(textureSize(t0, 0)));
     ivec2 last = textureSize(t2, 0) - 1, c = min(ivec2(at * vec2(textureSize(t2, 0))), last);
     near = texelFetch(t2, c, 0).xy;
     least = 1e9;

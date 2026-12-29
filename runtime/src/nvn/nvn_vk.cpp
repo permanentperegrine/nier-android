@@ -23,6 +23,7 @@
 #include "nvn_copy_threads.h"
 #include "nvn_even_pacing.h"
 #include "nvn_framegen.h"
+#include "nvn_framegen_budget.h"
 #include "nvn_flicker_test.h"
 #include "nvn_frame_rows.h"
 #include "nvn_skip_hidden.h"
@@ -854,7 +855,10 @@ uint64_t picture_latency_ns() { return g_picture_latency.load(std::memory_order_
 struct TwiceStats {
     uint64_t frames = 0, made = 0, blocked_ns = 0, no_scene = 0, slow_screen = 0, late = 0, told = 0;
     uint64_t recent_blocked = 0, recent = 0, rest = 0;  // rest: so many frames without a made-up picture
+    uint64_t paused = 0, calls_ns = 0;
+    double calls = 0, gpu = 0, replay = 0;  // calls: ms of this thread for a made-up picture, lately; the others summed
 } g_twice;
+FramegenBudget g_budget;
 
 // The present queue is full again and again although two pictures fit in a frame by what the system says of the screen: it does
 // not show that many. The game would run at half its speed.
@@ -870,15 +874,38 @@ void twice_watch(uint64_t blocked_ns) {
     t.recent = t.recent_blocked = 0;
 }
 
+// Whether the game holds its rate with the made-up pictures.
+bool twice_affordable() {
+    FramegenBudget::Load load;
+    gpu_frame_ms(load.gpu, load.replay);
+    load.extra = framegen_gpu_ms(), load.calls = g_twice.calls;
+    g_twice.gpu += load.gpu, g_twice.replay += load.replay;
+    if (g_budget.frame(plat::monotonic_ns(), even_pacing_period(), load)) {
+        const FramegenBudget::Why why = g_budget.why();
+        log("frame generation: %s: %.1f frames a second; GPU %.1f ms and %.1f more for it, replay %.1f and %.1f more",
+            why == FramegenBudget::Why::Slow    ? "paused, the game does not hold its rate"
+            : why == FramegenBudget::Why::Room ? "on again, there is room for it"
+                                               : "on again, to see whether there is room", g_budget.rate(), load.gpu, load.extra,
+            load.replay, load.calls);
+        framegen_pause(!g_budget.on());
+    }
+    return g_budget.on();
+}
+
 void twice_log() {
     TwiceStats& t = g_twice;
     if (++t.frames < 600) return;
-    log("frame generation: %llu of 600 frames got a picture before them (%llu without a scene, %llu with the screen at too low a rate); "
-        "%.2f ms of GPU time each; a screen refresh every %.2f ms; %llu of %llu pictures came too late, %.1f ms allowed; %.2f ms a "
-        "frame waiting for the screen", (unsigned long long)t.made, (unsigned long long)t.no_scene, (unsigned long long)t.slow_screen,
-        framegen_take_gpu_ms(), double(g_refresh) / 1e6, (unsigned long long)t.late, (unsigned long long)t.told,
+    const FramegenTimes g = framegen_take_times();
+    log("frame generation: %llu of 600 frames got a picture before them (%llu paused, %llu without a scene, %llu with the screen at too "
+        "low a rate); a screen refresh every %.2f ms; %llu of %llu pictures came too late, %.1f ms allowed; %.2f ms a frame waiting for "
+        "the screen", (unsigned long long)t.made, (unsigned long long)t.paused, (unsigned long long)t.no_scene,
+        (unsigned long long)t.slow_screen, double(g_refresh) / 1e6, (unsigned long long)t.late, (unsigned long long)t.told,
         double(g_pairs.lead()) / 1e6, double(t.blocked_ns) / 600e6);
-    t.frames = t.made = t.blocked_ns = t.no_scene = t.slow_screen = t.late = t.told = 0;
+    log("frame generation: GPU ms for one: %.2f facts, %.2f movement, %.2f drawing, %.2f to the screen; %.2f ms of the replay thread; "
+        "the game's frame: GPU %.2f, replay %.2f", g.keep, g.moves, g.draw, g.show, t.made ? double(t.calls_ns) / 1e6 / double(t.made) : 0.0,
+        t.gpu / 600, t.replay / 600);
+    t.frames = t.made = t.blocked_ns = t.no_scene = t.slow_screen = t.late = t.told = t.paused = t.calls_ns = 0;
+    t.gpu = t.replay = 0;
 }
 
 // The screen may go to another rate after the swapchain was made (plat::display_rate_for).
@@ -973,7 +1000,8 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (twice != was_twice) {
         if (async_gpu()) frame_two_presents(twice);
         framegen_forget();
-        g_twice = {};
+        g_twice = {}, g_budget = {};
+        framegen_pause(false);
         was_twice = twice;
         log("frame generation: %s", twice ? "on" : "off");
     }
@@ -990,19 +1018,25 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         ask_refresh();
         uint64_t before = 0;
         const bool scene = src && framegen_ready(*src, &before), room = g_pairs.refreshes(even_pacing_period()) >= 2;
-        g_twice.no_scene += !scene, g_twice.slow_screen += scene && !room;
-        GpuImage* old = scene && room && !g_twice.rest ? image_of(before) : nullptr;
+        const bool affordable = twice_affordable();
+        g_twice.paused += !affordable || g_twice.rest;
+        if (affordable && !g_twice.rest) g_twice.no_scene += !scene, g_twice.slow_screen += scene && !room;
+        GpuImage* old = scene && room && affordable && !g_twice.rest ? image_of(before) : nullptr;
         if (g_twice.rest) g_twice.rest--;
         pair = g_pairs.next(plat::monotonic_ns(), even_pacing_period(), old != nullptr);
         even_pacing_shift(pair.shift);
         if (old) {
             uint32_t index = 0;
             VkSemaphore acquired = VK_NULL_HANDLE;
-            if (!acquire_image(&index, &acquired) || !begin()) return framegen_forget();
+            if (!acquire_image(&index, &acquired)) return framegen_forget();
+            if (!begin()) return framegen_forget();
+            const uint64_t started = plat::monotonic_ns();  // without the waits for the screen and for the GPU
+            framegen_clock_begin(g_cb);
             framegen_keep(g_cb, *src, texture), kept = true;
             GpuImage* made = framegen_between(g_cb, *old, *src, pair.phase);
             g_twice.made += made != nullptr;
-            present_pass_record(g_cb, made ? *made : *src, crop, index);
+            present_pass_record(g_cb, made ? *made : *src, crop, index, true);
+            framegen_clock_end(g_cb);
             VkSemaphore rendered = async_gpu() ? frame_rendered_semaphore(index) : g_rendered;
             if (async_gpu()) frame_submit(acquired, rendered, {}, false);
             else end_and_wait(acquired, rendered);
@@ -1011,6 +1045,9 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
                 make_swapchain();
                 return;
             }
+            const uint64_t took = plat::monotonic_ns() - started;
+            g_twice.calls_ns += took;
+            g_twice.calls = g_twice.calls ? 0.95 * g_twice.calls + 0.05 * double(took) / 1e6 : double(took) / 1e6;
         }
         twice_log();
     }
@@ -1030,7 +1067,10 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
             p_vkCmdClearColorImage(g_cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &rr);
         }
     }
-    if (twice && !kept && src) framegen_keep(g_cb, *src, texture);
+    if (twice && !kept && src) {  // while it is paused only what tells the next picture that this one was there
+        if (g_budget.on()) framegen_keep(g_cb, *src, texture);
+        else framegen_forget();
+    }
     bool drawn = src && present_pass_record(g_cb, *src, crop, index);  // nvn_present.cpp: leaves dst PRESENT_SRC
     if (src && !drawn) transition(g_cb, *src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     if (!drawn) transition(g_cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);

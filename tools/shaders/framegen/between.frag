@@ -5,20 +5,29 @@
 #include "common.glsl"
 layout(location = 0) out vec4 color;
 vec2 at;
-vec3 was, is;
+mediump vec3 was, is;
 vec2 from, to;
 float apart(vec2 d) {
     from = at - p.how.x * d * p.size.zw, to = at + (1.0 - p.how.x) * d * p.size.zw;
     was = textureLod(t1, from, 0.0).rgb, is = textureLod(t0, to, 0.0).rgb;
-    vec3 e = abs(was - is);
+    mediump vec3 e = abs(was - is);
     return e.r + e.g + e.b;
 }
 bool inside(vec2 u) { return all(greaterThanEqual(u, vec2(0.0))) && all(lessThanEqual(u, vec2(1.0))); }
 void main() {
     at = gl_FragCoord.xy * p.size.xy;
-    vec4 whole = texelFetch(t5, ivec2(0), 0);
-    bool covered = whole.y > 0.8;  // all of it: an effect over the whole picture, not the interface
-    if (whole.x > p.how.y || (!covered && textureLod(t3, at, 0.0).g > 0.01)) {
+    vec4 plan = textureLod(t2, at, 0.0);  // plan.frag
+    if (plan.w > 0.5) {
+        color = vec4(textureLod(t0, at, 0.0).rgb, 1.0);
+        return;
+    }
+    if (plan.z == 0.0) {  // nearly all of the picture
+        apart(plan.xy);
+        color = vec4(mix(was, is, p.how.x), 1.0);
+        return;
+    }
+    bool covered = texelFetch(t5, ivec2(0), 0).y > 0.8;  // all of it: an effect over the whole picture, not the interface
+    if (!covered && textureLod(t3, at, 0.0).g > 0.01) {
         color = vec4(textureLod(t0, at, 0.0).rgb, 1.0);
         return;
     }
@@ -39,6 +48,6 @@ void main() {
     // One of the two alone where the other is outside or has the interface there.
     bool ok0 = inside(from) && (covered || textureLod(t4, from, 0.0).g <= 0.01);
     bool ok1 = inside(to) && (covered || textureLod(t3, to, 0.0).g <= 0.01);
-    vec3 mixed = ok0 && ok1 ? mix(was, is, p.how.x) : ok0 ? was : ok1 ? is : textureLod(t0, at, 0.0).rgb;
+    mediump vec3 mixed = ok0 && ok1 ? mix(was, is, p.how.x) : ok0 ? was : ok1 ? is : textureLod(t0, at, 0.0).rgb;
     color = vec4(mixed, 1.0);
 }

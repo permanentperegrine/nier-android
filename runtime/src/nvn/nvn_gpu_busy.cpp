@@ -97,6 +97,8 @@ uint64_t read_sysfs(const char* path) {
 
 bool gpu_busy_on() { return profile_on() || feed_on(); }
 
+void gpu_frame_ms(double& gpu, double& replay) { gpu = g_feed_gpu_ns / 1e6, replay = g_feed_replay_ns / 1e6; }
+
 double gpu_time_scale() {
     if (!feed_on()) return 1.0;
     return g_scale.load(std::memory_order_relaxed) * g_stretch.load(std::memory_order_relaxed);

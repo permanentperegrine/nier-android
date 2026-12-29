@@ -9,7 +9,7 @@ layout(location = 0) out vec4 color;
 vec2 at;
 float least = 1e9;
 void attempt(vec2 d) {
-    for (int k = 0; k < 2; k++) d = textureLod(t2, at + (1.0 - p.how.x) * d * p.size.zw, 0.0).xy;
+    for (int k = 0; k < 1; k++) d = textureLod(t2, at + (1.0 - p.how.x) * d * p.size.zw, 0.0).xy;
     vec2 is = at + (1.0 - p.how.x) * d * p.size.zw, was = at - p.how.x * d * p.size.zw;
     float off = distance(textureLod(t2, is, 0.0).xy, d);
     float e = 0.0, low = 1e9, high = -1e9;
@@ -27,7 +27,7 @@ void main() {
     at = gl_FragCoord.xy * p.size.xy;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++) {
-            attempt(textureLod(t2, at + vec2(x, y) * p.more.x * p.size.zw, 0.0).xy);
-            attempt(textureLod(t3, at + vec2(x, y) * p.more.y * p.size.zw, 0.0).xy);
+            if (x * y == 0) attempt(textureLod(t2, at + vec2(x, y) * p.more.x * p.size.zw, 0.0).xy);
+            if (x * y == 0) attempt(textureLod(t3, at + vec2(x, y) * p.more.y * p.size.zw, 0.0).xy);
         }
 }

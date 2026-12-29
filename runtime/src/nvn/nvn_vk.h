@@ -108,7 +108,7 @@ void transition(VkCommandBuffer cb, GpuImage& img, VkImageLayout to);
 bool present_pass_wanted();
 bool present_pass_targets(VkFormat format, const std::vector<VkImage>& images, VkExtent2D extent,
                           VkSurfaceTransformFlagBitsKHR transform);
-bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, uint32_t index);
+bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, uint32_t index, bool made_up = false);
 void present_pass_release();  // its views of the swapchain images, before the swapchain is destroyed
 bool present_pass_failed();   // the pass could not be made: frames are blitted, upright
 GpuImage* present_pass_test_target();  // NX_PRESENT_TEST: an offscreen "display" for the pass (headless dumps)
@@ -439,6 +439,7 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
 // off or not measured yet). The counter reports' timestamps advance at that rate (nvn_draw_state.cpp), so an engine
 // that sizes its dynamic resolution from them sees the GPU's cost, not the replay's (NieR, PROGRESO 27).
 double gpu_time_scale();
+void gpu_frame_ms(double& gpu, double& replay);  // the same two averages, in ms; 0: not known. Under the GPU lock
 void gpu_busy_scene(uint32_t width, uint32_t height);  // the 3D scene is being drawn at this size
 void gpu_busy_scene_size(uint32_t& width, uint32_t& height);  // the last of those, from any thread; 0 before the first
 void gpu_busy_log(uint64_t frames);
