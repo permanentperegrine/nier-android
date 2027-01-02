@@ -196,7 +196,7 @@ int main() {
     std::this_thread::sleep_for(50ms);
     change_output(true);
     std::this_thread::sleep_for(300ms);
-    check(!heard() && !returned(), "a change in the background: silent, and the game's sound holds");
+    check(!heard() && returned(), "a change in the background: silent, and the game still gets its blocks back");
     nx::plat::audio_pause(false);
     check(heard(), "back in the app: the sound is there");
 
