@@ -49,7 +49,7 @@ import java.util.Map;
  *               ko, zh-Hans, zh-Hant: runtime language.h hands it to the game as the console language)
  *   resolution  360p, 480p, 720p (default) or 1080p: NX_HANDHELD (1 below 1080p), resolution, NX_RENDER_RES, NX_RES
  *   fullscreen  the picture stretched to the whole screen (NX_STRETCH=1) or kept 16:9 (0, default)
- *   graphics    low (default), medium or high: textures one mip smaller (NX_LOD_BIAS=1), half a mip, or the game's own
+ *   graphics    low (default), medium (default on a Snapdragon 8 Gen 2 or better: ThorSettings.strong) or high: textures one mip smaller (NX_LOD_BIAS=1), half a mip, or the game's own
  *   frame rate  30 (NX_FPS_CAP=30, default: runtime nvn_queue.cpp holds the present interval at 2), 40 or 60
  *   shadows     on (NX_SHADOWS=1, default), nearby only (2: the distant cascade is skipped) or off (0: runtime
  *               nvn_draw.cpp skips the draws into shadow maps)
@@ -486,7 +486,7 @@ public class Launcher extends Activity {
                 new String[] {"Desactivada", "Activada"},
                 new String[] {"Off", "On"}, 0));
         options.add(new Option("GRAPHICS", "Gráficos", "Graphics", new String[] {"low", "medium", "high"},
-                new String[] {"Bajos", "Medios", "Altos"}, new String[] {"Low", "Medium", "High"}, 0));
+                new String[] {"Bajos", "Medios", "Altos"}, new String[] {"Low", "Medium", "High"}, ThorSettings.strong(Build.BOARD, soc()) ? 1 : 0));
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
                 new String[] {"30 fps (lo más seguro en cualquier dispositivo)", "40 fps (en una AYN Thor, casi un tercio menos de consumo que a 60)", "60 fps (recomendado para AYN Thor y similares)"},
                 new String[] {"30 fps (the safest on any device)", "40 fps (on an AYN Thor nearly a third less power than at 60)", "60 fps (recommended for AYN Thor and similar)"}, 0));
