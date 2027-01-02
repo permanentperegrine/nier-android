@@ -111,6 +111,23 @@ int main() {
         check(on / frames > 0.95 && 1000 * frames / time > 57, pixels ? "with the dynamic resolution" : "a busy place at the lowest resolution");
     }
     {
+        World w;  // as in the city ruins on a Thor: a fight that is too much twice in a row, then lighter
+        w.step = 16.96;
+        w.play(5, 16.5, 2.1);
+        w.play(6, 13.3, 2.1), w.play(4, 16.5, 2.1);
+        check(!w.budget.on(), "a fight: paused again");
+        auto s = w.play(9, 12.6, 2.1);
+        check(w.budget.on(), "after it: there again within 9 seconds, though it had failed before");
+        s = w.play(30, 12.6, 2.1);
+        check(s.on == 1, "and stays");
+    }
+    {
+        World w;  // the game at 56 fps without it, 50 with it
+        auto s = w.play(120, 17.3, 2);
+        std::printf("   %.1f fps, there for %.1f%% of the time, %d changes\n", s.fps, 100 * s.on, s.turns);
+        check(s.turns <= 12, "a place that is slow without it too: no flicker");
+    }
+    {
         World w;  // the clock follows the load, so the room never shows
         w.play(2, 15, 5), w.stretch = 1.6;
         auto s = w.play(60, 9, 3);
