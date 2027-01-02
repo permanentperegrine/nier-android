@@ -165,8 +165,10 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
         last_ns = now;
         if (since && since < 250'000'000) g_frame_ns = g_frame_ns ? 0.9 * g_frame_ns + 0.1 * double(since) : double(since);
         const double gpu = g_feed_gpu_ns / 1e6;
-        // A made-up picture's share, and what FramegenBudget wants to see free besides; also while it is paused, or it never came back.
-        const double made = live(Live::FrameGen) ? framegen_gpu_ms() : 0, reserve = made > 0 ? made + 2 : 0;
+        // A made-up picture's share, and what FramegenBudget wants to see free besides; also while it is paused, or it never came back. Nothing on a
+        // screen that stays at 60 Hz.
+        // Before the first one: what it takes on an AYN Thor.
+        const double made = !live(Live::FrameGen) || !framegen_has_room() ? 0 : framegen_gpu_ms() > 0 ? framegen_gpu_ms() : 2.3, reserve = made > 0 ? made + 2 : 0;
         const double told = perf_min_scale() >= kFullScale ? kFullTold
                             : perf_hold_floor() ? gpu * stretch_to_floor(gpu)
                             : perf_hold_fps() ? g_hold.told(gpu, g_feed_replay_ns / 1e6, g_frame_ns / 1e6, wanted_ms(), reserve)

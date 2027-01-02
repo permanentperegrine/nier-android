@@ -63,7 +63,11 @@ uint64_t even_pacing_period() { return g_period.load(std::memory_order_relaxed);
 void even_pacing_blocked(uint64_t ns) { g_blocked.fetch_add(ns, std::memory_order_relaxed); }
 uint64_t even_pacing_take_blocked() { return g_blocked.exchange(0, std::memory_order_relaxed); }
 
-void screen_told(uint32_t id, uint64_t queued, uint64_t at, uint64_t refresh) {
+static uint64_t g_shown[2] = {};
+const uint64_t* screen_shown() { return g_shown; }
+
+void screen_told(uint32_t id, uint64_t queued, uint64_t at, uint64_t refresh, bool made_up) {
+    g_shown[made_up]++;
     static uint32_t last = 0;
     static uint64_t last_at = 0, held[5] = {}, skipped = 0, wait = 0, n = 0;
     if (last_at && at > last_at && id > last && id - last < 60 && refresh) {

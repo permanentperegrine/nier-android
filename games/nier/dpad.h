@@ -27,9 +27,9 @@ struct Taker {
     }
 };
 
-// The camera's distance as a multiple of the game's.
-constexpr float kDistances[] = {0.6f, 0.8f, 1.0f, 1.25f, 1.55f, 1.9f};
-constexpr int kSteps = int(sizeof kDistances / sizeof kDistances[0]), kGames = 2;
+// The camera's distance as a multiple of the game's: near, the game's own and far. Few, so that the way back is never a guess.
+constexpr float kDistances[] = {0.65f, 1.0f, 1.6f};
+constexpr int kSteps = int(sizeof kDistances / sizeof kDistances[0]), kGames = 1;
 constexpr int step(int at, bool closer) {
     const int to = at + (closer ? -1 : 1);
     return to < 0 || to >= kSteps ? at : to;

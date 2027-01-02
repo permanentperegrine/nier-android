@@ -37,5 +37,7 @@ void framegen_clock_end(VkCommandBuffer cb);
 struct FramegenTimes { double keep = 0, moves = 0, draw = 0, show = 0; };  // ms
 FramegenTimes framegen_take_times();  // averaged since the last call; 0: not known
 double framegen_gpu_ms();             // all of it, lately
+void framegen_has_room(bool on);      // the screen has refreshes for the made-up pictures: what they take of the GPU is kept free
+bool framegen_has_room();
 
 }  // namespace nx::nvn

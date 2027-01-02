@@ -828,8 +828,10 @@ void game_thread(void*) {
 }
 
 void request_immersive();  // below: runs on the UI thread
+void request_display_mode();
 
 std::atomic<float> g_window_hz{60.0f}, g_window_hz_asked{60.0f};  // display_rate_for
+std::atomic<bool> g_window_hz_back{false};  // screen_wish
 
 // The panel's refresh while the game shows (Android 11+): 60 Hz, the rate of our vsync event (hle_vi.cpp) and the
 // most the game presents. A 90 Hz panel (Lenovo Tab M11) showed a 30 fps frame for 3 refreshes or, when a present
@@ -845,8 +847,8 @@ void request_frame_rate(ANativeWindow* w) {
     static const auto set_always = reinterpret_cast<SetFrameRateStrategy>(
         lib ? dlsym(lib, "ANativeWindow_setFrameRateWithChangeStrategy") : nullptr);
     const char* e = getenv("NX_WINDOW_HZ");
-    const float hz = e ? float(std::atof(e)) : g_window_hz.load();
-    if (!w || hz <= 0) return;
+    if (!w || (e && std::atof(e) <= 0)) return;
+    const float hz = g_window_hz_back.load() ? 0 : e ? float(std::atof(e)) : g_window_hz.load();  // 0: no wish
     if (!set && !set_always) return nx::log("android: no ANativeWindow_setFrameRate (Android 10 or older): the panel's own rate");
     int32_t r = set_always ? set_always(w, hz, 1 /* COMPATIBILITY_FIXED_SOURCE */, 1 /* CHANGE_FRAME_RATE_ALWAYS */)
                            : set(w, hz, 1);
@@ -886,8 +888,10 @@ void on_cmd_now(android_app* app, int32_t cmd) {
             g_window = app->window;
             g_window_gen++;
             g_visible = true;
+            g_window_hz_back = false;
             g_window_hz_asked = g_window_hz.load();
             request_frame_rate(app->window);
+            request_display_mode();
             request_immersive();
             break;
         case APP_CMD_TERM_WINDOW:  // the window goes away once this returns
@@ -966,15 +970,16 @@ void hide_system_bars(JNIEnv* env, jobject activity) {
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
-constexpr char kHideBars = 1, kEdgeMenu = 2, kTopMenu = 3, kPadWord = 16;  // the last: and up
+constexpr char kHideBars = 1, kEdgeMenu = 2, kTopMenu = 3, kScreenRate = 4, kPadWord = 16;  // the last: and up
 
 int on_ui_request(int fd, int, void*) {
     char buf[16];
-    bool menu = false, top = false, bars = false;
+    bool menu = false, top = false, bars = false, rate = false;
     std::string pad;
     for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) {
         for (ssize_t k = 0; k < n; k++) buf[k] < kPadWord ? void(bars = true) : pad.push_back(buf[k] - kPadWord);
         menu |= std::find(buf, buf + n, kEdgeMenu) != buf + n;
+        rate |= std::find(buf, buf + n, kScreenRate) != buf + n;
         top |= std::find(buf, buf + n, kTopMenu) != buf + n;
     }
     if (!g_activity) return 1;
@@ -984,6 +989,11 @@ int on_ui_request(int fd, int, void*) {
         if (m) env->CallVoidMethod(g_activity->clazz, m, jint(word));
         if (env->ExceptionCheck()) env->ExceptionDescribe(), env->ExceptionClear();
     }
+    if (rate) {
+        jmethodID m = env->GetMethodID(env->GetObjectClass(g_activity->clazz), "onScreenRate", "(I)V");
+        if (m) env->CallVoidMethod(g_activity->clazz, m, jint(g_window_hz.load()));
+        if (env->ExceptionCheck()) env->ExceptionDescribe(), env->ExceptionClear();
+    }
     if (bars) hide_system_bars(env, g_activity->clazz);  // the swipe may have shown them too
     if (menu || top) {
         jmethodID m = env->GetMethodID(env->GetObjectClass(g_activity->clazz), menu ? "onEdgeSwipe" : "onTopSwipe", "()V");
@@ -991,6 +1001,12 @@ int on_ui_request(int fd, int, void*) {
         if (env->ExceptionCheck()) env->ExceptionDescribe(), env->ExceptionClear();
     }
     return 1;
+}
+
+// The same wish as request_frame_rate's, by the window's display mode (GameActivity.onScreenRate).
+void request_display_mode() {
+    const char c = kScreenRate;
+    if (g_ui_pipe[1] >= 0) (void)write(g_ui_pipe[1], &c, 1);
 }
 
 void request_immersive() {
@@ -1012,6 +1028,9 @@ void tell_menu(char word) {
 }
 
 // 40 frames a second on a 60 Hz panel stay for one refresh and two in turn; at 120 Hz each stays for three.
+// The wish for a refresh rate taken back, and made again (ScreenRate).
+void screen_wish(bool on) { g_window_hz_back = !on; }
+
 void display_rate_for(int fps) {
     for (int hz : {60, 90, 120})
         if (fps > 0 && hz % fps == 0) return g_window_hz.store(float(hz));
@@ -1165,9 +1184,10 @@ extern "C" void android_main(android_app* app) {
             if (app->destroyRequested) _exit(0);
             src = nullptr;
         }
-        if (const float hz = g_window_hz.load(); hz != g_window_hz_asked.load() && g_window) {
+        if (const float hz = g_window_hz_back.load() ? 0 : g_window_hz.load(); hz != g_window_hz_asked.load() && g_window) {
             g_window_hz_asked = hz;
             request_frame_rate(g_window);
+            if (hz > 0) request_display_mode();
         }
         if (!started && g_window) {
             started = true;

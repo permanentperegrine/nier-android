@@ -2,6 +2,7 @@
 #include "nvn_framegen.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <initializer_list>
 #include <map>
@@ -353,6 +354,10 @@ void framegen_forget() { g_last = -1, g_scene_of = VK_NULL_HANDLE, g_moves_known
 void framegen_clock_begin(VkCommandBuffer cb) { g_clock.begin(cb); }
 void framegen_clock_end(VkCommandBuffer cb) { g_clock.stamp(cb); }
 double framegen_gpu_ms() { return g_clock.lately; }
+
+static std::atomic<bool> g_room{false};
+void framegen_has_room(bool on) { g_room.store(on, std::memory_order_relaxed); }
+bool framegen_has_room() { return g_room.load(std::memory_order_relaxed); }
 
 FramegenTimes framegen_take_times() {
     FramegenTimes t = g_clock.sum;
