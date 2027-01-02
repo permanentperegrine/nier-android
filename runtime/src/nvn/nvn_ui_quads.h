@@ -27,6 +27,7 @@ struct UiQuad {
     bool masked = false;          // in UiFrame::spot: the picture is of the mask over the quad's place, and made anew often
     int texture_width = 0, texture_height = 0;
     bool icon = false;  // from a draw of icons_fs
+    bool own = false;   // that UiQuadWatch::own_icons said yes to
 };
 struct UiFrame {
     std::vector<UiQuad> quads;  // in the order they are drawn

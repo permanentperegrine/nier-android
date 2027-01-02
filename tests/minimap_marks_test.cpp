@@ -108,6 +108,20 @@ int main(int argc, char** argv) {
     now = map.now();
     check(now.size() == 1 && map.icons().objectives().empty(), "gone when the game has none");
 
+    // Loading after a save, from a player's log: 300 frames of one picture of something else, and a list some seconds old.
+    MinimapTrust trust;
+    for (int k = 0; k < 2000; k++) trust.take(false, k < 30, false);
+    check(!trust.failed(), "loading says nothing against the icons");
+    for (int k = 0; k < 600; k++) trust.take(true, true, k > 20);
+    check(!trust.failed(), "nor do the first frames of a map");
+    for (int k = 0; k < 200; k++) trust.take(true, true, false);
+    check(trust.failed(), "a map with other icons for some seconds does");
+    for (int k = 0; k < 100; k++) trust.take(true, true, true);
+    check(!trust.failed(), "until they are right again");
+    for (int k = 0; k < 20 * 300; k++) trust.take(true, true, k % 300 > 200);
+    for (int k = 0; k < 300; k++) trust.take(true, true, true);
+    check(trust.failed(), "but not back and forth for ever");
+
     check(!minimap_code_known([](uint64_t) { return 0u; }), "no other code is taken for it");
     if (argc > 1) {
         std::map<uint64_t, uint32_t> code;

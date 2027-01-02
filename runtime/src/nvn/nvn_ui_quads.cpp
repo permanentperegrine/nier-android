@@ -510,7 +510,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
             continue;
         UiQuad q;
         q.m[0] = block[0], q.m[1] = block[1], q.m[2] = block[3], q.m[3] = block[4], q.m[4] = block[5], q.m[5] = block[7];
-        q.icon = icons;
+        q.icon = icons, q.own = own;
         if (icons && !own) {  // the shader draws other things than the map's as well
             const float u = (lo[0] + hi[0]) / 2, v = (lo[1] + hi[1]) / 2;
             const float px = q.m[0] * u + q.m[1] * v + q.m[2], py = q.m[3] * u + q.m[4] * v + q.m[5];

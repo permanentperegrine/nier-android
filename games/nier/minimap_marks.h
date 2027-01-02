@@ -52,6 +52,21 @@ private:
     bool sure_ = false;
 };
 
+// Whether the icons drawn are those that the game's code tells of. If they are not for some time while it draws its map, the
+// window is better left alone; it can have its way again when they are after all. Loading and menus say nothing: the same
+// shader draws other things there, and the game's last list is from before.
+class MinimapTrust {
+public:
+    // A frame. `map`: the game draws its map; `listed`: its list is from just now and has icons; `own`: they were drawn.
+    void take(bool map, bool listed, bool own);
+    bool failed() const { return failed_; }
+    int wrong() const { return wrong_; }  // frames
+
+private:
+    bool failed_ = false;
+    int wrong_ = 0, right_ = 0, again_ = 0;
+};
+
 // The game draws no more than this many: the objectives, and of the others those nearest to the player. `order`: which, as
 // they were ordered.
 constexpr size_t kMostMarks = 100;
