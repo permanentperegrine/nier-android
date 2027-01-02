@@ -43,7 +43,7 @@ struct Place { double fixed, pixels, replay, burst = 0; };
 enum class Told { Before, Counters, Direct };    // before: nanoseconds for ticks; counters: what the replay writes; direct: the average
 struct Seen { double scale, least, most, fps, gpu; int changes; };
 
-static Seen play(const Place& p, Told how, double wanted = 1000.0 / 60, double reserve = 0, double start = 1.0, int frames = 1800) {
+static Seen play(const Place& p, Told how, double wanted = 1000.0 / 60, double reserve = 0, double start = 1.0, int frames = 1800, double screen = 0) {
     Engine e;
     HoldRate hold;
     e.scale = float(start);
@@ -55,7 +55,7 @@ static Seen play(const Place& p, Told how, double wanted = 1000.0 / 60, double r
     for (int k = 0; k < frames; k++) {
         const double g = p.fixed + p.pixels * e.scale * e.scale + gpu_noise(rng) + (k % 60 < 12 ? p.burst : 0),
                      r = std::max(p.replay + replay_noise(rng), 0.5);
-        const double took = std::max({wanted, g + 0.5 + reserve, r + 1});
+        const double took = std::max({wanted, screen, g + 0.5 + reserve, r + 1});
         late.push_back(g);
         const double known = late.front();
         late.pop_front();
@@ -108,8 +108,11 @@ int main() {
     check(s.scale > 0.85 && s.fps > 59.9, "and where they fit, it climbs");
     s = show("the replay is slower", play(replay_bound, Told::Direct));
     check(s.scale > 0.8, "fewer pixels do not help there, so they stay");
-    s = show("normal, with frame generation", play(normal, Told::Direct, 1000.0 / 60, 1.5 + 2));
-    check(s.gpu + 1.5 + 1.5 < 16.67, "room is left for a made-up picture");
+    s = show("normal, with frame generation", play(normal, Told::Direct, 1000.0 / 60, 2.1 + kMadeMargin));
+    check(s.gpu + 2.1 + 0.5 < 16.67, "room is left for a made-up picture");
+    // The Thor's 120 Hz screen has 118, so the game runs at 58.9 and holds that (the log of 2 January).
+    s = show("the same at 58.9 fps", play({7.3, 7, 9}, Told::Direct, 1000.0 / 60, 2.1 + kMadeMargin, 0.85, 1800, 16.98));
+    check(s.scale > 0.84 && s.fps > 58.8, "a rate that the screen sets is held: the resolution stays");
     s = show("30 fps", play({16, 10, 20}, Told::Direct, 1000.0 / 30));
     check(s.least > 0.99, "at 30 fps there is time for all of it");
     s = show("always at the floor", [] {
