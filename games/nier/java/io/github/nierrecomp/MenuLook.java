@@ -21,6 +21,12 @@ final class MenuLook {
     static final int PAPER = SecondScreen.Panel.PAPER, BAR = SecondScreen.Panel.BAR, INK = SecondScreen.Panel.INK,
             PICKED = SecondScreen.Panel.PICKED, FAINT = SecondScreen.Panel.FAINT;
 
+    /**
+     * While the controller works the menu during play (MenuPad): what has the focus looks as what is selected does, in dark grey
+     * between two lines, and nothing else has the lines.
+     */
+    static boolean pad;
+
     private MenuLook() {}
 
     /** Pixels for each dp: larger than the device's own on a tablet, whose screen would be mostly empty else. */
@@ -59,11 +65,14 @@ final class MenuLook {
     }
 
     /** Content on the paper, below the grid. It keeps clear of the system's bars and of a camera in the screen. */
-    static FrameLayout page(Context c, final View content) {
+    static FrameLayout page(Context c, View content) { return page(c, content, 0); }
+
+    /** @param like the grid is that of a page whose shorter side has so many pixels, 0: of this one */
+    static FrameLayout page(Context c, final View content, int like) {
         final FrameLayout page = new FrameLayout(c);
         page.addView(new Ground(c));
         page.addView(content);
-        page.addView(new SecondScreen.Grid(c));
+        page.addView(new SecondScreen.Grid(c, like));
         page.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets i) {
@@ -159,6 +168,20 @@ final class MenuLook {
             for (int k = 0; k < getChildCount(); k++) getChildAt(k).setSelected(k == which);
         }
 
+        void show(int which, boolean on) {
+            if (on == shows(which)) return;
+            getChildAt(which).setVisibility(on ? VISIBLE : GONE);
+            fitted = -1;
+        }
+
+        boolean shows(int which) { return getChildAt(which).getVisibility() == VISIBLE; }
+
+        /** The open one, else the first. */
+        View marked() {
+            for (int k = 0; k < getChildCount(); k++) if (getChildAt(k).isSelected()) return getChildAt(k);
+            return getChildAt(0);
+        }
+
         @Override
         protected void onMeasure(int w, int h) {
             int wide = MeasureSpec.getSize(w);
@@ -170,14 +193,17 @@ final class MenuLook {
         }
 
         private void fit(int wide) {
-            int n = getChildCount();
+            int n = 0;
+            for (int k = 0; k < getChildCount(); k++) if (shows(k)) n++;
             float u = unit(getContext()), gap = 5 * u, room = wide - n * (Tab.LEFT + Tab.RIGHT + 1) * u - (n - 1) * gap, sum = 0;
-            for (int k = 0; k < n; k++) {
+            for (int k = 0; k < getChildCount(); k++) {
+                if (!shows(k)) continue;
                 size((TextView) getChildAt(k), SIZE);
                 sum += width(k);
             }
             float by = Math.max(SMALLEST / SIZE, Math.min(1, room / sum)), over = Math.max(0, room - sum * by) / n;
-            for (int k = 0; k < n; k++) {
+            for (int k = 0; k < getChildCount(); k++) {
+                if (!shows(k)) continue;
                 size((TextView) getChildAt(k), SIZE * by);
                 LayoutParams p = (LayoutParams) getChildAt(k).getLayoutParams();
                 p.width = 0;
@@ -206,6 +232,9 @@ final class MenuLook {
             super(c);
             this.high = high;
             setOrientation(VERTICAL);
+            setPadding(0, Math.round(GAP * unit(c)), 0, Math.round(GAP * unit(c)));  // for the lines around a tab, which are outside it
+            setClipToPadding(false);
+            setClipChildren(false);
         }
 
         TextView add(String name) {
@@ -213,6 +242,7 @@ final class MenuLook {
             boolean first = tabs.size() % ACROSS == 0;
             if (first) {
                 row = new LinearLayout(getContext());
+                row.setClipChildren(false);
                 LayoutParams p = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
                 p.topMargin = tabs.isEmpty() ? 0 : Math.round(GAP * u);
                 addView(row, p);
@@ -269,13 +299,17 @@ final class MenuLook {
         @Override
         public void setSelected(boolean on) {
             super.setSelected(on);
-            setTextColor(on ? PAPER : INK);
-            invalidate();
+            colours();
         }
 
         @Override
         protected void drawableStateChanged() {
             super.drawableStateChanged();
+            colours();
+        }
+
+        private void colours() {
+            setTextColor(isSelected() || pad && isFocused() ? PAPER : INK);
             invalidate();
         }
 
@@ -287,13 +321,14 @@ final class MenuLook {
 
         @Override
         protected void onDraw(Canvas c) {
-            boolean on = isSelected();
+            boolean at = pad && isFocused(), on = isSelected() || at;
             float top = above * u, bottom = getHeight() - below * u, mid = (top + bottom) / 2, half = Math.min(5, mark * 0.6f) * u;
-            fill.setColor(on ? INK : isPressed() ? PICKED : BAR);
-            c.drawRect(0, top, getWidth(), on ? getHeight() : bottom, fill);
+            fill.setColor(at ? PICKED : on ? INK : isPressed() ? PICKED : BAR);
+            c.drawRect(0, top, getWidth(), on && !at ? getHeight() : bottom, fill);
             if (isFocused()) {
                 fill.setColor(INK);
                 c.drawRect(0, top - 4.5f * u, getWidth(), top - 3 * u, fill);
+                if (at) c.drawRect(0, bottom + 3 * u, getWidth(), bottom + 4.5f * u, fill);
             }
             fill.setColor(on ? PAPER : INK);
             c.drawRect(mark * u, mid - half, mark * u + 2 * half, mid + half, fill);
@@ -354,6 +389,54 @@ final class MenuLook {
         }
     }
 
+    /** An achievement's picture: a star on ink, or the crossed box that the game's menu has for what is not there. */
+    static final class Medal extends View {
+        private final Paint shown = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final boolean earned;
+        private final android.graphics.Bitmap picture;
+
+        /** @param picture the game's own, null: a drawn one */
+        Medal(Context c, boolean earned, android.graphics.Bitmap picture) {
+            super(c);
+            this.earned = earned;
+            this.picture = picture;
+            pen.setStyle(Paint.Style.STROKE);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), in = w * 0.012f;
+            if (picture != null) {
+                float side = Math.max(picture.getWidth(), picture.getHeight());
+                float x = w * picture.getWidth() / side / 2, y = w * picture.getHeight() / side / 2;
+                c.drawColor(earned ? INK : BAR);
+                shown.setAlpha(earned ? 255 : 110);
+                c.drawBitmap(picture, null, new android.graphics.RectF(w / 2 - x, w / 2 - y, w / 2 + x, w / 2 + y), shown);
+                return;
+            }
+            pen.setStrokeWidth(w * (earned ? 0.045f : 0.02f));
+            pen.setColor(earned ? PAPER : INK);
+            if (!earned) {
+                c.drawColor(BAR);
+                c.drawRect(in, in, w - in, w - in, pen);
+                c.drawLine(0, 0, w, w, pen);
+                c.drawLine(w, 0, 0, w, pen);
+                return;
+            }
+            c.drawColor(INK);
+            for (float r : new float[] {0.34f, 0.15f}) {
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(w / 2, w * (0.5f - r));
+                p.lineTo(w * (0.5f + r), w / 2);
+                p.lineTo(w / 2, w * (0.5f + r));
+                p.lineTo(w * (0.5f - r), w / 2);
+                p.close();
+                c.drawPath(p, pen);
+            }
+        }
+    }
+
     /**
      * A bar with a name and, at its right, a value: a setting, one of its choices or a button. Around the bar there is room for the
      * two thin lines of the one that is selected.
@@ -365,6 +448,7 @@ final class MenuLook {
         private final float u;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         final TextView name, value;
+        boolean hollow;  // the square, also when it is not a choice
 
         /** below: the value goes under the name, smaller. */
         Bar(Context c, int kind, float sp, float high) {
@@ -424,6 +508,8 @@ final class MenuLook {
         }
 
         private int back() {
+            if (pad && isFocused()) return isPressed() ? INK : PICKED;
+            if (pad && kind == ROW && !isPressed()) return BAR;  // also the one whose choices are shown below it
             if (kind == HEAD) return isFocused() || isPressed() ? BAR : 0;
             if (kind == STRONG) return isPressed() ? PICKED : INK;
             if (isPressed()) return INK;
@@ -449,7 +535,7 @@ final class MenuLook {
             fill.setColor(back);
             if (back != 0) c.drawRect(0, top, w, bottom, fill);
             // Framed: the setting that the choices are of, and with a gamepad what it is on. Activated: framed at any time.
-            if (isFocused() || kind == ROW && isSelected() && (isInTouchMode() || isActivated())) {
+            if (isFocused() || !pad && kind == ROW && isSelected() && (isInTouchMode() || isActivated())) {
                 fill.setColor(INK);
                 c.drawRect(0, 0.5f * u, w, 1.9f * u, fill);
                 c.drawRect(0, getHeight() - 1.9f * u, w, getHeight() - 0.5f * u, fill);
@@ -471,7 +557,7 @@ final class MenuLook {
                 c.drawPath(p, fill);
                 return;
             }
-            if (kind == CHOICE && !isSelected()) {
+            if (hollow || kind == CHOICE && !isSelected()) {
                 fill.setStyle(Paint.Style.STROKE);
                 fill.setStrokeWidth(1.5f * u);
                 float in = 0.75f * u;

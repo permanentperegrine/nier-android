@@ -72,12 +72,26 @@ bool sounds_code_known(const std::function<uint32_t(uint64_t)>& word) {
     return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const Place& p) { return as_expected(word, p); });
 }
 
+bool earned_code_known(const std::function<uint32_t(uint64_t)>& word) {
+    static constexpr Place kPlaces[] = {
+        {0x6f50a0, 0x6f50ec, 0x105940d5fb7a3529ull},  // a healing item is used in a menu: its sound
+        {0x8c5ca0, 0x8c5cdc, 0x0440d0bdd7b3e9e7ull},  // what plays it, which locks what it shares with other threads
+        {0x591c08, 0x591c70, 0xba64406d55c43231ull},  // the thread of the sounds: once a frame, also while the game is paused
+        {0x8c7910, 0x8c79b0, 0x892f8f48f6f846beull},  // and the first half of its work
+    };
+    return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const Place& p) { return as_expected(word, p); });
+}
+
 bool pod_code_known(const std::function<uint32_t(uint64_t)>& word) {
     static constexpr Place kPlaces[] = {
         {0x23d450, 0x23dce0, 0x9b4006be592b7a74ull},  // the player's buttons for the next pod and the one before
         {0x2da414, 0x2da448, 0x9fe9a3114fda3265ull},  // a pod's number is that of its program's place
     };
     return std::all_of(std::begin(kPlaces), std::end(kPlaces), [&](const Place& p) { return as_expected(word, p); });
+}
+
+bool pod_box_known(const std::function<uint32_t(uint64_t)>& word) {
+    return as_expected(word, {0x6fb4f0, 0x6fb898, 0x0c346b6d5f36d6daull});  // what shows it: when the box is to come
 }
 
 uint32_t pod_button(uint32_t pods, uint32_t out, uint32_t wanted) {

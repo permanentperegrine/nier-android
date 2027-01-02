@@ -49,7 +49,7 @@ import java.util.Map;
  *               ko, zh-Hans, zh-Hant: runtime language.h hands it to the game as the console language)
  *   resolution  360p, 480p, 720p (default) or 1080p: NX_HANDHELD (1 below 1080p), resolution, NX_RENDER_RES, NX_RES
  *   fullscreen  the picture stretched to the whole screen (NX_STRETCH=1) or kept 16:9 (0, default)
- *   graphics    low (default), medium or high: textures one mip smaller (NX_LOD_BIAS=1), half a mip, or the game's own
+ *   graphics    low (default), medium (default on a Snapdragon 8 Gen 2 or better: ThorSettings.strong) or high: textures one mip smaller (NX_LOD_BIAS=1), half a mip, or the game's own
  *   frame rate  30 (NX_FPS_CAP=30, default: runtime nvn_queue.cpp holds the present interval at 2), 40 or 60
  *   shadows     on (NX_SHADOWS=1, default), nearby only (2: the distant cascade is skipped) or off (0: runtime
  *               nvn_draw.cpp skips the draws into shadow maps)
@@ -59,20 +59,21 @@ import java.util.Map;
  *   3D upscaling  how a 3D scene below the window's resolution is enlarged: the game's own way (NX_UPSCALE=0,
  *               default), FSR 1 (1), FSR 1 without its sharpening (2) or Snapdragon GSR 1 (3, default on Adreno GPUs;
  *               runtime nvn_upscale.cpp)
- *   bloom       experimental: on (NX_DISABLE_BLOOM=0, default) or off (1: runtime nvn_draw.cpp skips every draw into a
- *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
+ *   bloom       the glow around bright things: on (NX_DISABLE_BLOOM=0, default) or off (1: its picture is left black, runtime
+ *               nvn_bloom.h)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
  *   main screen minimap  hidden while the second screen shows its map (NX_HIDE_MINIMAP=1, default, live.cpp) or shown (0)
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu), which can open this launcher too. Off until the
  *               game has run once, then on by itself unless the player chose (SkipLauncher)
- *   speed settings  several of these at once, as on the AYN Thor that this was measured on (ThorSettings). On a Thor they are
- *               turned on once by themselves, but for what the player changed
- *   debug  DEBUG_TOOLS=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default, and
- *               then no performance test runs
- *   back button what Back does in the game: the settings menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
- *               A swipe from the right edge of the screen opens that menu either way
+ *   performance mode  several of these at once (PerformanceModes). On an AYN Thor the balanced one, which was measured there, is
+ *               turned on once by itself, but for what the player changed (ThorSettings)
+ *   developer options  DEBUG_TOOLS=1 shows what is there to find faults and to compare, and what was not worth it
+ *               (DEVELOPERS). Off by default, and then all of those are as they normally are
+ *   back button what Back does in the game: the port's menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
+ *               Swipes from the top edge (that menu) and the right one (its settings) work either way
+ *   d-pad during play  the game's shortcuts (NX_DPAD=0, default) or the camera's distance and the pod's fire (1: dpad.h)
  *   on-screen controls on (default) or off (NX_TOUCH_SHOW), their size (NX_TOUCH_SIZE) and opacity (NX_TOUCH_OPACITY),
  *               and where they are (NX_TOUCH_LAYOUT, written by ControlsEditor)
  *   touch stick and camera sensitivity  NX_STICK_SENSITIVITY and NX_CAMERA_SENSITIVITY, percent (100 default): how far
@@ -86,11 +87,13 @@ import java.util.Map;
  *               detailed (2: the G-buffer pass is cut, so that the log names a few draws; more work for the GPU)
  *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
  *   gamepad     physical controller buttons by position, Nintendo (NX_GAMEPAD_LAYOUT=0, default: the bottom button is
- *               B) or by label, Xbox / PC (1: the bottom button is A)
+ *               B) or by label, Xbox / PC (1: the bottom button is A). On an AYN Thor by label is the default, and is what
+ *               gives Nintendo's layout there (ThorSettings.byLetter)
  * They are shown by category (CATEGORIES), here and in the menu during play. Here each has a tab, in the look of the game's
  * menu (MenuLook): its settings are on the left, and the choices of the selected one on the right. "Advanced performance" and
- * "Debug" are below the settings of the tabs "Performance" and "Game and app".
- * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), installs
+ * "Developer options" are below the settings of the tabs "Performance" and "Game and app".
+ * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), goes back to
+ * one of the copies that are made of them after each save in the game (user/save_backups, SaveBackups.java), installs
  * or turns on and off the mods (mods/<Name>/romfs, Mods.java) and exports the logs (logcat tag "nier" and nx.log) to
  * Download/nier-log.txt.
  * The game data: the player picks their base game (.xci / .nsp, or compressed .xcz / .nsz), update 1.0.3 (.nsp / .nsz) and keys here, and
@@ -119,6 +122,9 @@ public class Launcher extends Activity {
             this.labelsEn = labelsEn;
             this.normal = this.pick = pick;
         }
+
+        /** Whether the player can pick this one. Their own settings are no mode to pick, only what there is. */
+        boolean offers(int which) { return which == pick || !values[which].equals(PerformanceModes.OWN); }
 
         /** The one with this value; without such a one it stays as it is. */
         void pick(String value) {
@@ -157,21 +163,24 @@ public class Launcher extends Activity {
         }
     }
 
-    static final String SKIP = SkipLauncher.KEY;
-    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
-            PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
-                    "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
-            PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
+    static final String SKIP = SkipLauncher.KEY, FRAME_GEN = "NX_FRAME_GEN";
+    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP, "NX_AWAY_PAUSE", "DEBUG_TOOLS"),
+            PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_SHADOWS", "NX_DISABLE_BLOOM",
                     "NX_SHOW_FPS"),
-            CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
+            PERFORMANCE = new Category("Rendimiento", "Performance", PerformanceModes.KEY, "NX_FPS_CAP", FRAME_GEN),  // what any player is to see
+            CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_DPAD", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
-            SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
-            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
-                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
+            SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_HIDE_MINIMAP"),
+            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS",
+                    "NX_EVEN_PACING", "NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS",
+                    "NX_PASS_BARRIER_NARROW"),
+            // Shown only with DEBUG_TOOLS: what finds faults (the tests, the hang diagnosis), what gives the same picture either way or
+            // a worse one, and what was not worth it when it was measured (docs/nvn/android-perf/THOR-2612.md).
+            DEVELOPERS = new Category("Opciones de desarrollo", "Developer options", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS", "NX_GPU_TURBO",
+                    "NX_NIER_GI_VOLUMES", "NX_MAP_RATE", "NX_TEXEL_LAYERS", "NX_UPLOAD_RING_MB", "NX_COPY_THREADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
-                    "NX_QUICK_WAKE"),
-            TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS");
-    static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, TESTS};
+                    "NX_QUICK_WAKE");
+    static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, DEVELOPERS};
 
     final List<Option> options = new ArrayList<>();
     final Map<String, String> config = new LinkedHashMap<>();
@@ -450,7 +459,28 @@ public class Launcher extends Activity {
      */
     static boolean adreno() { return new File("/dev/kgsl-3d0").exists(); }
 
+    /** An Arm Mali GPU on Arm's kernel driver (Pixel from the 6 on, Dimensity, Exynos before Xclipse), which MaliSX2 needs. */
+    private static boolean mali() { return new File("/dev/mali0").exists(); }
+
+    /** The GPUs that there are custom drivers for. */
+    private static boolean takesDriver() { return adreno() || mali(); }
+
     /** Every setting, each at its default; for the menu during play too (GameMenu). */
+    static boolean byLetter;  // ThorSettings.byLetter of this device, since lookAtButtons
+
+    /** To be called before allOptions(). */
+    static void lookAtButtons(Context c) {
+        byLetter = ThorSettings.byLetter(Build.MANUFACTURER, Build.MODEL, buttonStyle(c));
+    }
+
+    private static String buttonStyle(Context c) {
+        try {
+            return android.provider.Settings.System.getString(c.getContentResolver(), ThorSettings.STYLE);
+        } catch (RuntimeException e) {  // not for apps, on some version of the system
+            return null;
+        }
+    }
+
     static List<Option> allOptions() {
         List<Option> options = new ArrayList<>();
         options.add(new Option(SKIP, "Abrir el juego directamente", "Skip this launcher", new String[] {"0", "1"},
@@ -472,14 +502,26 @@ public class Launcher extends Activity {
                 new String[] {"Desactivada", "Activada"},
                 new String[] {"Off", "On"}, 0));
         options.add(new Option("GRAPHICS", "Gráficos", "Graphics", new String[] {"low", "medium", "high"},
-                new String[] {"Bajos", "Medios", "Altos"}, new String[] {"Low", "Medium", "High"}, 0));
+                new String[] {"Bajos", "Medios", "Altos"}, new String[] {"Low", "Medium", "High"}, ThorSettings.strong(Build.BOARD, soc()) ? 1 : 0));
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
-                new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"},
-                new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"}, 0));
-        // Not a setting of its own: sets those of ThorSettings, and shows whether they are set.
-        options.add(new Option("SPEED_SETTINGS", "Ajustes de velocidad", "Speed settings", new String[] {"own", "fastest"},
-                new String[] {"Normales o propios", "AYN Thor y similares (60 fps, 1080p desde el 70 %)"},
-                new String[] {"Normal or your own", "AYN Thor and similar (60 fps, 1080p from 70%)"}, 0));
+                new String[] {"30 fps (lo más seguro en cualquier dispositivo)", "40 fps (en una AYN Thor, casi un tercio menos de consumo que a 60)", "60 fps (recomendado para AYN Thor y similares)"},
+                new String[] {"30 fps (the safest on any device)", "40 fps (on an AYN Thor nearly a third less power than at 60)", "60 fps (recommended for AYN Thor and similar)"}, 0));
+        // Not a setting of its own: sets those of PerformanceModes, and shows which of them they are.
+        options.add(new Option(PerformanceModes.KEY, "Modo de rendimiento", "Performance mode",
+                new String[] {PerformanceModes.OWN, PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BATTERY_FRAMES, PerformanceModes.BALANCED,
+                        PerformanceModes.SMOOTH, PerformanceModes.FULL},
+                new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (720p; lo más seguro en cualquier dispositivo)",
+                        "Ahorro de batería (3D siempre al 70 % de 1080p; menos consumo que «Equilibrado»)",
+                        "Ahorro de batería con generación de fotogramas (40 fps, 3D siempre al 70 %; en una AYN Thor, cerca de un cuarto menos de consumo que a 60 fps)",
+                        "Equilibrado (3D del 70 al 100 % de 1080p; recomendado para AYN Thor y similares)",
+                        "Máxima fluidez (3D al 50 %; imagen más suave y menos bajadas)",
+                        "1080p completos (3D siempre al 100 %; más nítido, con más consumo y más bajadas)"},
+                new String[] {"Your own settings (changed one by one)", "Standard (720p; the safest on any device)",
+                        "Battery saver (3D always at 70% of 1080p; less power than \"Balanced\")",
+                        "Battery saver with frame generation (40 fps, 3D always at 70%; on an AYN Thor about a quarter less power than 60 fps)",
+                        "Balanced (3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
+                        "Smoothest (3D at 50%; softer picture, fewer dips)",
+                        "Full 1080p (3D always at 100%; sharper, more power and more dips)"}, 1));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
@@ -488,18 +530,16 @@ public class Launcher extends Activity {
                 new String[] {"Completa (la del juego)", "1/2 de los volúmenes de luz", "1/4", "1/8 (más rápida)"},
                 new String[] {"Full (the game's)", "1/2 of the light volumes", "1/4", "1/8 (fastest)"}, 0));
         options.add(new Option("NX_NIER_MIN_SCALE", "Resolución dinámica mínima", "Minimum dynamic resolution",
-                new String[] {"0.5", "0.6", "0.7", "0.8333"},
-                new String[] {"50 % (más fluido)", "60 %", "70 %", "83 % (la del juego)"},
-                new String[] {"50% (smoother)", "60%", "70%", "83% (the game's)"}, 1));
+                new String[] {"0.5", "0.6", "0.7", "0.8333", "1"},
+                new String[] {"50 % (más fluido)", "60 %", "70 %", "83 % (la del juego)", "100 % (siempre completa)"},
+                new String[] {"50% (smoother)", "60%", "70%", "83% (the game's)", "100% (always full)"}, 1));
         options.add(new Option("NX_UPSCALE", "Escalado de la imagen 3D", "3D upscaling",
                 new String[] {"0", "1", "2", "3"},
                 new String[] {"El del juego (más suave)", "FSR 1 (más nítido; algo más de trabajo para la GPU)",
                         "FSR 1 sin realce de nitidez (menos trabajo)", "Snapdragon GSR 1 (casi tan nítido; pensado para GPU Adreno, donde es lo normal)"},
                 new String[] {"The game's (softer)", "FSR 1 (sharper; a little more work for the GPU)",
                         "FSR 1 without its sharpening (less work)", "Snapdragon GSR 1 (nearly as sharp; made for Adreno GPUs, normal there)"}, adreno() ? 3 : 0));
-        // Experimental: the runtime's heuristic (draws into mip levels above 0) was made on P5R, so it may take other
-        // effects with the bloom. Bloom stays on unless the player turns it off.
-        options.add(new Option("NX_DISABLE_BLOOM", "Bloom (experimental)", "Bloom (experimental)",
+        options.add(new Option("NX_DISABLE_BLOOM", "Bloom", "Bloom",
                 new String[] {"0", "1"},
                 new String[] {"Activado (normal)", "Desactivado"},
                 new String[] {"On (normal)", "Off"}, 0));
@@ -515,10 +555,13 @@ public class Launcher extends Activity {
                 new String[] {"Visible", "Oculto (si está en la segunda pantalla)"},
                 new String[] {"Shown", "Hidden (while the second screen shows it)"}, 1));
         options.add(new Option("NX_BACK_MENU", "Botón Atrás en el juego", "Back button in the game", new String[] {"1", "0"},
-                new String[] {"Menú de ajustes (Atrás abre estos ajustes durante la partida)",
+                new String[] {"Menú de logros y ajustes (Atrás lo abre durante la partida)",
                     "Botón menos (Atrás abre el menú de atajos del juego. Deslizar desde el borde derecho sigue abriendo estos ajustes)"},
-                new String[] {"Settings menu (Back opens these settings while you play)",
+                new String[] {"Achievements and settings (Back opens their menu while you play)",
                     "Minus button (Back opens the game's shortcut menu. A swipe from the right edge still opens these settings)"}, 0));
+        options.add(new Option("NX_DPAD", "Cruceta durante la partida", "D-pad while you play", new String[] {"0", "1"},
+                new String[] {"La del juego (normal)", "Cámara y disparo del pod (arriba: acerca la cámara; abajo: la aleja; derecha: el pod dispara sin parar, sí o no)"},
+                new String[] {"The game's (normal)", "Camera and pod fire (up: camera closer, down: further away, right: constant pod fire on or off)"}, 0));
         options.add(new Option("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", new String[] {"1", "0"},
                 new String[] {"Activados", "Desactivados"}, new String[] {"On", "Off"}, 0));
         options.add(new Option("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls",
@@ -539,10 +582,13 @@ public class Launcher extends Activity {
                 new String[] {"50", "75", "100", "125", "150", "200", "250"},
                 new String[] {"50%", "75%", "100%", "125%", "150%", "200%", "250%"},
                 new String[] {"50%", "75%", "100%", "125%", "150%", "200%", "250%"}, 2));
+        // By position or by letter. What that comes to is the other way round where the right button reports A (ThorSettings.byLetter).
+        String[] nintendo = {"Nintendo (A a la derecha, B abajo)", "Nintendo (A right, B down)"},
+                xbox = {"Xbox / PC (A abajo, B a la derecha)", "Xbox / PC (A down, B right)"};
         options.add(new Option("NX_GAMEPAD_LAYOUT", "Botones del mando físico", "Physical gamepad buttons",
                 new String[] {"0", "1"},
-                new String[] {"Nintendo (A a la derecha, B abajo)", "Xbox / PC (A abajo, B a la derecha)"},
-                new String[] {"Nintendo (A right, B down)", "Xbox / PC (A down, B right)"}, 0));
+                new String[] {byLetter ? xbox[0] : nintendo[0], byLetter ? nintendo[0] : xbox[0]},
+                new String[] {byLetter ? xbox[1] : nintendo[1], byLetter ? nintendo[1] : xbox[1]}, byLetter ? 1 : 0));
         options.add(new Option("NX_UPLOAD_RING_MB", "Buffer de carga GPU (Streaming)", "GPU upload buffer (Streaming)",
                 new String[] {"auto", "64", "128", "256"},
                 new String[] {"Automático (según la RAM)", "64 MB (Dispositivos 4-6 GB)",
@@ -592,6 +638,18 @@ public class Launcher extends Activity {
                 "Show frames in step with the screen (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado (cada fotograma en cuanto está listo)", "Activado (movimiento más uniforme; algo más de retardo en los controles)"},
                 new String[] {"Off (each frame as soon as it is ready)", "On (more even motion; slightly more input delay)"}, 0));
+        options.add(new Option(FRAME_GEN, "Generación de fotogramas (experimental)",
+                "Frame generation (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivada", "Activada (60 fps se ven como 120, y 30 como 60; los controles responden un poco más tarde, y se pausa en los sitios más exigentes)"},
+                new String[] {"Off", "On (60 fps looks like 120, and 30 like 60; controls react slightly later, and it pauses in the most demanding places)"}, 0));
+        options.add(new Option("NX_PASS_BARRIER_NARROW", "Menos esperas en la GPU (experimental)",
+                "Less waiting on the GPU (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (puede dar más fotogramas; si ves parpadeos o bandas negras, desactívalo)"},
+                new String[] {"Off", "On (may raise the frame rate; turn it off if you see flicker or black bands)"}, 0));
+        options.add(new Option("NX_AWAY_PAUSE", "Pausar el juego con la pantalla apagada o en otra app",
+                "Pause the game while the screen is off or another app is open", new String[] {"1", "0"},
+                new String[] {"Activado (vuelve con menos tirones)", "Desactivado (el juego sigue en segundo plano)"},
+                new String[] {"On (smoother when you come back)", "Off (the game goes on in the background)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
@@ -646,15 +704,14 @@ public class Launcher extends Activity {
                         "Power (turns another improvement off every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes nothing; marking a moment records what the threads do for 20 s)"}, 0));
-        options.add(new Option(DEVELOPER, "Mostrar las pruebas de rendimiento y los ajustes para comparar", "Show performance tests and settings to compare",
-                new String[] {"0", "1"}, new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
+        options.add(new Option(DEVELOPER, "Opciones de desarrollo", "Developer options",
+                new String[] {"0", "1"}, new String[] {"Ocultas (todas en su valor normal)", "Visibles (pruebas y ajustes que no hacen falta para jugar)"},
+                new String[] {"Hidden (all at their normal values)", "Shown (tests, and settings that are not needed to play)"}, 0));
         return options;
     }
 
     static final String DEVELOPER = "DEBUG_TOOLS", TEST = "NX_PERF_TEST";
-    // Shown only when the debug category says so (DEBUG_TOOLS): the tests, and what gives the same picture either way or was not worth it.
-    static final List<String> FOR_DEVELOPERS = java.util.Arrays.asList(TEST, "NX_COPY_THREADS", "NX_PASS_TRIM", "NX_CLEARS_V2", "NX_IMAGE_STORAGE",
-            "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_STILL_LIGHT", "NX_QUICK_WAKE", "NX_LEAN_RESULTS");
+    private static final String DEVELOPER_DECIDED = "DEVELOPER_DECIDED";  // in config.txt: keepHidden was done
 
     /** Whether those are shown, by config.txt's lines. */
     static boolean developer(Map<String, String> config) {
@@ -667,20 +724,48 @@ public class Launcher extends Activity {
         return false;
     }
 
-    // While its row is hidden, no test is left on that nobody could see.
-    private void hideTest() {
-        for (Option o : options) if (o.key.equals(TEST) && !developer()) o.pick = o.normal;
+    // While they are hidden, none of them is left on that nobody could see.
+    private void hideDevelopers() {
+        if (!developer()) for (Option o : DEVELOPERS.of(options)) o.pick = o.normal;
+    }
+
+    /** The same for config.txt's lines. Whether that changed any. */
+    static boolean hideDevelopers(Map<String, String> config) {
+        boolean changed = false;
+        for (Option o : DEVELOPERS.of(allOptions())) {
+            String now = config.get(o.key);
+            if (now == null || now.equals(o.values[o.normal])) continue;
+            config.put(o.key, o.values[o.normal]);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** Some became developer options in 1.2. Once: who had changed one of those keeps it, and sees them. */
+    private void keepHidden() {
+        if (!hasAccess()) return;
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        if (now.isEmpty() || now.containsKey(DEVELOPER_DECIDED)) return;
+        if (!developer(now))
+            for (String key : new String[] {"NX_HANG_DIAGNOSIS", "NX_GPU_TURBO", "NX_NIER_GI_VOLUMES", "NX_MAP_RATE", "NX_TEXEL_LAYERS", "NX_UPLOAD_RING_MB"})
+                for (Option o : allOptions())
+                    if (o.key.equals(key) && now.containsKey(key) && !now.get(key).equals(o.values[o.normal])) now.put(DEVELOPER, "1");
+        now.put(DEVELOPER_DECIDED, "1");
+        writeConfig(file, now);
     }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        lookAtButtons(this);
         options.addAll(allOptions());
         tab = state == null ? -1 : state.getInt("tab", -1);  // -1: refresh() picks one
         if (state != null && state.getIntArray("rows") != null) selected = state.getIntArray("rows");
         build();
         if (state == null) skip();  // else Android brings us back, as when the game was left
+        else purpleOffered = true;
     }
 
     // ---- straight into the game ----
@@ -693,6 +778,7 @@ public class Launcher extends Activity {
         if (!hasAccess() || !SkipLauncher.on(readConfig(new File(dataDir(), "config.txt"))) || !dataReady()) return;
         if (prefs().getBoolean(SHOW, false)) {
             prefs().edit().remove(SHOW).apply();
+            purpleOffered = true;  // they came for something else, and were asked when the game was started
             return;
         }
         if (GameActivity.alive) {  // opened again by another app while the game is there: back to it
@@ -706,11 +792,18 @@ public class Launcher extends Activity {
                     "The last start did not get into the game, so the launcher is shown this time.")
                     : t("El juego se cerró por un error, así que esta vez se muestra el lanzador.",
                     "The game closed with an error, so the launcher is shown this time.");
+            if (ownDriver()) shownBecause += "\n" + t("Si pasa desde que instalaste un driver de GPU, quítalo en «Preparar el juego».",
+                    "If this began when you installed a GPU driver, remove it under \"Game setup\".");
+            return;
+        }
+        if (offersPurpleVk()) {  // onResume asks; the game starts from the answer
+            skipAfterOffer = true;
             return;
         }
         hideMinimap();
         thorSettings();
         speedAddition();
+        keepHidden();
         for (String s : new String[] {minimapNotice, thorNotice})
             if (s != null) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
         getWindow().getDecorView().setAlpha(0);  // not seen for a moment before the game
@@ -725,13 +818,10 @@ public class Launcher extends Activity {
     }
 
     private void startGame() {
-        // Hidden, no test runs that was left on before; also when this launcher is skipped.
+        // Hidden, none of these is on that was left on before; also when this launcher is skipped.
         File file = new File(dataDir(), "config.txt");
         Map<String, String> now = readConfig(file);
-        if (!developer(now) && !"0".equals(now.get(TEST)) && now.containsKey(TEST)) {
-            now.put(TEST, "0");
-            writeConfig(file, now);
-        }
+        if (!developer(now) && hideDevelopers(now)) writeConfig(file, now);
         prefs().edit().putBoolean("starting", true).commit();  // on the disk before anything can go wrong
         startActivity(new Intent(this, GameActivity.class));
     }
@@ -776,12 +866,17 @@ public class Launcher extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        backUpSaves();
         if (prefs().getBoolean(GameStorage.LOST, false)) {
             prefs().edit().remove(GameStorage.LOST).apply();
             shownBecause = t("La tarjeta SD salió mientras jugabas, así que el juego se cerró. Lo que no estaba guardado se perdió.",
                     "The SD card went away while you were playing, so the game was closed. What was not saved is lost.");
         }
         showState();
+        if (ready && !purpleOffered && !GameActivity.alive && offersPurpleVk()) {
+            purpleOffered = true;
+            offerPurpleVk();
+        }
     }
 
     // ---- the screen: a tab for each category, its list on the left, and on the right what belongs to the selected line ----
@@ -790,11 +885,12 @@ public class Launcher extends Activity {
     private int tab = -1;
     private int[] selected = new int[7];  // the line of each tab
     private final List<Item> items = new ArrayList<>();  // the open tab's
-    private boolean advancedOpen, debugOpen = true;
+    private boolean advancedOpen, developersOpen = true;
     private boolean ready;        // the game can be started
     private String state = "";    // what there is to do, or where the game is
     private boolean building;     // focus that moves meanwhile was not moved by the player
     private MenuLook.Tabs tabs;
+    private Device device;       // as it was when the list was made
     private MenuLook.Title title;
     private MenuLook.Bar play;
     private LinearLayout list, side;
@@ -832,13 +928,11 @@ public class Launcher extends Activity {
         String value() { return split(label(o))[0]; }
 
         @Override
-        boolean shown() { return developer() || !FOR_DEVELOPERS.contains(o.key); }
-
-        @Override
         void side() {
             heading(name());
             for (int k = 0; k < o.values.length; k++) {
                 final int which = k;
+                if (!device.offers(o, k)) continue;
                 String[] says = split(t(o.labelsEs[k], o.labelsEn[k]));
                 MenuLook.Bar b = offer(MenuLook.Bar.CHOICE, says[0], says[1], new Runnable() {
                     @Override
@@ -846,6 +940,8 @@ public class Launcher extends Activity {
                 });
                 b.setSelected(k == o.pick);
             }
+            if (o.key.equals(PerformanceModes.KEY)) note(modeNote());
+            if (o.key.equals(FRAME_GEN)) note(frameNote(device));
         }
     }
 
@@ -1026,7 +1122,7 @@ public class Launcher extends Activity {
             items.add(new FileAction(t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), PICK_BASE));
             items.add(new FileAction(t("Claves (prod.keys)", "Keys (prod.keys)"), PICK_KEYS));
             items.add(new FileAction(t("Actualización 1.0.3 (.nsp / .nsz)", "Update 1.0.3 (.nsp / .nsz)"), PICK_UPDATE));
-            if (adreno()) items.add(new Driver());
+            if (takesDriver()) items.add(new Driver());
             addStorage();
             items.add(new Action(t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new Runnable() {
                 @Override
@@ -1039,28 +1135,27 @@ public class Launcher extends Activity {
         } else if (tab == TABS.length - 1) {
             addSavesAndMods();
         } else {
-            for (Option o : TABS[tab].of(options)) items.add(new Setting(o));
+            for (Option o : TABS[tab].of(options)) if (device.uses(o.key)) items.add(new Setting(o));
         }
         if (TABS[tab] == GAME) {
             items.add(new Action(t("Icono", "Icon"), t("Elegir imagen", "Choose a picture"), new Runnable() {
                 @Override
                 public void run() { pick(PICK_ICON, "image/*", false); }
             }));
-            Fold debug = new Fold(TESTS) {
-                @Override
-                boolean open() { return debugOpen; }
-
-                @Override
-                void turn() { debugOpen = !debugOpen; }
-            };
-            fold(debug);
             // Logs: logcat (the runtime's tag is the game id) and nx.log, into one text file in Download to send.
             items.add(new Action(t("Registros de depuración", "Debug logs"), t("Exportar registros", "Export logs"), withAccess(new Runnable() {
                 @Override
                 public void run() { exportLogs(); }
-            })) {
+            })));
+            fold(new Fold(DEVELOPERS) {
                 @Override
-                boolean shown() { return debugOpen; }
+                boolean shown() { return developer(); }
+
+                @Override
+                boolean open() { return developer() && developersOpen; }
+
+                @Override
+                void turn() { developersOpen = !developersOpen; }
             });
         } else if (TABS[tab] == PERFORMANCE) {
             fold(new Fold(ADVANCED) {
@@ -1070,11 +1165,11 @@ public class Launcher extends Activity {
                 @Override
                 void turn() { advancedOpen = !advancedOpen; }
             });
-            if (!adreno()) items.add(new Driver() {  // only says that there is none to import
+            if (!takesDriver()) items.add(new Driver() {  // only says that there is none to import
                 @Override
                 boolean shown() { return advancedOpen; }
             });
-        } else if (TABS[tab] == CONTROLS) {
+        } else if (TABS[tab] == CONTROLS && device.touch) {
             items.add(new Action(t("Posición de los controles", "Controls position"), t("Mover", "Move"), withAccess(new Runnable() {
                 @Override
                 public void run() {
@@ -1089,6 +1184,7 @@ public class Launcher extends Activity {
     private void fold(final Fold head) {
         items.add(head);
         for (Option o : head.c.of(options)) {
+            if (!device.uses(o.key)) continue;
             final Setting s = new Setting(o);
             items.add(new Item() {
                 @Override
@@ -1098,7 +1194,7 @@ public class Launcher extends Activity {
                 String value() { return s.value(); }
 
                 @Override
-                boolean shown() { return head.open() && s.shown(); }
+                boolean shown() { return head.open(); }
 
                 @Override
                 void side() { s.side(); }
@@ -1116,9 +1212,16 @@ public class Launcher extends Activity {
         };
     }
 
+    private void lookAtDevice() {
+        device = Device.of(this);
+        for (int k = 0; k < TABS.length; k++) tabs.show(k, TABS[k] == null || device.uses(TABS[k]));
+    }
+
     void openTab(int which) {
         boolean inList = list.hasFocus() || side.hasFocus();
         building = true;
+        lookAtDevice();
+        if (!tabs.shows(which)) which = 1;
         tab = which;
         tabs.open(which);
         title.set(tabName(which));
@@ -1257,11 +1360,20 @@ public class Launcher extends Activity {
 
     private boolean skipChosen;  // the player changed it here
 
+    private Map<String, String> asked;  // the settings with the last choice
+
     private void choose(Option o, int which) {
         o.pick = which;
-        if ("SPEED_SETTINGS".equals(o.key)) setFastest(o.pick == 1);
-        showFastest();
-        hideTest();
+        Map<String, String> now = new LinkedHashMap<>(config);
+        for (Option s : options) now.put(s.key, s.values[s.pick]);
+        if (o.key.equals(PerformanceModes.KEY)) {
+            PerformanceModes.set(now, o.values[which]);
+            for (String key : PerformanceModes.settings(PerformanceModes.BATTERY_FRAMES).keySet())
+                for (Option s : options) if (s.key.equals(key)) s.pick(now.get(key));
+        } else PerformanceModes.chosen(now, o.key);
+        asked = now;
+        showMode(options);
+        hideDevelopers();
         if (SKIP.equals(o.key)) skipChosen = true;
         save();
         update();
@@ -1280,7 +1392,9 @@ public class Launcher extends Activity {
         int by = e.getKeyCode() == android.view.KeyEvent.KEYCODE_BUTTON_L1 ? -1 : e.getKeyCode() == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0;
         if (by == 0 || tab < 0) return super.dispatchKeyEvent(e);
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            openTab((tab + by + TABS.length) % TABS.length);
+            int to = tab;
+            do to = (to + by + TABS.length) % TABS.length; while (!tabs.shows(to));
+            openTab(to);
             if (tabs.hasFocus()) tabs.getChildAt(tab).requestFocus();
         }
         return true;
@@ -1292,28 +1406,23 @@ public class Launcher extends Activity {
         super.onBackPressed();
     }
 
-    /** The GPU driver (libadrenotools): which one, what is recommended, and a file in. Turnip is only for Adreno GPUs. */
+    /** The GPU driver (libadrenotools): which one, what is recommended, and a file in. Turnip is for Adreno GPUs, MaliSX2 for Mali. */
     private class Driver extends Item {
         @Override
         String name() { return driverLabel(); }
 
         @Override
-        String value() { return adreno() ? t("Importar driver", "Import driver") : ""; }
+        String value() { return takesDriver() ? t("Importar driver", "Import driver") : ""; }
 
         @Override
         void side() {
             if (!ownDriver()) note(driverAdvice());
-            if (!adreno()) return;
-            if (testedGpu() && !ownDriver()) offer(t("Descargar PurpleVK", "Get PurpleVK"), new Runnable() {
+            if (!takesDriver()) return;
+            if (!ownDriver() && purpleVkFits()) offer(t("Descargar e instalar PurpleVK", "Download and install PurpleVK"), new Runnable() {
                 @Override
-                public void run() {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PURPLE_VK)));
-                    } catch (android.content.ActivityNotFoundException e) {
-                        tell("PurpleVK", PURPLE_VK);
-                    }
-                }
+                public void run() { getPurpleVk(); }
             });
+            if (!adreno() && !ownDriver()) offerPage(t("Descargar MaliSX2", "Get MaliSX2"), "MaliSX2", MALISX2);
             offer(t("Importar driver", "Import driver"), new Runnable() {
                 @Override
                 public void run() { pick(PICK_DRIVER, "*/*", false); }
@@ -1322,6 +1431,21 @@ public class Launcher extends Activity {
                 @Override
                 public void run() { removeDriver(); }
             });
+        }
+
+        private void offerPage(String label, final String driver, final String page) {
+            offer(label, new Runnable() {
+                @Override
+                public void run() { openPage(driver, page); }
+            });
+        }
+    }
+
+    private void openPage(String title, String page) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page)));
+        } catch (android.content.ActivityNotFoundException e) {
+            tell(title, page);
         }
     }
 
@@ -1367,6 +1491,30 @@ public class Launcher extends Activity {
                 offer(t("Exportar", "Export"), withAccess(new Runnable() {
                     @Override
                     public void run() { exportSaves(); }
+                }));
+            }
+        });
+        // The copies that are made after each save in the game (SaveBackups), to go back to one.
+        items.add(new Item() {
+            private List<File> all() { return hasAccess() ? saveBackups().list() : new ArrayList<File>(); }
+
+            @Override
+            String name() { return t("Copias automáticas", "Automatic backups"); }
+
+            @Override
+            String value() {
+                List<File> all = all();
+                return all.isEmpty() ? t("Ninguna todavía", "None yet") : when(all.get(0));
+            }
+
+            @Override
+            void side() {
+                heading(name());
+                note(Lang.f("Cada vez que guardas en el juego, la app hace una copia de tus partidas. Se quedan las %d últimas. Elige una para restaurarla.",
+                        "Each time you save in the game, the app makes a copy of your saves. The last %d are kept. Choose one to restore it.", SaveBackups.KEEP));
+                for (final File b : all()) offer(when(b), withAccess(new Runnable() {
+                    @Override
+                    public void run() { askRestore(b); }
                 }));
             }
         });
@@ -1513,7 +1661,7 @@ public class Launcher extends Activity {
         registerReceiver(cardChanged, GameStorage.changes());
     }
 
-    private static final String PURPLE_VK = "https://github.com/MrPurple666/purple-turnip/releases";
+    private static final String MALISX2 = "https://github.com/bmdhacks/malisx2/releases";
 
     /** Each option at what config.txt's lines say; without a line it stays as it is. */
     static void pickAll(List<Option> options, Map<String, String> config) {
@@ -1578,19 +1726,23 @@ public class Launcher extends Activity {
         now.put(ThorSettings.DECIDED, "1");
         if (changes.containsKey("RESOLUTION")) derive(now);
         if (!writeConfig(file, now) || changes.isEmpty()) return false;
-        thorNotice = t("Ajustes de velocidad para la AYN Thor activados. Lo que ya habías cambiado sigue igual. Están en «Rendimiento».",
-                "Speed settings for the AYN Thor turned on. What you had changed yourself stays as it was. They are under \"Performance\".");
+        thorNotice = t("Ajustes para la AYN Thor activados. Lo que ya habías cambiado sigue igual. El modo se cambia en «Rendimiento».",
+                "Settings for the AYN Thor turned on. What you had changed yourself stays as it was. The mode can be changed under \"Performance\".");
         return true;
     }
 
-    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING), once, for a player who has them on. */
+    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING) and with 1.2 (PerformanceModes.additions), once each, for a player who has them on. */
     private void speedAddition() {
         if (!hasAccess()) return;
         File file = new File(dataDir(), "config.txt");
         Map<String, String> now = readConfig(file);
-        if (now.isEmpty() || now.containsKey(ThorSettings.ADDITION_DECIDED)) return;
-        if (ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
-        now.put(ThorSettings.ADDITION_DECIDED, "1");
+        boolean pacing = now.containsKey(ThorSettings.ADDITION_DECIDED);
+        Map<String, String> moved = PerformanceModes.moved(now);
+        if (now.isEmpty() || moved.isEmpty() && pacing && now.containsKey(PerformanceModes.SHOW_LESS_DECIDED) && now.containsKey(PerformanceModes.HOLD_DECIDED)) return;
+        if (!pacing && ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
+        now.putAll(PerformanceModes.additions(now));
+        now.putAll(moved);
+        for (String decided : new String[] {ThorSettings.ADDITION_DECIDED, PerformanceModes.SHOW_LESS_DECIDED, PerformanceModes.HOLD_DECIDED}) now.put(decided, "1");
         writeConfig(file, now);
     }
 
@@ -1600,13 +1752,14 @@ public class Launcher extends Activity {
         hideMinimap();
         thorSettings();
         speedAddition();
+        keepHidden();
         load();
         if (hasAccess() && dataReady()) {
             SaveFiles.convertExistingSaves();
         }
         pickAll(options, config);
-        showFastest();
-        hideTest();
+        showMode(options);
+        hideDevelopers();
         lookAgain = hasAccess() && GameStorage.cardOut(this);
         List<String> missing = hasAccess() ? missingData() : new ArrayList<String>();
         if (!hasAccess()) {
@@ -1668,21 +1821,25 @@ public class Launcher extends Activity {
         showState();
     }
 
-    void setFastest(boolean on) {
-        for (Option o : options)
-            for (String[] f : ThorSettings.ALL)
-                if (f[0].equals(o.key)) o.pick = on ? java.util.Arrays.asList(o.values).indexOf(f[1]) : o.normal;
+    /** Sets what this mode sets. */
+    /** Which mode the settings are. */
+    static void showMode(List<Option> options) {
+        Map<String, String> now = new LinkedHashMap<>();
+        for (Option o : options) now.put(o.key, o.values[o.pick]);
+        for (Option o : options) if (o.key.equals(PerformanceModes.KEY)) o.pick(PerformanceModes.of(now));
     }
 
-    void showFastest() {
-        Option shown = null;
-        boolean all = true;
-        for (Option o : options) {
-            if ("SPEED_SETTINGS".equals(o.key)) shown = o;
-            for (String[] f : ThorSettings.ALL)
-                if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick])) all = false;
-        }
-        if (shown != null) shown.pick = all ? 1 : 0;
+    static String frameNote(Device d) {
+        // Two refreshes for each of the game's frames (nvn_vk.cpp, screen_twice).
+        if (!d.fast) return Lang.t("Hace que el movimiento se vea más fluido y consume más batería. En esta pantalla, sin 120 Hz, solo funciona a 30 fps.",
+                "Makes motion look smoother and uses more battery. On this screen, without 120 Hz, it only works at 30 fps.");
+        return Lang.t("Hace que el movimiento se vea más fluido. Necesita la pantalla a 120 Hz y consume más batería.",
+                "Makes motion look smoother. Needs the screen at 120 Hz and uses more battery.");
+    }
+
+    static String modeNote() {
+        return Lang.t("Cada modo cambia a la vez la resolución y varios ajustes de «Rendimiento avanzado».",
+                "Each mode sets the resolution and several settings under \"Advanced performance\" together.");
     }
 
     void tell(String title, String message) {
@@ -1743,6 +1900,55 @@ public class Launcher extends Activity {
         } catch (Exception e) {
             tell(t("No se pudo importar", "Import failed"), String.valueOf(e.getMessage()));
         }
+    }
+
+    private static SaveBackups saveBackups() { return new SaveBackups(new File(dataDir(), "user")); }
+
+    private static String when(File backup) {
+        return java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(SaveBackups.time(backup));
+    }
+
+    // A save from just before the app was closed: the game's screen had no time left to keep it.
+    private void backUpSaves() {
+        if (!hasAccess() || GameActivity.alive) return;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (saveBackups().take() == null) return;
+                } catch (java.io.IOException | RuntimeException e) {
+                    android.util.Log.w(GameActivity.TAG, "save backup", e);
+                    return;
+                }
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() { if (!isDestroyed() && !items.isEmpty()) update(); }
+                });
+            }
+        }).start();
+    }
+
+    private void askRestore(final File backup) {
+        final String title = t("Restaurar una copia", "Restore a backup");
+        if (GameActivity.alive) {  // it would write its own saves over them
+            tell(title, t("El juego sigue abierto. Ciérralo antes de restaurar una copia.", "The game is still running. Close it before you restore a backup."));
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle(title)
+                .setMessage(Lang.f("Todas tus partidas vuelven a estar como el %s. Antes se guarda una copia de las actuales, que también aparece en esta lista.",
+                        "All your saves go back to how they were on %s. Your current ones are backed up first, and appear in this list too.", when(backup)))
+                .setPositiveButton(t("Restaurar", "Restore"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        try {
+                            saveBackups().restore(backup);
+                            tell(t("Partidas restauradas", "Saves restored"), t("El juego las carga en su próximo inicio.", "The game loads them at its next start."));
+                        } catch (java.io.IOException | RuntimeException e) {
+                            tell(t("No se pudo restaurar", "Restore failed"), String.valueOf(e.getMessage()));
+                        }
+                        refresh();
+                    }
+                }).setNegativeButton(t("Cancelar", "Cancel"), null).show();
     }
 
     void exportSaves() {
@@ -1896,17 +2102,23 @@ public class Launcher extends Activity {
     private boolean testedGpu() { return adreno() && ThorSettings.adreno740(Build.BOARD, soc()); }
 
     private String driverAdvice() {
-        return !adreno() ? t("Los drivers propios son solo para GPU Adreno. En esta GPU no se ha probado.",
-                "Custom drivers are only for Adreno GPUs. Not tested on this GPU.")
+        return !takesDriver() ? t("Solo hay drivers propios para GPU Adreno y Mali, no para esta.",
+                "There are custom drivers only for Adreno and Mali GPUs, not for this one.")
+                : !adreno() ? t("Experimental: MaliSX2, un driver para GPU Mali (un .zip). El juego aún no se ha probado con él: puede ir mejor o peor que con el del sistema, o no arrancar.",
+                "Experimental: MaliSX2, a driver for Mali GPUs (a .zip). The game has not been tested with it yet: it may run better or worse than with the system's, or not start.")
                 : testedGpu() ? t("Recomendado para tu GPU (Adreno 740): PurpleVK, un driver Turnip. Es con el que más se ha probado el juego. El del sistema también funciona.",
                 "Recommended for your GPU (Adreno 740): PurpleVK, a Turnip driver. The game was tested most with it. The system's driver works too.")
                 : t("Recomendado si la imagen se ve mal o el juego se cierra: un driver Turnip hecho para tu GPU Adreno (un .zip).",
                 "Recommended if the picture looks wrong or the game closes: a Turnip driver made for your Adreno GPU (a .zip).");
     }
 
-    void removeDriver() {
-        File[] files = driverDir().listFiles();
+    private static void empty(File dir) {
+        File[] files = dir.listFiles();
         if (files != null) for (File f : files) f.delete();
+    }
+
+    void removeDriver() {
+        empty(driverDir());
         update();
         Toast.makeText(this, t("Driver del sistema activado", "System driver restored"), Toast.LENGTH_LONG).show();
     }
@@ -1919,52 +2131,81 @@ public class Launcher extends Activity {
         }
     }
 
-    private boolean zip(Uri uri) throws java.io.IOException {
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
+    /** A file that can be read from its start more than once. */
+    private interface Source { InputStream open() throws java.io.IOException; }
+
+    private static boolean zip(Source file) throws java.io.IOException {
+        try (InputStream in = file.open()) {
             return in != null && in.read() == 'P' && in.read() == 'K';
         }
     }
 
-    void importDriver(Uri uri) {
-        try {
-            String picked = displayName(uri);
-            File dir = driverDir();
-            File[] old = dir.listFiles();
-            if (old != null) for (File f : old) f.delete();
-            String libName = null;
-            if (zip(uri)) {  // by what is in it: a driver package can have another ending (.adpkg)
-                String soEntry = null, wanted = null;
-                try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(uri))) {
-                    java.util.zip.ZipEntry e;
-                    while ((e = zin.getNextEntry()) != null) {
-                        String base = new File(e.getName()).getName();
-                        if (e.isDirectory()) continue;
-                        if (base.equals("meta.json")) {
-                            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                            byte[] buf = new byte[8192];
-                            int n;
-                            while ((n = zin.read(buf)) > 0) bo.write(buf, 0, n);
-                            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"libraryName\"\\s*:\\s*\"([^\"]+)\"")
-                                    .matcher(bo.toString("UTF-8"));
-                            if (m.find()) wanted = m.group(1);
-                        } else if (base.endsWith(".so")) {
-                            copyDriverStream(zin, new File(dir, base));
-                            if (soEntry == null) soEntry = base;
-                        }
+    /**
+     * Puts the driver in this file (a package, or the .so itself) in place of the one in use, which stays when this one is no good.
+     * Returns the name of its .so.
+     */
+    private String installDriver(Source file, String picked) throws java.io.IOException {
+        File dir = new File(getFilesDir(), "gpu_driver_new");  // the one in use stays until this one is found good
+        dir.mkdirs();
+        empty(dir);
+        String libName = null;
+        if (zip(file)) {  // by what is in it: a driver package can have another ending (.adpkg)
+            String soEntry = null, wanted = null;
+            try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(file.open())) {
+                java.util.zip.ZipEntry e;
+                while ((e = zin.getNextEntry()) != null) {
+                    String base = new File(e.getName()).getName();
+                    if (e.isDirectory()) continue;
+                    if (base.equals("meta.json")) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = zin.read(buf)) > 0) bo.write(buf, 0, n);
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"libraryName\"\\s*:\\s*\"([^\"]+)\"")
+                                .matcher(bo.toString("UTF-8"));
+                        if (m.find()) wanted = m.group(1);
+                    } else if (base.endsWith(".so")) {
+                        copyDriverStream(zin, new File(dir, base));
+                        if (soEntry == null) soEntry = base;
                     }
                 }
-                libName = wanted != null && new File(dir, wanted).exists() ? wanted : soEntry;
-            } else {
-                libName = picked.endsWith(".so") ? picked : picked + ".so";
-                try (InputStream in = getContentResolver().openInputStream(uri)) {
-                    if (in == null) throw new java.io.IOException("Cannot open selected file");
-                    copyDriverStream(in, new File(dir, libName));
-                }
             }
-            if (libName == null) throw new java.io.IOException(t("No hay ningun .so dentro", "No .so file inside"));
-            try (FileWriter w = new FileWriter(new File(dir, "active.txt"))) {
-                w.write(libName + "\n");
+            libName = wanted != null && new File(dir, wanted).exists() ? wanted : soEntry;
+        } else {
+            libName = picked.endsWith(".so") ? picked : picked + ".so";
+            try (InputStream in = file.open()) {
+                if (in == null) throw new java.io.IOException("Cannot open selected file");
+                copyDriverStream(in, new File(dir, libName));
             }
+        }
+        if (libName == null) throw new java.io.IOException(t("No hay ningun .so dentro", "No .so file inside"));
+        DriverFile driver;
+        try (InputStream in = new java.io.FileInputStream(new File(dir, libName))) {
+            driver = DriverFile.read(in);
+        }
+        String refused = driver.forAnotherGpu(!adreno()) ? t("Este driver es para otro tipo de GPU.", "This driver is for another kind of GPU.")
+                : "Google".equals(Build.MANUFACTURER) && driver.restartsPixels()
+                ? Lang.f("MaliSX2 %s hace que los Pixel se reinicien. Descarga la versión %s o una más nueva.",
+                "MaliSX2 %s makes Pixel phones restart. Get version %s or a newer one.", driver.malisx2(), DriverFile.PIXEL_SAFE) : null;
+        if (refused != null) {
+            empty(dir);
+            throw new java.io.IOException(refused);
+        }
+        try (FileWriter w = new FileWriter(new File(dir, "active.txt"))) {
+            w.write(libName + "\n");
+        }
+        File used = driverDir();
+        empty(used);
+        if (!used.delete() || !dir.renameTo(used)) throw new java.io.IOException(t("No se pudo guardar", "Could not be saved"));
+        return libName;
+    }
+
+    void importDriver(final Uri uri) {
+        try {
+            String libName = installDriver(new Source() {
+                @Override
+                public InputStream open() throws java.io.IOException { return getContentResolver().openInputStream(uri); }
+            }, displayName(uri));
             update();
             new AlertDialog.Builder(this)
                     .setTitle(t("Driver importado", "Driver imported"))
@@ -1984,20 +2225,170 @@ public class Launcher extends Activity {
         }
     }
 
+    // ---- PurpleVK, offered ----
+
+    private static final String PURPLE_NEVER = "purple_never";  // "Don't show again"
+    private boolean purpleOffered;   // at this start
+    private boolean skipAfterOffer;  // the launcher is only here to ask
+
+    private static boolean purpleVkFits() { return adreno() && PurpleVk.fits(PurpleVk.model(GpuName.get()), Build.VERSION.SDK_INT); }
+
+    /** At each start, until there is a driver of the player's own or they do not want to be asked. */
+    private boolean offersPurpleVk() { return !ownDriver() && !prefs().getBoolean(PURPLE_NEVER, false) && purpleVkFits(); }
+
+    private void offerPurpleVk() {
+        int model = PurpleVk.model(GpuName.get());
+        String why = model == 740 ? t("PurpleVK es un driver de GPU gratuito, y con él se ha probado más el juego en tu GPU (Adreno 740). Con el driver del sistema, los gráficos nuevos pueden dar tirones la primera vez que aparecen.",
+                "PurpleVK is a free GPU driver, and the one the game was tested with most on your GPU (Adreno 740). With the system's driver, new graphics can stutter the first time they appear.")
+                : Lang.f("PurpleVK es un driver de GPU gratuito, y con él se ha probado más el juego, pero en una Adreno 740. En tu GPU (Adreno %d) aún no se ha probado: puede ir mejor o peor.",
+                "PurpleVK is a free GPU driver, and the one the game was tested with most, but on an Adreno 740. It has not been tested on your GPU (Adreno %d) yet: the game may run better or worse.",
+                model);
+        new AlertDialog.Builder(this)
+                .setTitle(t("¿Instalar el driver PurpleVK?", "Install the PurpleVK driver?"))
+                .setMessage(why + "\n\n" + t("Se descarga de la página de su autor en GitHub. Solo lo usa esta app, y puedes quitarlo cuando quieras en «Preparar el juego».",
+                        "It is downloaded from its maker's page on GitHub. Only this app uses it, and you can remove it at any time under \"Game setup\"."))
+                .setCancelable(false)
+                .setPositiveButton(t("Descargar e instalar", "Download and install"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) { getPurpleVk(); }
+                })
+                .setNegativeButton(t("Ahora no", "Not now"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) { afterOffer(); }
+                })
+                .setNeutralButton(t("No volver a mostrar", "Don't show again"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        prefs().edit().putBoolean(PURPLE_NEVER, true).apply();
+                        afterOffer();
+                    }
+                }).show();
+    }
+
+    /** On into the game, when the launcher would have been skipped. */
+    private void afterOffer() {
+        if (!skipAfterOffer) return;
+        skipAfterOffer = false;
+        if (ready) startGame();
+    }
+
+    private void getPurpleVk() {
+        final java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        final AlertDialog wait = new AlertDialog.Builder(this).setTitle("PurpleVK")
+                .setMessage(t("Descargando…", "Downloading…")).setCancelable(false)
+                .setNegativeButton(t("Cancelar", "Cancel"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        stop.set(true);
+                        afterOffer();
+                    }
+                }).show();
+        new Thread(new Runnable() {
+            private long shown = -1;
+
+            @Override
+            public void run() {
+                final File file = new File(getCacheDir(), "purplevk.zip");
+                String error = null;
+                try {
+                    String about = PurpleVk.text(PurpleVk.ABOUT), url = PurpleVk.file(about);
+                    if (url == null) throw new java.io.IOException(PurpleVk.TAG);
+                    boolean whole = PurpleVk.download(url, file, PurpleVk.sha256(about), new PurpleVk.Progress() {
+                        @Override
+                        public boolean at(final long done, final long all) {
+                            if (done >> 20 != shown && all > 0) {
+                                shown = done >> 20;
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        wait.setMessage(Lang.f("Descargando (%d de %d MB)…", "Downloading (%d of %d MB)…", done >> 20, (all >> 20) + 1));
+                                    }
+                                });
+                            }
+                            return !stop.get();
+                        }
+                    });
+                    if (!whole || stop.get()) return;
+                    installDriver(new Source() {
+                        @Override
+                        public InputStream open() throws java.io.IOException { return new java.io.FileInputStream(file); }
+                    }, "purplevk");
+                } catch (java.io.IOException | RuntimeException e) {
+                    android.util.Log.w(GameActivity.TAG, "PurpleVK", e);
+                    error = e instanceof java.net.UnknownHostException ? t("No hay conexión a internet.", "There is no internet connection.") : String.valueOf(e.getMessage());
+                } finally {
+                    file.delete();
+                }
+                final String failed = error;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        // Cancelled as it ended: the answer was given, and the game may be starting.
+                        if (stop.get()) {
+                            if (!items.isEmpty()) update();
+                            return;
+                        }
+                        wait.dismiss();
+                        update();
+                        if (failed != null) purpleVkFailed(failed);
+                        else purpleVkInstalled();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void purpleVkInstalled() {
+        AlertDialog.Builder told = new AlertDialog.Builder(this).setTitle(t("PurpleVK instalado", "PurpleVK installed"));
+        if (GameActivity.loaded) {
+            told.setMessage(t("Cierra la app por completo y ábrela otra vez para usarlo.", "Close the app completely and open it again to use it."))
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        told.setMessage(t("El juego lo usa desde ahora. Si algo va mal, quítalo en «Preparar el juego».",
+                "The game uses it from now on. If something goes wrong, remove it under \"Game setup\"."));
+        if (skipAfterOffer) told.setCancelable(false).setPositiveButton(t("Jugar", "Play"), new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int which) { afterOffer(); }
+        }).show();
+        else told.setPositiveButton("OK", null).show();
+    }
+
+    private void purpleVkFailed(String why) {
+        new AlertDialog.Builder(this)
+                .setTitle(t("No se pudo instalar PurpleVK", "PurpleVK could not be installed"))
+                .setMessage(why + "\n\n" + t("El juego funciona también con el driver del sistema. Puedes descargar PurpleVK tú mismo y elegirlo con «Importar driver».",
+                        "The game also runs with the system's driver. You can download PurpleVK yourself and choose it with \"Import driver\"."))
+                .setCancelable(false)
+                .setPositiveButton(t("Seguir", "Continue"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) { afterOffer(); }
+                })
+                .setNeutralButton(t("Abrir su página", "Open its page"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        skipAfterOffer = false;  // they come back to import it
+                        openPage("PurpleVK", PurpleVk.PAGE);
+                    }
+                }).show();
+    }
+
     // Why Android says the app's processes last ended (a crash, its memory killer, an ANR...), with the text of a native
-    // crash's trace: logcat has often dropped it by the time the log is exported.
+    // crash's trace, or of one where the app did not answer: logcat has often dropped it by the time the log is exported.
     @android.annotation.TargetApi(30)
     static void exitReasons(Context c, StringBuilder sb) {
         sb.append("\n=== last exits ===\n");
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(ACTIVITY_SERVICE);
             int traces = 0;
-            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 8)) {
+            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 16)) {
                 sb.append(new java.util.Date(x.getTimestamp())).append(' ').append(x.getProcessName()).append(": reason ")
                         .append(x.getReason()).append(" status ").append(x.getStatus()).append(" importance ")
                         .append(x.getImportance()).append(" pss ").append(x.getPss() >> 10).append(" MB rss ")
                         .append(x.getRss() >> 10).append(" MB ").append(x.getDescription()).append('\n');
-                if (x.getReason() != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || traces >= 2) continue;
+                if (x.getReason() != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE && x.getReason() != android.app.ApplicationExitInfo.REASON_ANR
+                        || traces >= 2) continue;
                 try (InputStream in = x.getTraceInputStream()) {  // a protobuf: its strings say enough
                     if (in == null) continue;
                     traces++;
@@ -2041,6 +2432,37 @@ public class Launcher extends Activity {
         }
     }
 
+    /** Every setting as config.txt has it, and beside those that a new player would not have on this device what it is then. */
+    private static void settingLines(StringBuilder sb) {
+        try {
+            Map<String, String> config = readConfig(new File(dataDir(), "config.txt")), fresh = new LinkedHashMap<>();
+            List<Option> options = allOptions();
+            for (Option o : options) fresh.put(o.key, o.values[o.normal]);
+            boolean thor = ThorSettings.fits(Build.MANUFACTURER, Build.MODEL, Build.BOARD, soc());
+            if (thor) for (String[] s : ThorSettings.ALL) fresh.put(s[0], s[1]);
+            fresh.put(PerformanceModes.KEY, PerformanceModes.of(fresh));
+            pickAll(options, config);
+            showMode(options);
+            sb.append("\n=== settings (a new player's on this device").append(thor ? ", an AYN Thor," : "").append(" where they differ) ===\n");
+            for (Option o : options) {
+                String now = o.values[o.pick], was = config.get(o.key);
+                sb.append(o.key).append('=').append(now);
+                if (was != null && !was.equals(now) && !o.key.equals(PerformanceModes.KEY)) sb.append("  (the file has ").append(shown(was)).append(')');
+                if (!now.equals(fresh.get(o.key))) sb.append("  <- new: ").append(fresh.get(o.key));
+                sb.append('\n');
+                config.remove(o.key);
+            }
+            // Lines of older builds, or written by hand. Only the port's own: what else is there need not be anyone's business.
+            for (Map.Entry<String, String> e : config.entrySet())
+                if (e.getKey().matches("NX_\\w+|\\w+_DECIDED")) sb.append("also there: ").append(e.getKey()).append('=').append(shown(e.getValue())).append('\n');
+        } catch (RuntimeException e) {
+            sb.append("settings: ").append(e).append('\n');
+        }
+    }
+
+    /** A value for the log, but no path or longer text. */
+    private static String shown(String value) { return value.matches("[\\w.,:;+-]{0,40}") ? value : "(not shown)"; }
+
     /** Writes the logs to a file of this name in Download; from the menu during play too (GameMenu), on any thread. */
     static File writeLogs(Context c, String name) throws java.io.IOException {
         File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
@@ -2054,10 +2476,13 @@ public class Launcher extends Activity {
         }
         sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         sb.append("Chip: ").append(soc()).append(" (").append(Build.BOARD).append(")\n");
+        if (ThorSettings.thor(Build.MANUFACTURER, Build.MODEL))
+            sb.append("Controller style (").append(ThorSettings.STYLE).append("): ").append(buttonStyle(c)).append('\n');
         sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Date: ").append(new java.util.Date()).append('\n');
         storageLines(c, sb);
-        for (String part : new String[] {"nx.log", "nx.log.prev"}) {
+        settingLines(sb);
+        for (String part : new String[] {"nx.log", "nx.log.prev", "nx.log.played"}) {
             File log = new File(dataDir(), part);
             String marks = log.canRead() ? LogMarks.of(log, LOG_TAIL) : "";
             if (!marks.isEmpty()) sb.append("\n=== marks in ").append(part).append(" ===\n").append(marks);
@@ -2072,19 +2497,15 @@ public class Launcher extends Activity {
             sb.append("logcat capture error: ").append(e.getMessage()).append('\n');
         }
         if (Build.VERSION.SDK_INT >= 30) exitReasons(c, sb);
-        File nxLog = new File(dataDir(), "nx.log");
-        if (nxLog.canRead()) {
-            sb.append("\n=== nx.log").append(nxLog.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
-            sb.append(tail(nxLog, LOG_TAIL));
-        }
-        File nxLogPrev = new File(dataDir(), "nx.log.prev");
-        if (nxLogPrev.canRead()) {
-            sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
-            sb.append(tail(nxLogPrev, LOG_TAIL));
+        for (String part : new String[] {"nx.log", "nx.log.prev", "nx.log.played"}) {  // log_rotate.h
+            File log = new File(dataDir(), part);
+            if (!log.canRead()) continue;
+            sb.append("\n=== ").append(part).append(log.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
+            sb.append(tail(log, LOG_TAIL));
         }
         // The second screen's recordings (live.cpp). They hold the game's code and texts, so never in the build for others, not
         // even those that another build left there.
-        for (String part : Release.PUBLIC ? new String[0] : new String[] {"nier-code.txt", "nier-progress.txt", "nier-probe.txt"}) {
+        for (String part : Release.PUBLIC ? new String[0] : new String[] {"nier-code.txt", "nier-progress.txt", "nier-probe.txt", "nier-pair-code.txt", "nier-pair.txt", "nier-achievements.txt"}) {
             File probe = new File(dl, part);
             if (!probe.canRead()) continue;
             sb.append("\n=== ").append(part).append(probe.length() > PROBE_TAIL ? " (its last 8 MB)" : "").append(" ===\n");
@@ -2224,6 +2645,8 @@ public class Launcher extends Activity {
         if (!dataDir().isDirectory()) return;
         load();
         for (Option o : options) config.put(o.key, o.values[o.pick]);
+        if (asked != null) PerformanceModes.copySaved(asked, config);
+        asked = null;
         if (skipChosen) SkipLauncher.chosen(config);
         derive(config);
         writeConfig(new File(dataDir(), "config.txt"), config);

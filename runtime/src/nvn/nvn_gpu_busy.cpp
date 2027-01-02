@@ -14,14 +14,20 @@
 //
 // NX_HOLD_FPS (perf_hold_fps, nvn_perf_test.cpp): the engine lowers its 3D resolution when the GPU takes over 32 ms and
 // raises it under 30, which holds 30 fps. With this the times it is told are stretched, so that those two bounds lie just
-// under a frame's length at the wanted rate instead (60, or NX_FPS_CAP): 14.5 and 15.5 ms at 60 (stretch_for).
+// under a frame's length at the wanted rate instead (60, or NX_FPS_CAP): 14.5 and 15.5 ms at 60 (nvn_hold_rate.h).
 // NX_HOLD_FPS=2: it stays at its floor, so that what a cheaper frame saves is not spent on more pixels (stretch_to_floor).
+// NX_NIER_MIN_SCALE=1: always the full resolution (kFullTold).
+//
+// NieR is handed the time itself where its rule could be hooked (gpu_told_ms, games/nier/game.cpp): through the timestamps it also gets
+// the replay's ups and downs, and its rule looks at the difference of two frames.
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 
 #include "nvn_frame_rows.h"
+#include "nvn_framegen.h"
+#include "nvn_hold_rate.h"
 #include "nvn_live_settings.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -44,28 +50,13 @@ std::atomic<uint32_t> g_scene_w{0}, g_scene_h{0};  // the 3D scene's viewport, l
 uint64_t g_scene_n = 0, g_scene_sum = 0;           // of its heights over the logged frames
 uint32_t g_scene_low = UINT32_MAX;
 
-std::atomic<double> g_stretch{1.0};
+std::atomic<double> g_stretch{1.0}, g_told_ms{0.0};
+HoldRate g_hold;
 double g_frame_ns = 0;  // EMA of the time from one replayed submit's end to the next's
 
-// What the times told to the engine are multiplied by with NX_HOLD_FPS, from the averages in ms: 32 (where it goes down)
-// over what the GPU may take. That is a frame of the wanted rate, less what a frame takes beside the replayed submit, but:
-// - as long as the replay when that takes longer: fewer pixels do not shorten such a frame. In build 44 the scale went to its
-//   floor in those places and the frame rate stayed (the GPU's clock drops with its load, so its time did as well);
-// - what it takes now while the rate is held: neither lower nor higher.
-double stretch_for(double gpu, double replay, double frame, double wanted) {
-    constexpr double kLowersAt = 32.0, kBeside = 1.2, kHeld = 31.0;
-    double may = std::max(wanted - kBeside, replay + 0.5);
-    if (frame < wanted * 1.015 && gpu < wanted - 0.3) may = std::max(may, gpu * kLowersAt / kHeld);
-    return std::max(1.0, kLowersAt / may);
-}
-
-// Every frame is told to take twice what makes the engine go down, whatever the GPU took.
-double stretch_to_floor(double gpu) { return std::clamp(64.0 / std::max(gpu, 0.1), 1.0, 20.0); }
-
 double wanted_ms() {
-    const bool sixty = live(Live::FpsCap) > 30;
     const int cap = perf_frame_cap();  // 0 at 30 and at 60: held by the present interval
-    return 1000.0 / (cap > 0 ? cap : sixty ? 60 : 30);
+    return 1000.0 / (cap > 0 ? cap : live_thirty() ? 30 : 60);
 }
 
 bool profile_on() {
@@ -97,10 +88,14 @@ uint64_t read_sysfs(const char* path) {
 
 bool gpu_busy_on() { return profile_on() || feed_on(); }
 
+void gpu_frame_ms(double& gpu, double& replay) { gpu = g_feed_gpu_ns / 1e6, replay = g_feed_replay_ns / 1e6; }
+
 double gpu_time_scale() {
     if (!feed_on()) return 1.0;
     return g_scale.load(std::memory_order_relaxed) * g_stretch.load(std::memory_order_relaxed);
 }
+
+double gpu_told_ms() { return feed_on() ? g_told_ms.load(std::memory_order_relaxed) : 0; }
 
 void gpu_busy_scene(uint32_t width, uint32_t height) {
     g_scene_w.store(width, std::memory_order_relaxed), g_scene_h.store(height, std::memory_order_relaxed);
@@ -168,18 +163,24 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
         const uint64_t now = plat::monotonic_ns(), since = last_ns ? now - last_ns : 0;
         last_ns = now;
         if (since && since < 250'000'000) g_frame_ns = g_frame_ns ? 0.9 * g_frame_ns + 0.1 * double(since) : double(since);
-        g_stretch.store(perf_hold_floor() ? stretch_to_floor(g_feed_gpu_ns / 1e6)
-                        : perf_hold_fps() ? stretch_for(g_feed_gpu_ns / 1e6, g_feed_replay_ns / 1e6, g_frame_ns / 1e6, wanted_ms())
-                                        : 1.0, std::memory_order_relaxed);
+        const double gpu = g_feed_gpu_ns / 1e6;
+        // A made-up picture's share, and what FramegenBudget wants to see free besides; also while it is paused, or it never came back. Nothing on a
+        // screen that stays at 60 Hz.
+        // Before the first one: what it takes on an AYN Thor.
+        const double made = !live(Live::FrameGen) || !framegen_has_room() ? 0 : framegen_gpu_ms() > 0 ? framegen_gpu_ms() : 2.3, reserve = made > 0 ? made + kMadeMargin : 0;
+        const double told = perf_min_scale() >= kFullScale ? kFullTold
+                            : perf_hold_floor() ? gpu * stretch_to_floor(gpu)
+                            : perf_hold_fps() ? g_hold.told(gpu, g_feed_replay_ns / 1e6, g_frame_ns / 1e6, wanted_ms(), reserve)
+                                              : gpu * kStretchOff;
+        g_told_ms.store(told, std::memory_order_relaxed), g_stretch.store(told / gpu, std::memory_order_relaxed);
     }
 }
 
 void gpu_busy_log(uint64_t frames) {
     if (!gpu_busy_on() || !frames) return;
     if (feed_on() && g_feed_logs++ % 10 == 0) {
-        log("gpu time feed: GPU %.2f ms, replay %.2f ms per frame: report timestamps x%.2f (of that x%.2f to hold the frame "
-            "rate); the 3D scene at %ux%u, %.0f lines on average, %u at least", g_feed_gpu_ns / 1e6,
-            g_feed_replay_ns / 1e6, gpu_time_scale(), g_stretch.load(), g_scene_w.load(), g_scene_h.load(),
+        log("gpu time feed: GPU %.2f ms, replay %.2f ms per frame, told as %.1f ms (x%.2f); the 3D scene at %ux%u, "
+            "%.0f lines on average, %u at least", g_feed_gpu_ns / 1e6, g_feed_replay_ns / 1e6, g_told_ms.load(), g_stretch.load(), g_scene_w.load(), g_scene_h.load(),
             g_scene_n ? double(g_scene_sum) / double(g_scene_n) : 0.0, g_scene_n ? g_scene_low : 0);
         g_scene_n = g_scene_sum = 0, g_scene_low = UINT32_MAX;
     }

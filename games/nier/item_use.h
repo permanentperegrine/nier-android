@@ -40,6 +40,7 @@ bool paused();               // whether a menu or the pause screen has stopped t
 uint64_t items();            // the address of the player's items as the game's own item manager has it, 0: not known. From any thread
 uint64_t player();           // the address of the one played, as of the last frame of play, or 0. From any thread; cheap
 bool player_present();       // whether the game has had someone to play for a second, in play. From any thread; cheap
+bool in_play();              // whether there is someone to play right now, and no menu, load or scene. From any thread; cheap
 bool watched();                // whether the game has been played and its code is as expected
 bool in_event(uint32_t (&flags)[2]);  // whether the game plays a scene of its own, and the frame's flags. From any thread; cheap
 // Whether these of the frame's flags, at +4 and +0x24, are a load's, once the play has stopped. As recorded on a device in loads

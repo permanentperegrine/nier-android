@@ -9,6 +9,7 @@
 // screen of 1600x900 units.
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -26,6 +27,7 @@ struct UiQuad {
     bool masked = false;          // in UiFrame::spot: the picture is of the mask over the quad's place, and made anew often
     int texture_width = 0, texture_height = 0;
     bool icon = false;  // from a draw of icons_fs
+    bool own = false;   // that UiQuadWatch::own_icons said yes to
 };
 struct UiFrame {
     std::vector<UiQuad> quads;  // in the order they are drawn
@@ -54,6 +56,9 @@ struct UiMove {
 struct UiQuadWatch {
     std::string vs, fs, icons_fs;  // the quads' shaders (ShaderInfo::hash)
     float icons_area[4] = {0, 0, 1600, 900};  // left, top, right, bottom: icons with their middle elsewhere are left out
+    // When set: whether the quads of a draw of icons_fs, with their middles there, are this element's wherever they are; icons_area
+    // is for the others.
+    std::function<bool(const std::vector<std::array<float, 2>>& middles)> own_icons;
     std::string view_vs, view_fs;  // a draw of every 3D frame whose vertex uniform block 0 starts with the view matrix
     std::function<bool()> wanted;  // false costs nothing
     // The element that the quads are in: its border, of nine quads and a mark at each corner, comes first. It is left out of
@@ -69,6 +74,11 @@ struct UiQuadWatch {
     std::function<bool()> spot_wanted;
     std::function<bool(const float box[4])> spot;
     std::function<void(UiPicture&&)> spot_picture;
+    // The whole texture of this size and format that such a quad is drawn from, as it is in the game's memory (tiled, `gobs`: its
+    // block height, 0: the default): for finding pictures in it that are not drawn now. Each once in a while, while wanted.
+    std::function<bool()> sheet_wanted;
+    uint32_t sheet_side = 0, sheet_format = 0;
+    std::function<void(const uint8_t* tiled, uint64_t size, uint32_t gobs)> sheet;
     // On the thread that replays the game's commands.
     std::function<void(const UiFrame&)> frame;
     std::function<void(UiPicture&&)> picture;

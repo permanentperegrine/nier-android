@@ -24,15 +24,15 @@ final class MapSpot {
             y = c * left + d * top + y0;
         }
 
-        private float x(float u, float v) { return a * u + b * v + x; }
+        float x(float u, float v) { return a * u + b * v + x; }
 
-        private float y(float u, float v) { return c * u + d * v + y; }
+        float y(float u, float v) { return c * u + d * v + y; }
 
-        private boolean flat() { return Math.abs(a * d - b * c) < 1e-3f; }
+        boolean flat() { return Math.abs(a * d - b * c) < 1e-3f; }
 
-        private float u(float px, float py) { return (d * (px - x) - b * (py - y)) / (a * d - b * c); }
+        float u(float px, float py) { return (d * (px - x) - b * (py - y)) / (a * d - b * c); }
 
-        private float v(float px, float py) { return (a * (py - y) - c * (px - x)) / (a * d - b * c); }
+        float v(float px, float py) { return (a * (py - y) - c * (px - x)) / (a * d - b * c); }
     }
 
     private boolean moved;

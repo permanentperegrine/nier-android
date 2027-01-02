@@ -111,9 +111,11 @@ struct Slot {
 };
 
 Slot g_slots[kMaxSlots];
-uint32_t g_slot_count = 0, g_next = 0;
+uint32_t g_slot_count = 0, g_next = 0;  // those in use
+uint32_t g_slots_made = 0, g_slots_normal = 0;
 Slot* g_current = nullptr;               // the slot being recorded
-VkSemaphore g_rendered[kMaxSlots] = {};  // per swapchain image: signaled for its present
+constexpr uint32_t kMaxImages = 16;
+VkSemaphore g_rendered[kMaxImages] = {};  // per swapchain image: signaled for its present
 std::atomic<uint64_t> g_submitted{0}, g_completed{0};
 std::atomic<uint64_t> g_barrier{0};  // NX_ASYNC_GPU: the last submit with write-backs, retired before the next replay
 FrameTimes g_times;
@@ -203,11 +205,34 @@ ReuseKey reuse_key(const Texture& t) {
 std::map<ReuseKey, std::pair<uint64_t, std::shared_ptr<GpuImage>>> g_reusable;  // key -> (kept at, image)
 uint64_t g_reuse_clock = 0, g_reused = 0;
 
+}  // namespace
+
+VkResult wait_gpu(uint32_t n, const VkFence* fences) {
+    static std::atomic<uint64_t> away_at{0}, seen{0};  // when the window was last known to be gone; its generation
+    uint64_t told = 0;
+    for (;;) {
+        const VkResult r = p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout);
+        const uint64_t window = plat::window_generation();
+        const bool other = seen.exchange(window, std::memory_order_relaxed) != window;
+        if (other) away_at.store(plat::monotonic_ns(), std::memory_order_relaxed);
+        if (r != VK_TIMEOUT) {
+            if (told) log("nvn/vk: the submit that waited for the screen is done after %.1f s", double(plat::monotonic_ns() - told) / 1e9 + 2);
+            return r;
+        }
+        const uint64_t now = plat::monotonic_ns();
+        if (plat::window_minimized()) away_at.store(now, std::memory_order_relaxed);
+        const uint64_t away = away_at.load(std::memory_order_relaxed);
+        if (!away || now - away > 10'000'000'000ull) gpu_hung("a submit did not finish in 2 s");
+        if (!told) told = now, log("nvn/vk: a submit takes over 2 s while the app is in the background: waiting on");
+    }
+}
+
+namespace {
+
 void wait_fences(const VkFence* fences, uint32_t n) {
     if (!n) return;
     uint64_t t0 = plat::monotonic_ns();
-    VkResult r = p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout);
-    if (r == VK_TIMEOUT) gpu_hung("a submit did not finish in 2 s");
+    VkResult r = wait_gpu(n, fences);
     if (r == VK_ERROR_DEVICE_LOST) gpu_hung("vkWaitForFences");
     if (r != VK_SUCCESS) log("nvn/vk: vkWaitForFences failed (%d)", int(r));
     g_times.fence_ns += plat::monotonic_ns() - t0;
@@ -394,7 +419,9 @@ bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphor
         si.pSignalSemaphores = &signal;
     }
     p_vkResetFences(vk_device(), 1, &fence);
+    queue_lock().lock();
     VkResult r = p_vkQueueSubmit(vk_queue(), 1, &si, fence);
+    queue_lock().unlock();
     g_times.encode_ns += plat::monotonic_ns() - t0;
     if (r == VK_ERROR_DEVICE_LOST) gpu_hung("vkQueueSubmit");
     if (r != VK_SUCCESS) log("nvn/vk: vkQueueSubmit failed (%d)", int(r));
@@ -476,10 +503,11 @@ void frame_init(VkCommandPool pool, uint32_t family, VkBuffer ring, uint8_t* rin
     // NX_PIPELINED likewise (at most that many submits in flight, whatever the slots).
     uint32_t frames = uint32_t(std::clamp(env_int(pipelined() ? "NX_PIPELINED" : "NX_ASYNC_GPU"), 2, 4));
     g_max_replays = frames;
-    g_slot_count = std::min(kMaxSlots, frames * 2);
+    g_slot_count = g_slots_normal = std::min(kMaxSlots, frames * 2);
+    g_slots_made = std::min(kMaxSlots, frames * 3);  // frame_two_presents
     VkDevice d = vk_device();
     g_slot_pools = std::getenv("NX_CB_RESET") == nullptr;
-    for (uint32_t k = 0; k < g_slot_count; k++) {
+    for (uint32_t k = 0; k < g_slots_made; k++) {
         if (g_slot_pools) {
             VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
             pci.queueFamilyIndex = family;
@@ -622,7 +650,7 @@ VkSemaphore frame_acquire_semaphore() {  // the next slot's (frame_begin takes t
 }
 
 VkSemaphore frame_rendered_semaphore(uint32_t image) {
-    if (image >= kMaxSlots) image = kMaxSlots - 1;
+    if (image >= kMaxImages) image = kMaxImages - 1;
     if (!g_rendered[image]) {
         VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         p_vkCreateSemaphore(vk_device(), &sci, nullptr, &g_rendered[image]);
@@ -696,6 +724,13 @@ void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> w
 void frame_wait_all() {
     retire_through(g_submitted);
     for (uint32_t k = 0; k < g_slot_count; k++) janitor_wait(g_slots[k].reset_done);
+}
+
+void frame_two_presents(bool on) {
+    const uint32_t want = on ? g_slots_made : g_slots_normal;
+    if (g_current || !g_slot_count || want == g_slot_count) return;
+    frame_wait_all();
+    g_slot_count = want, g_next = 0;
 }
 
 uint64_t frame_upload_used() { return g_head - g_begin; }
@@ -972,8 +1007,7 @@ static bool wait_beside_replay(uint64_t serial) {
             n = queued_fences(*s, s->wb_upto, fences);
         }
         // Without the guard: the replay goes on.
-        const VkResult r = n ? p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout) : VK_SUCCESS;
-        if (r == VK_TIMEOUT) gpu_hung("a submit did not finish in 2 s");
+        const VkResult r = n ? wait_gpu(n, fences) : VK_SUCCESS;
         if (r == VK_ERROR_DEVICE_LOST) gpu_hung("vkWaitForFences");
         {
             WriteBackGuard guard;

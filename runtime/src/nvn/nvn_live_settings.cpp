@@ -49,18 +49,20 @@ constexpr Switch kSwitches[] = {
     {"NX_FAR_DETAIL", 0, one},
     {"NX_SHOW_LESS", 0, one},
     {"NX_EVEN_PACING", 0, one},
+    {"NX_DPAD", 0, one},
+    {"NX_FRAME_GEN", 0, one},
+    {"NX_PASS_BARRIER_NARROW", 0, one},
+    {"NX_AWAY_PAUSE", 1, [](const char* s) { return int(s[0] != '0'); }},
 };
 static_assert(std::size(kSwitches) == size_t(kCount));
 
 struct Values {
     std::atomic<int> now[kCount], asked[kCount];
-    int start[kCount];
     std::mutex lock;  // asking and taking
     Values() {
         for (int k = 0; k < kCount; k++) {
             const char* e = std::getenv(kSwitches[k].name);
-            start[k] = e ? kSwitches[k].read(e) : kSwitches[k].unset;
-            now[k] = asked[k] = start[k];
+            now[k] = asked[k] = e ? kSwitches[k].read(e) : kSwitches[k].unset;
         }
     }
 };
@@ -69,22 +71,17 @@ Values& values() {
     return v;
 }
 
-// Up to 30 frames a second the game runs in a mode of its own, chosen as it starts; the others are only paced (perf_frame_cap).
-// The power test compares two of those.
-bool paced(int cap) { return cap > 30; }
-
 }  // namespace
 
 int live(Live k) { return values().now[int(k)].load(std::memory_order_relaxed); }
+bool live_thirty() { return live(Live::FpsCap) <= 30 && live(Live::Test) != 2; }
 int live_asked(Live k) { return values().asked[int(k)].load(std::memory_order_relaxed); }
 
 LiveAnswer live_ask(const std::string& name, const std::string& value) {
     const auto* s = std::find_if(std::begin(kSwitches), std::end(kSwitches), [&](const Switch& x) { return name == x.name; });
     if (s == std::end(kSwitches)) return LiveAnswer::Restart;
     Values& v = values();
-    const int k = int(s - kSwitches), to = s->read(value.c_str()), cap = v.start[int(Live::FpsCap)];
-    if (Live(k) == Live::FpsCap && to != cap && (!paced(to) || !paced(cap))) return LiveAnswer::Restart;
-    if (Live(k) == Live::Test && to == 2 && !paced(cap) && v.start[k] != 2) return LiveAnswer::Restart;
+    const int k = int(s - kSwitches), to = s->read(value.c_str());
     std::lock_guard lk(v.lock);
     v.asked[k] = to;
     return LiveAnswer::Taken;

@@ -8,7 +8,8 @@ import android.graphics.Path;
  * Words in capitals like those of the game's menu, drawn as strokes along the middle of its letters: no font of Android's
  * has their shapes. A to Z with the accents of the launcher's languages, spaces, colons, apostrophes and points; those that the game's menu does
  * not show are made to match. All words of one set have the same size: the one asked for, or as much smaller as the longest of them
- * needs, always in the proportions of the game's letters.
+ * needs, always in the proportions of the game's letters. When a word has other letters (Japanese, Korean, Chinese), all words of
+ * the set are in Android's font.
  */
 final class Lettering {
     private static final float HEIGHT = 100;  // of a capital, in the units of letter()
@@ -22,11 +23,23 @@ final class Lettering {
      * @param height what the letters may have, @param width what no word may exceed
      * @param stroke how thick the strokes are, @param gap between the middles of two letters' strokes: of a letter 100 high
      */
-    Lettering(String[] names, float height, float width, float stroke, float gap) {
+    Lettering(String[] names, float height, float width, float stroke, float gap) { this(names, height, same(width, names.length), stroke, gap); }
+
+    /** The same with a width for each word. */
+    Lettering(String[] names, float height, float[] widths, float stroke, float gap) {
         this.stroke = stroke;
         this.gap = gap;
-        float size = height / HEIGHT, half = stroke / 2;
-        for (String name : names) size = Math.min(size, width / (length(name) + stroke));
+        for (String name : names)
+            if (!has(name)) {
+                words = inFont(names, height, widths);
+                this.height = height;
+                return;
+            }
+        float size = height / HEIGHT, half = stroke / 2, width = 0;
+        for (int k = 0; k < names.length; k++) {
+            size = Math.min(size, widths[k] / (length(names[k]) + stroke));
+            width = Math.max(width, widths[k]);
+        }
         height = this.height = size * HEIGHT;
         Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         pen.setStyle(Paint.Style.STROKE);
@@ -56,6 +69,27 @@ final class Lettering {
             pen.getFillPath(marks, accents);
             words[k].op(accents, Path.Op.UNION);
         }
+    }
+
+    private static float[] same(float width, int n) {
+        float[] out = new float[n];
+        java.util.Arrays.fill(out, width);
+        return out;
+    }
+
+    // Their signs fill more of a line than capitals and have more strokes: larger, with the same middle.
+    private static Path[] inFont(String[] names, float height, float[] widths) {
+        Paint font = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float size = 1.35f * height;
+        font.setTextSize(size);
+        for (int k = 0; k < names.length; k++) size = Math.min(size, 1.35f * height * widths[k] / Math.max(1, font.measureText(names[k])));
+        font.setTextSize(size);
+        Path[] out = new Path[names.length];
+        for (int k = 0; k < names.length; k++) {
+            out[k] = new Path();
+            font.getTextPath(names[k], 0, names[k].length(), 0, 0.38f * size - height / 2, out[k]);
+        }
+        return out;
     }
 
     private static final String LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ: '.", MARKS = "\u0300\u0301\u0302\u0303\u0308\u0327";

@@ -89,7 +89,7 @@ struct WarmRec {
 bool warm_load(std::vector<WarmRec>& out);
 void warm_record(const PipelineKey& canonical);  // a pipeline this session built; saved with the cache
 void pipeline_warm_step();
-bool depth_remap();  // NX_CLIP_Z_PATCH: clip z -w..w mapped in the vertex shaders, not by VK_EXT_depth_clip_control
+bool depth_remap();  // NX_CLIP_Z_PATCH, or no such extension: clip z -w..w mapped in the vertex shaders, not by VK_EXT_depth_clip_control
 // nvnDeviceSetDepthMode (nvn_device.cpp): NVN_DEPTH_MODE_NEAR_IS_ZERO (1, P5R) puts clip z in 0..w as Vulkan does, and
 // then nothing maps it. The default, NEAR_IS_MINUS_W (0, Wonder), is -w..w.
 bool clip_z_minus_one();

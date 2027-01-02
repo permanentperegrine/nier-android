@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "nvn.h"
+#include "nvn_hold_rate.h"
 #include "nvn_shaders.h"
 #include "nvn_state_table.h"
 #include "platform.h"
@@ -523,8 +524,8 @@ void SetPrimitiveRestart(CPU& c) {
     record(c.x[0], cmd);
 }
 
-// Our GPU timestamps are host nanoseconds: the conversions are identities.
-void GetTimestampInNanoseconds(CPU& c) { c.x[0] = c.x[1] ? ld<uint64_t>(c.x[1] + 8) : 0; }  // (device, counterData*)
+// The timestamps of counter reports are the Switch's GPU ticks (nvn_hold_rate.h), made from host nanoseconds.
+void GetTimestampInNanoseconds(CPU& c) { c.x[0] = c.x[1] ? ticks_to_ns(ld<uint64_t>(c.x[1] + 8)) : 0; }  // (device, counterData*)
 void GetCurrentTimestampInNanoseconds(CPU& c) { c.x[0] = plat::monotonic_ns(); }
 
 

@@ -6,6 +6,7 @@
 
 #include "nvn_copy_threads.h"
 #include "nvn_draw_state.h"
+#include "nvn_hold_rate.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -159,7 +160,7 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
                     base = std::max(submit, last);
                 }
                 if (scale != 1.0) now = base + uint64_t(double(now - submit) * scale), last = std::max(last, now);
-                uint64_t v[2] = {++reports, fake ? submit_start_ns() : now};
+                uint64_t v[2] = {++reports, ns_to_ticks(fake ? submit_start_ns() : now)};
                 copy_before_write(p, sizeof v);
                 std::memcpy(p, v, sizeof v);
                 dedup_invalidate(p, sizeof v);

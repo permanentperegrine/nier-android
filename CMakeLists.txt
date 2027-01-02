@@ -83,15 +83,42 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(scene_test tests/scene_test.cpp)
     target_include_directories(scene_test PRIVATE runtime/src games/nier)
     add_test(NAME scene COMMAND scene_test)
+    add_executable(credits_test tests/credits_test.cpp games/nier/credits_code.cpp)
+    target_include_directories(credits_test PRIVATE games/nier)
+    add_test(NAME credits COMMAND credits_test)
+    add_executable(dpad_test tests/dpad_test.cpp games/nier/dpad_code.cpp)
+    target_include_directories(dpad_test PRIVATE games/nier runtime/src)
+    add_test(NAME dpad COMMAND dpad_test)
+    add_executable(pair_scan_test tests/pair_scan_test.cpp games/nier/pair_scan.cpp)
+    target_include_directories(pair_scan_test PRIVATE games/nier)
+    add_test(NAME pair_scan COMMAND pair_scan_test)
+    add_executable(achievement_save_test tests/achievement_save_test.cpp games/nier/achievement_save.cpp games/nier/gear.cpp games/nier/live_scan.cpp)
+    target_include_directories(achievement_save_test PRIVATE games/nier runtime/src)
+    add_test(NAME achievement_save COMMAND achievement_save_test)
+    add_executable(misc_picture_test tests/misc_picture_test.cpp games/nier/misc_picture.cpp games/nier/logo.cpp games/nier/logo_file.cpp
+        games/nier/import/nier_shaders.cpp runtime/src/nvn/nvn_astc.cpp runtime/src/nvn/nvn_tiling.cpp)
+    target_include_directories(misc_picture_test PRIVATE games/nier runtime/src)
+    add_test(NAME misc_picture COMMAND misc_picture_test)
     add_executable(edge_swipe_test tests/edge_swipe_test.cpp)
     target_include_directories(edge_swipe_test PRIVATE runtime/src)
     add_test(NAME edge_swipe COMMAND edge_swipe_test)
+    add_executable(menu_pad_test tests/menu_pad_test.cpp)
+    target_include_directories(menu_pad_test PRIVATE runtime/src runtime/include)
+    add_test(NAME menu_pad COMMAND menu_pad_test)
     add_executable(setting_history_test tests/setting_history_test.cpp)
     target_include_directories(setting_history_test PRIVATE runtime/src)
     add_test(NAME setting_history COMMAND setting_history_test)
     add_executable(live_settings_test tests/live_settings_test.cpp runtime/src/nvn/nvn_live_settings.cpp)
     target_include_directories(live_settings_test PRIVATE runtime/src)
     add_test(NAME live_settings COMMAND live_settings_test)
+    add_executable(bloom_test tests/bloom_test.cpp)
+    target_include_directories(bloom_test PRIVATE runtime/src)
+    add_test(NAME bloom COMMAND bloom_test)
+    find_package(Threads REQUIRED)
+    add_executable(memory_wake_test tests/memory_wake_test.cpp runtime/src/memory_wake.cpp)
+    target_include_directories(memory_wake_test PRIVATE runtime/include runtime/src)
+    target_link_libraries(memory_wake_test PRIVATE Threads::Threads)
+    add_test(NAME memory_wake COMMAND memory_wake_test)
     add_executable(address_map_test tests/address_map_test.cpp)
     target_include_directories(address_map_test PRIVATE runtime/src/nvn)
     add_test(NAME address_map COMMAND address_map_test)
@@ -126,6 +153,27 @@ if(NX_TESTS AND NOT ANDROID)
         add_executable(even_pacing_test tests/even_pacing_test.cpp runtime/src/nvn/nvn_even_pacing.cpp)
         target_include_directories(even_pacing_test PRIVATE runtime/include runtime/src/nvn)
         add_test(NAME even_pacing COMMAND even_pacing_test)
+        add_executable(log_rotate_test tests/log_rotate_test.cpp)
+        target_include_directories(log_rotate_test PRIVATE runtime/src)
+        add_test(NAME log_rotate COMMAND log_rotate_test)
+        add_executable(hold_rate_test tests/hold_rate_test.cpp)
+        target_include_directories(hold_rate_test PRIVATE runtime/src/nvn)
+        add_test(NAME hold_rate COMMAND hold_rate_test)
+        add_executable(framegen_budget_test tests/framegen_budget_test.cpp)
+        target_include_directories(framegen_budget_test PRIVATE runtime/src/nvn)
+        add_test(NAME framegen_budget COMMAND framegen_budget_test)
+        add_executable(late_present_test tests/late_present_test.cpp)
+        target_include_directories(late_present_test PRIVATE runtime/src/nvn)
+        target_link_libraries(late_present_test PRIVATE Threads::Threads)
+        add_test(NAME late_present COMMAND late_present_test)
+        find_library(NX_TEST_VULKAN_LIB NAMES vulkan libvulkan.so.1)
+        if(NX_TEST_VULKAN_LIB)  # draws on whatever device there is; none: skipped
+            add_executable(framegen_test tests/framegen_test.cpp runtime/src/nvn/nvn_framegen.cpp)
+            target_include_directories(framegen_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
+            target_link_libraries(framegen_test PRIVATE "${NX_TEST_VULKAN_LIB}")
+            add_test(NAME framegen COMMAND framegen_test)
+            set_tests_properties(framegen PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
         add_executable(index_ahead_test tests/index_ahead_test.cpp runtime/src/nvn/nvn_index_ahead.cpp)
         target_include_directories(index_ahead_test PRIVATE runtime/include runtime/src runtime/src/nvn "${NX_TEST_VULKAN}")
         target_link_libraries(index_ahead_test PRIVATE Threads::Threads)
@@ -215,6 +263,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/sampler.cpp
     runtime/src/loader.cpp
     runtime/src/memory.cpp
+    runtime/src/memory_wake.cpp
     runtime/src/kernel.cpp
     runtime/src/kernel_watch.cpp
     runtime/src/guest_profile.cpp
@@ -295,6 +344,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_binds.cpp
     runtime/src/nvn/nvn_copy.cpp
     runtime/src/nvn/nvn_upscale.cpp
+    runtime/src/nvn/nvn_framegen.cpp
     runtime/src/nvn/nvn_pipeline.cpp
     runtime/src/nvn/nvn_dummy.cpp
     runtime/src/nvn/nvn_pipeline_cache.cpp

@@ -115,10 +115,11 @@ void MapIcons::join() {
 }
 
 void MapIcons::clear() {
-    if (!icons_.empty()) clears_++;
+    if (!icons_.empty() || !told_.empty()) clears_++;
     if (!pieces_.empty()) before_.push_back({std::move(pieces_), std::move(looks_), std::move(icons_)});
     while (!before_.empty() && pictures().size() > kMostInAll) before_.erase(before_.begin());
     pieces_.clear(), looks_.clear(), icons_.clear(), frames_ = 0;
+    told_.clear(), told_at_.clear(), objectives_.clear();
     markers_.clear(), aligned_ = false, agree_ = 0, shift_ = {};
 }
 
@@ -290,6 +291,12 @@ std::vector<std::string> MapIcons::report() const {
         if (out.size() > 40) break;
         const double x = double(q.m[2]) - kMapX, y = double(q.m[5]) - kMapY;
         const double past = std::max(std::fabs(x) + (q.right - q.left) / 2, std::fabs(y) + (q.bottom - q.top) / 2) - kReach;
+        if (is_told_ && q.icon) {
+            std::snprintf(s, sizeof s, "the game's icon %06llx at %.1f %.1f, alpha %.2f%s%s, quest %d, radius %.1f", (unsigned long long)(key(q) & 0xffffff), x, y,
+                          double(q.alpha), q.told ? "" : ", not told of", q.objective ? ", an objective" : "", q.quest, double(q.radius));
+            out.push_back(s);
+            continue;
+        }
         if (q.icon && past < -kTogether) continue;  // simply there
         std::snprintf(s, sizeof s, "the game's %s %06llx at %.2f %.2f, %.1f x %.1f, edge %+.2f, alpha %.2f, turned %.3f %.3f", q.icon ? "icon" : is_circle(q) ? "circle" : "mark",
                       (unsigned long long)(key(q) & 0xffffff), x, y, double(q.right - q.left), double(q.bottom - q.top), past, double(q.alpha), double(q.m[0]), double(q.m[1]));
@@ -307,8 +314,14 @@ std::vector<std::string> MapIcons::report() const {
     return out;
 }
 
+void MapIcons::on_plane(double x, double y, double& to_x, double& to_y) const {
+    const double a = turn_[0], b = turn_[1], c = turn_[2], d = turn_[3], det = a * d - b * c;
+    to_x = player_.x + (det ? (d * x - b * y) / det : 0), to_y = player_.y + (det ? (a * y - c * x) / det : 0);
+}
+
 std::vector<uint64_t> MapIcons::kind_pictures() const {
     std::vector<uint64_t> out;
+    if (marker_look_.picture) out.push_back(marker_look_.picture);
     for (const auto& [k, kind] : kinds_)
         for (const MapQuad& q : kind.look) out.push_back(q.picture);
     return out;
@@ -352,15 +365,14 @@ std::vector<MapIcons::Known> MapIcons::known() const {
     return out;
 }
 
-void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks) {
-    held_ = found_ = areas_ = near_ = kept_ = 0;
-    if (maps.empty()) return;
+// The map's pieces on the plane, and where the player is on it. False when they say nothing.
+bool MapIcons::find_player(const std::vector<MapQuad>& maps, const std::vector<MapQuad>& marks) {
+    if (maps.empty()) return false;
     // The pieces of a map differ in where they are only.
     const MapQuad& any = maps.front();
     const double a = any.m[0], b = any.m[1], c = any.m[3], d = any.m[4], det = a * d - b * c;
-    if (std::fabs(det) < 1e-6) return;
+    if (std::fabs(det) < 1e-6) return false;
     const auto on_plane = [&](double x, double y) { return Place{(d * x - b * y) / det, (a * y - c * x) / det}; };
-    const auto on_screen = [&](double x, double y) { return Place{a * x + b * y, c * x + d * y}; };
     const auto usable = [&](const MapQuad& q) {
         return key(q) && std::fabs(q.m[0] - a) + std::fabs(q.m[1] - b) + std::fabs(q.m[3] - c) + std::fabs(q.m[4] - d) < 1e-4;
     };
@@ -386,7 +398,7 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
     if (!known) {  // another area, or its pictures are on the way
         const auto first = std::find_if(maps.begin(), maps.end(), usable);
         clear();
-        if (first == maps.end()) return;
+        if (first == maps.end()) return false;
         known = &*first;
         for (size_t n = before_.size(); n-- > 0 && pieces_.empty();)  // one from before?
             for (const MapQuad& q : maps) {
@@ -434,6 +446,86 @@ void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& mar
             const Place p = pieces_[a.first], o = pieces_[b.first];
             return std::hypot(p.x - player.x, p.y - player.y) < std::hypot(o.x - player.x, o.y - player.y);
         }));
+    return true;
+}
+
+void MapIcons::place_told(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks, size_t listed) {
+    held_ = found_ = areas_ = near_ = kept_ = 0;
+    if (!find_player(maps, marks)) return;
+    icons_.clear(), edges_.clear();
+    is_told_ = true;
+    const double a = turn_[0], b = turn_[1], c = turn_[2], d = turn_[3], det = a * d - b * c;
+    const auto on_plane = [&](const MapQuad& q) {
+        const double x = double(q.m[2]) - kMapX, y = double(q.m[5]) - kMapY;
+        return std::pair{player_.x + (d * x - b * y) / det, player_.y + (a * y - c * x) / det};
+    };
+    // The game fades its icons ahead of the map when its minimap goes, as when the player stands still. The last ones are
+    // what stays on the map until it is back, so they are as strong as the strongest of them should be.
+    bool any = false;
+    float strongest = 0;
+    for (const MapQuad& q : marks)
+        if (q.told) any = true, strongest = std::max(strongest, q.alpha);
+    if (any) faded_ = strongest;
+    if (any && strongest < 0.004f) {  // nothing of them to be seen: those from before
+        any = false;
+    } else if (any) {
+        for (MapQuad& q : marks)
+            if (q.told) q.alpha = std::min(1.0f, q.alpha / strongest);
+    }
+    std::erase_if(marks, [&](const MapQuad& q) {
+        if (q.marker && q.picture) marker_look_ = q, marker_look_.m[2] = marker_look_.m[5] = 0, marker_look_.alpha = 1;
+        return q.marker;
+    });
+    if (!any && listed) {
+        std::erase_if(marks, [](const MapQuad& q) { return q.icon; });
+        for (size_t k = 0; k < told_.size(); k++) {
+            float x, y;
+            from_player(told_at_[k].first, told_at_[k].second, x, y);
+            marks.push_back(told_[k]);
+            marks.back().m[2] = kMapX + x, marks.back().m[5] = kMapY + y, kept_++;
+        }
+    } else {
+        told_.clear(), told_at_.clear();
+        for (const MapQuad& q : marks)
+            if (q.icon) told_.push_back(q), told_at_.push_back(on_plane(q));
+    }
+    objectives_.clear();
+    std::vector<MapQuad> circles;
+    for (MapQuad& q : marks) {
+        if (!q.icon || !q.objective) continue;
+        const auto at = on_plane(q);
+        objectives_.push_back({at.first, at.second, q.radius / std::sqrt(std::fabs(det)), q.quest});
+        q.show = q.radius > 0 ? MapQuad::kFarArea : MapQuad::kFar;
+        held_++, found_++;
+        if (!(q.radius > 0)) continue;
+        areas_++;
+        const bool drawn = std::any_of(marks.begin(), marks.end(), [&](const MapQuad& o) {
+            return is_circle(o) && o.picture && std::hypot(o.m[2] - q.m[2], o.m[5] - q.m[5]) < kAt;
+        });
+        near_ += drawn;
+        if (drawn) continue;
+        MapQuad o;  // one of our own where the game has none
+        o.icon = true, o.show = MapQuad::kArea;
+        const float m[6] = {1, 0, q.m[2], 0, 1, q.m[5]};
+        std::copy(m, m + 6, o.m);
+        o.right = o.bottom = q.radius, o.left = o.top = -q.radius;
+        circles.push_back(o);
+    }
+    marks.insert(marks.begin(), circles.begin(), circles.end());
+    // Over everything else.
+    std::stable_partition(marks.begin(), marks.end(), [](const MapQuad& q) { return q.show != MapQuad::kFar && q.show != MapQuad::kFarArea; });
+    frames_++;
+}
+
+void MapIcons::place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks) {
+    held_ = found_ = areas_ = near_ = kept_ = 0;
+    if (!find_player(maps, marks)) return;
+    is_told_ = false, told_.clear(), told_at_.clear();
+    const Place player = player_;
+    const MapQuad& any = maps.front();
+    const double a = any.m[0], b = any.m[1], c = any.m[3], d = any.m[4], det = a * d - b * c;
+    const auto on_plane = [&](double x, double y) { return Place{(d * x - b * y) / det, (a * y - c * x) / det}; };
+    const auto on_screen = [&](double x, double y) { return Place{a * x + b * y, c * x + d * y}; };
 
     // The icons of the frames before, where the game would have them now.
     const auto from_player = [&](const Place& at) { return on_screen(at.x - player.x, at.y - player.y); };

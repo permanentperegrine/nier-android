@@ -12,7 +12,8 @@ namespace nx::nvn {
 struct GpuImage;
 
 struct UpscaleCopy {
-    VkFormat from_format, to_format;
+    bool from_scene;  // is_r11g11b10
+    VkFormat to_format;
     uint32_t from_width, from_height, to_width, to_height;  // of the images
     int32_t from[4], to[4];                                 // x, y, width, height
 };

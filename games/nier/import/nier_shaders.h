@@ -23,6 +23,10 @@ std::vector<std::string> list_cpk(const std::string& cpk, std::string& error);
 // One of them, unpacked; the case of `name` does not matter. Empty when it is not there, or with `error` set.
 std::vector<uint8_t> read_cpk(const std::string& cpk, const std::string& name, std::string& error);
 
+// Those whose path, in lower case, is `wanted`, unpacked, by that path. What was read until an error is returned with it.
+std::vector<std::pair<std::string, std::vector<uint8_t>>> read_cpk_files(const std::string& cpk, const std::function<bool(const std::string&)>& wanted,
+                                                                         std::string& error);
+
 // The files in a DAT or DTT archive, with their names; none when it is not one.
 std::vector<std::pair<std::string, std::vector<uint8_t>>> read_dat(const std::vector<uint8_t>& data);
 

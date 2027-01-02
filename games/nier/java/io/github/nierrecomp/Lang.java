@@ -8,7 +8,8 @@ import java.util.Map;
  * The launcher's texts in the device's language. Callers keep their Spanish and English pair (t(es, en)); the other
  * languages are looked up here by the English text, which falls back to English when a text has no translation.
  * Texts with a variable part take it through String.format (%s, %d), so the key stays the same.
- * Only the launcher: the game picks its own text language (the "language" key of config.txt, or the device's).
+ * The game picks its own text language (the "language" key of config.txt, or the device's). The second screen shows the game's
+ * names between its own words, so those are in that language too (game(es, en)).
  */
 final class Lang {
     // The columns of the table, after the English key.
@@ -34,15 +35,33 @@ final class Lang {
         return "en";
     }
 
-    static String t(String spanish, String english) {
-        if (DEVICE.equals("es")) return spanish;
-        if (DEVICE.equals("en")) return english;
+    static String t(String spanish, String english) { return in(DEVICE, spanish, english); }
+
+    private static String in(String language, String spanish, String english) {
+        if (language.equals("es")) return spanish;
+        if (language.equals("en")) return english;
         String[] row = TABLE.get(english);
         if (row == null) return english;
         for (int k = 0; k < COLUMNS.length; k++)
-            if (COLUMNS[k].equals(DEVICE)) return row[k];
+            if (COLUMNS[k].equals(language)) return row[k];
         return english;
     }
+
+    private static volatile String texts = DEVICE;  // the language of the game's texts
+
+    /** @param setting config.txt's "language", null or "auto": the device's. */
+    static void gameTexts(String setting) {
+        texts = DEVICE;
+        String s = setting == null ? "" : setting.trim().toLowerCase(Locale.ROOT);
+        if (s.startsWith("es")) texts = "es";
+        else if (s.startsWith("en")) texts = "en";
+        else for (String c : COLUMNS) if (s.startsWith(c.toLowerCase(Locale.ROOT))) texts = c;
+    }
+
+    /** The same as t(), in the language of the game's texts: for what stands beside them. */
+    static String game(String spanish, String english) { return in(texts, spanish, english); }
+
+    static Locale gameLocale() { return Locale.forLanguageTag(texts); }
 
     static String f(String spanish, String english, Object... args) {
         return String.format(Locale.getDefault(), t(spanish, english), args);
@@ -54,6 +73,223 @@ final class Lang {
     }
 
     static {
+        // The performance modes and the developer options
+        put("Developer options",
+                "Options de développement",
+                "Entwickleroptionen",
+                "Opzioni sviluppatore",
+                "Opções de desenvolvedor",
+                "開発者向けオプション",
+                "개발자 옵션",
+                "开发者选项",
+                "開發者選項");
+        put("Hidden (all at their normal values)",
+                "Masquées (toutes à leur valeur normale)",
+                "Ausgeblendet (alle auf ihren normalen Werten)",
+                "Nascoste (tutte ai valori normali)",
+                "Ocultas (todas no valor normal)",
+                "非表示（すべて通常の値）",
+                "숨김 (모두 기본값)",
+                "隐藏（全部为正常值）",
+                "隱藏（全部為正常值）");
+        put("Shown (tests, and settings that are not needed to play)",
+                "Affichées (tests et réglages inutiles pour jouer)",
+                "Sichtbar (Tests und Einstellungen, die man zum Spielen nicht braucht)",
+                "Visibili (test e impostazioni che non servono per giocare)",
+                "Visíveis (testes e ajustes que não são necessários para jogar)",
+                "表示（テストと、遊ぶのに必要のない設定）",
+                "표시 (테스트와 플레이에 필요 없는 설정)",
+                "显示（测试和玩游戏不需要的设置）",
+                "顯示（測試和玩遊戲不需要的設定）");
+        put("Frame generation: the screen still runs at 60 Hz. Restart the game to switch to 120 Hz.",
+                "Génération d'images : l'écran fonctionne toujours à 60 Hz. Redémarrez le jeu pour passer à 120 Hz.",
+                "Bildgenerierung: Der Bildschirm läuft noch mit 60 Hz. Starte das Spiel neu, um auf 120 Hz zu wechseln.",
+                "Generazione di fotogrammi: lo schermo è ancora a 60 Hz. Riavvia il gioco per passare a 120 Hz.",
+                "Geração de quadros: a tela ainda está em 60 Hz. Reinicie o jogo para mudar para 120 Hz.",
+                "フレーム生成：画面がまだ60 Hzです。120 Hzにするにはゲームを再起動してください。",
+                "프레임 생성: 화면이 아직 60Hz입니다. 120Hz로 바꾸려면 게임을 다시 시작하세요.",
+                "帧生成：屏幕仍以 60 Hz 运行。请重新启动游戏以切换到 120 Hz。",
+                "影格生成：螢幕仍以 60 Hz 執行。請重新啟動遊戲以切換到 120 Hz。");
+        put("Frame generation: battery saver keeps the screen at 60 Hz. Turn it off.",
+                "Génération d'images : l'économiseur de batterie garde l'écran à 60 Hz. Désactivez-le.",
+                "Bildgenerierung: Der Energiesparmodus hält den Bildschirm bei 60 Hz. Schalte ihn aus.",
+                "Generazione di fotogrammi: il risparmio energetico tiene lo schermo a 60 Hz. Disattivalo.",
+                "Geração de quadros: a economia de bateria mantém a tela em 60 Hz. Desative-a.",
+                "フレーム生成：バッテリーセーバーにより画面が60 Hzのままです。オフにしてください。",
+                "프레임 생성: 절전 모드 때문에 화면이 60Hz로 유지됩니다. 꺼 주세요.",
+                "帧生成：省电模式使屏幕保持在 60 Hz。请将其关闭。",
+                "影格生成：省電模式使螢幕維持在 60 Hz。請將其關閉。");
+        put("Frame generation: the screen stays at 60 Hz. Choose 120 Hz in Android's display settings.",
+                "Génération d'images : l'écran reste à 60 Hz. Choisissez 120 Hz dans les réglages d'affichage d'Android.",
+                "Bildgenerierung: Der Bildschirm bleibt bei 60 Hz. Wähle 120 Hz in den Anzeigeeinstellungen von Android.",
+                "Generazione di fotogrammi: lo schermo resta a 60 Hz. Scegli 120 Hz nelle impostazioni schermo di Android.",
+                "Geração de quadros: a tela continua em 60 Hz. Escolha 120 Hz nas configurações de tela do Android.",
+                "フレーム生成：画面が60 Hzのままです。Androidのディスプレイ設定で120 Hzを選んでください。",
+                "프레임 생성: 화면이 60Hz로 유지됩니다. Android 디스플레이 설정에서 120Hz를 선택하세요.",
+                "帧生成：屏幕仍为 60 Hz。请在 Android 的显示设置中选择 120 Hz。",
+                "影格生成：螢幕仍為 60 Hz。請在 Android 的顯示設定中選擇 120 Hz。");
+        put("Performance mode",
+                "Mode de performances",
+                "Leistungsmodus",
+                "Modalità prestazioni",
+                "Modo de desempenho",
+                "パフォーマンスモード",
+                "성능 모드",
+                "性能模式",
+                "效能模式");
+        put("Your own settings (changed one by one)",
+                "Vos propres réglages (modifiés un par un)",
+                "Eigene Einstellungen (einzeln geändert)",
+                "Impostazioni personali (cambiate una a una)",
+                "Seus próprios ajustes (mudados um a um)",
+                "自分の設定（個別に変更）",
+                "직접 설정 (하나씩 변경)",
+                "自定义（逐项更改）",
+                "自訂（逐項更改）");
+        put("30 fps (the safest on any device)",
+                "30 fps (le plus sûr sur tout appareil)",
+                "30 fps (auf jedem Gerät am sichersten)",
+                "30 fps (la scelta più sicura su ogni dispositivo)",
+                "30 fps (o mais seguro em qualquer aparelho)",
+                "30 fps（どの端末でも最も安全）",
+                "30 fps (모든 기기에서 가장 안전)",
+                "30 fps（在任何设备上最稳妥）",
+                "30 fps（在任何裝置上最穩妥）");
+        put("40 fps (on an AYN Thor nearly a third less power than at 60)",
+                "40 fps (sur une AYN Thor, près d'un tiers de consommation en moins qu'à 60)",
+                "40 fps (auf einem AYN Thor fast ein Drittel weniger Verbrauch als bei 60)",
+                "40 fps (su AYN Thor quasi un terzo di consumo in meno che a 60)",
+                "40 fps (no AYN Thor, quase um terço menos de consumo que a 60)",
+                "40 fps（AYN Thorでは60 fpsより消費電力が約3割減）",
+                "40 fps (AYN Thor에서 60 fps보다 전력 약 30% 감소)",
+                "40 fps（在 AYN Thor 上比 60 fps 省电近三分之一）",
+                "40 fps（在 AYN Thor 上比 60 fps 省電近三分之一）");
+        put("60 fps (recommended for AYN Thor and similar)",
+                "60 fps (recommandé pour AYN Thor et similaires)",
+                "60 fps (empfohlen für AYN Thor und ähnliche)",
+                "60 fps (consigliato per AYN Thor e simili)",
+                "60 fps (recomendado para AYN Thor e similares)",
+                "60 fps（AYN Thorと同等の端末におすすめ）",
+                "60 fps (AYN Thor 및 유사 기기에 권장)",
+                "60 fps（推荐用于 AYN Thor 及同类设备）",
+                "60 fps（建議用於 AYN Thor 及同類裝置）");
+        put("Standard (720p; the safest on any device)",
+                "Standard (720p ; le plus sûr sur tout appareil)",
+                "Standard (720p; auf jedem Gerät am sichersten)",
+                "Standard (720p; la più sicura su ogni dispositivo)",
+                "Padrão (720p; o mais seguro em qualquer aparelho)",
+                "標準（720p、どの端末でも最も安全）",
+                "표준 (720p, 모든 기기에서 가장 안전)",
+                "标准（720p；在任何设备上最稳妥）",
+                "標準（720p；在任何裝置上最穩妥）");
+        put("Battery saver (3D always at 70% of 1080p; less power than \"Balanced\")",
+                "Économie de batterie (3D toujours à 70 % de 1080p ; moins de consommation que « Équilibré »)",
+                "Akku sparen (3D immer mit 70 % von 1080p; weniger Verbrauch als „Ausgewogen“)",
+                "Risparmio batteria (3D sempre al 70% di 1080p; meno consumo di «Bilanciata»)",
+                "Economia de bateria (3D sempre a 70% de 1080p; menos consumo que \"Equilibrado\")",
+                "バッテリー節約（3Dは常に1080pの70%、「バランス」より省電力）",
+                "배터리 절약 (3D는 항상 1080p의 70%, \"균형\"보다 전력 절약)",
+                "省电（3D 始终为 1080p 的 70%；比“均衡”更省电）",
+                "省電（3D 一律為 1080p 的 70%；比「均衡」更省電）");
+        put("Battery saver with frame generation (40 fps, 3D always at 70%; on an AYN Thor about a quarter less power than 60 fps)",
+                "Économie de batterie avec génération d'images (40 fps, 3D toujours à 70 % ; sur une AYN Thor, environ un quart de consommation en moins qu'à 60 fps)",
+                "Akku sparen mit Bildgenerierung (40 fps, 3D immer mit 70 %; auf einem AYN Thor etwa ein Viertel weniger Verbrauch als bei 60 fps)",
+                "Risparmio batteria con generazione di fotogrammi (40 fps, 3D sempre al 70%; su AYN Thor circa un quarto di consumo in meno che a 60 fps)",
+                "Economia de bateria com geração de quadros (40 fps, 3D sempre a 70%; no AYN Thor, cerca de um quarto menos de consumo que a 60 fps)",
+                "バッテリー節約＋フレーム生成（40 fps、3Dは常に70%、AYN Thorでは60 fpsより消費電力が約4分の1減）",
+                "배터리 절약 + 프레임 생성 (40 fps, 3D는 항상 70%, AYN Thor에서 60 fps보다 전력 약 25% 감소)",
+                "省电加帧生成（40 fps，3D 始终为 70%；在 AYN Thor 上比 60 fps 省电约四分之一）",
+                "省電加影格生成（40 fps，3D 一律為 70%；在 AYN Thor 上比 60 fps 省電約四分之一）");
+        put("Balanced (3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
+                "Équilibré (3D de 70 à 100 % de 1080p ; recommandé pour AYN Thor et similaires)",
+                "Ausgewogen (3D mit 70 bis 100 % von 1080p; empfohlen für AYN Thor und ähnliche)",
+                "Bilanciata (3D dal 70 al 100% di 1080p; consigliata per AYN Thor e simili)",
+                "Equilibrado (3D de 70 a 100% de 1080p; recomendado para AYN Thor e similares)",
+                "バランス（3Dは1080pの70～100%、AYN Thorと同等の端末におすすめ）",
+                "균형 (3D는 1080p의 70~100%, AYN Thor 및 유사 기기에 권장)",
+                "均衡（3D 为 1080p 的 70% 至 100%；推荐用于 AYN Thor 及同类设备）",
+                "均衡（3D 為 1080p 的 70% 至 100%；建議用於 AYN Thor 及同類裝置）");
+        put("Smoothest (3D at 50%; softer picture, fewer dips)",
+                "Le plus fluide (3D à 50 % ; image plus douce, moins de chutes)",
+                "Am flüssigsten (3D mit 50 %; weicheres Bild, weniger Einbrüche)",
+                "Massima fluidità (3D al 50%; immagine più morbida, meno cali)",
+                "Mais fluido (3D a 50%; imagem mais suave, menos quedas)",
+                "最もなめらか（3Dは50%、画像は柔らかめで落ち込みが少ない）",
+                "가장 부드럽게 (3D 50%, 화면은 흐릿하지만 프레임 저하 감소)",
+                "最流畅（3D 为 50%；画面较柔和，掉帧更少）",
+                "最流暢（3D 為 50%；畫面較柔和，掉幀更少）");
+        put("Frame generation (experimental)",
+                "Génération d'images (expérimental)",
+                "Bildgenerierung (experimentell)",
+                "Generazione di fotogrammi (sperimentale)",
+                "Geração de quadros (experimental)",
+                "フレーム生成（実験的）",
+                "프레임 생성 (실험적)",
+                "帧生成（实验性）",
+                "影格生成（實驗性）");
+        put("On (60 fps looks like 120, and 30 like 60; controls react slightly later, and it pauses in the most demanding places)",
+                "Activée (60 fps paraissent 120, et 30 paraissent 60 ; les commandes réagissent un peu plus tard, et elle se met en pause aux endroits les plus exigeants)",
+                "Ein (60 fps wirken wie 120 und 30 wie 60; die Steuerung reagiert etwas später, und an den anspruchsvollsten Stellen pausiert es)",
+                "Attiva (60 fps sembrano 120 e 30 sembrano 60; i comandi rispondono un po' più tardi e si sospende nei punti più impegnativi)",
+                "Ativada (60 fps parecem 120, e 30 parecem 60; os controles respondem um pouco mais tarde, e ela pausa nos lugares mais exigentes)",
+                "オン（60 fpsが120 fps、30 fpsが60 fpsのように見える。操作の反応がわずかに遅れ、負荷が特に高い場所では一時停止）",
+                "켜기 (60 fps가 120처럼, 30 fps가 60처럼 보임, 조작 반응이 약간 늦어지고 부하가 가장 큰 곳에서는 일시 중지)",
+                "开启（60 fps 看起来像 120，30 像 60；操作反应稍慢，在负载最高的地方会暂停）",
+                "開啟（60 fps 看起來像 120，30 像 60；操作反應稍慢，在負載最高的地方會暫停）");
+        put("Makes motion look smoother. Needs the screen at 120 Hz and uses more battery.",
+                "Rend les mouvements plus fluides. Nécessite l'écran à 120 Hz et consomme plus de batterie.",
+                "Lässt Bewegungen flüssiger wirken. Braucht den Bildschirm auf 120 Hz und verbraucht mehr Akku.",
+                "Rende i movimenti più fluidi. Richiede lo schermo a 120 Hz e consuma più batteria.",
+                "Deixa os movimentos mais fluidos. Precisa da tela em 120 Hz e gasta mais bateria.",
+                "動きがよりなめらかに見えます。画面を120 Hzにする必要があり、バッテリーの消費が増えます。",
+                "움직임이 더 부드러워 보입니다. 화면이 120 Hz여야 하며 배터리를 더 사용합니다.",
+                "让动作看起来更流畅。需要屏幕为 120 Hz，耗电更多。",
+                "讓動作看起來更流暢。需要螢幕為 120 Hz，耗電更多。");
+        put("Makes motion look smoother and uses more battery. On this screen, without 120 Hz, it only works at 30 fps.",
+                "Rend les mouvements plus fluides et consomme plus de batterie. Sur cet écran, sans 120 Hz, cela ne fonctionne qu'à 30 fps.",
+                "Lässt Bewegungen flüssiger wirken und verbraucht mehr Akku. Auf diesem Bildschirm ohne 120 Hz geht das nur bei 30 fps.",
+                "Rende i movimenti più fluidi e consuma più batteria. Su questo schermo, senza 120 Hz, funziona solo a 30 fps.",
+                "Deixa os movimentos mais fluidos e gasta mais bateria. Nesta tela, sem 120 Hz, só funciona a 30 fps.",
+                "動きがよりなめらかに見えますが、バッテリーの消費が増えます。120 Hzに対応しないこの画面では、30 fpsでのみ機能します。",
+                "움직임이 더 부드러워 보이지만 배터리를 더 사용합니다. 120 Hz를 지원하지 않는 이 화면에서는 30 fps에서만 작동합니다.",
+                "让动作看起来更流畅，但耗电更多。此屏幕不支持 120 Hz，仅在 30 fps 时有效。",
+                "讓動作看起來更流暢，但耗電更多。此螢幕不支援 120 Hz，僅在 30 fps 時有效。");
+        put("Full 1080p (3D always at 100%; sharper, more power and more dips)",
+                "1080p complet (3D toujours à 100 % ; plus net, plus de consommation et de chutes)",
+                "Volles 1080p (3D immer mit 100 %; schärfer, mehr Verbrauch und mehr Einbrüche)",
+                "1080p pieno (3D sempre al 100%; più nitido, più consumo e più cali)",
+                "1080p completo (3D sempre a 100%; mais nítido, mais consumo e mais quedas)",
+                "フル1080p（3Dは常に100%、より鮮明だが消費電力と落ち込みが増える）",
+                "풀 1080p (3D 항상 100%, 더 선명하지만 전력 소모와 프레임 저하 증가)",
+                "完整 1080p（3D 始终为 100%；更清晰，但更耗电、掉帧更多）",
+                "完整 1080p（3D 一律為 100%；更清晰，但更耗電、掉幀更多）");
+        put("Each mode sets the resolution and several settings under \"Advanced performance\" together.",
+                "Chaque mode règle ensemble la résolution et plusieurs réglages de « Performances avancées ».",
+                "Jeder Modus stellt die Auflösung und mehrere Einstellungen unter „Erweiterte Leistung“ zusammen ein.",
+                "Ogni modalità imposta insieme la risoluzione e varie voci di «Prestazioni avanzate».",
+                "Cada modo define de uma vez a resolução e vários ajustes de \"Desempenho avançado\".",
+                "各モードは、解像度と「高度なパフォーマンス」の複数の設定をまとめて変更します。",
+                "각 모드는 해상도와 '고급 성능'의 여러 설정을 한꺼번에 바꿉니다.",
+                "每种模式会同时设置分辨率和“高级性能”里的多项设置。",
+                "每種模式會同時設定解析度和「進階效能」裡的多項設定。");
+        put("Part of it changes with the next start of the game",
+                "Une partie prend effet au prochain démarrage du jeu",
+                "Ein Teil gilt erst ab dem nächsten Start des Spiels",
+                "Una parte cambia dal prossimo avvio del gioco",
+                "Uma parte muda no próximo início do jogo",
+                "一部は次回のゲーム起動時に反映",
+                "일부는 다음 게임 시작부터 적용",
+                "部分设置在下次启动游戏时生效",
+                "部分設定在下次啟動遊戲時生效");
+        put("Settings for the AYN Thor turned on. What you had changed yourself stays as it was. The mode can be changed under \"Performance\".",
+                "Réglages pour l'AYN Thor activés. Ce que vous aviez modifié reste tel quel. Le mode se change dans « Performances ».",
+                "Einstellungen für den AYN Thor eingeschaltet. Was du selbst geändert hattest, bleibt, wie es war. Den Modus änderst du unter „Leistung“.",
+                "Impostazioni per AYN Thor attivate. Ciò che avevi modificato resta com'era. La modalità si cambia in «Prestazioni».",
+                "Ajustes para o AYN Thor ativados. O que você já tinha mudado continua igual. O modo pode ser mudado em \"Desempenho\".",
+                "AYN Thor 用の設定を有効にしました。自分で変更した項目はそのままです。モードは「パフォーマンス」で変更できます。",
+                "AYN Thor용 설정을 켰습니다. 직접 바꾼 항목은 그대로입니다. 모드는 '성능'에서 바꿀 수 있습니다.",
+                "已开启 AYN Thor 的设置。你自己改过的项目保持不变。模式可在“性能”里更改。",
+                "已開啟 AYN Thor 的設定。你自己改過的項目保持不變。模式可在「效能」裡更改。");
         // The categories
         put("Game setup", "Préparation du jeu", "Spiel einrichten", "Preparazione del gioco", "Preparação do jogo", "ゲームの準備", "게임 준비", "游戏准备", "遊戲準備");
         put("Game and app", "Jeu et application", "Spiel und App", "Gioco e app", "Jogo e app", "ゲームとアプリ", "게임 및 앱", "游戏与应用", "遊戲與應用程式");
@@ -62,9 +298,18 @@ final class Lang {
         put("Controls", "Commandes", "Steuerung", "Comandi", "Controles", "操作", "조작", "操作", "操作");
         put("Second screen", "Second écran", "Zweiter Bildschirm", "Secondo schermo", "Segunda tela", "2画面目", "보조 화면", "第二屏幕", "第二螢幕");
         put("Advanced performance", "Performances avancées", "Erweiterte Leistung", "Prestazioni avanzate", "Desempenho avançado", "高度なパフォーマンス", "고급 성능", "高级性能", "進階效能");
-        put("Debug", "Débogage", "Fehlersuche", "Debug", "Depuração", "デバッグ", "디버그", "调试", "偵錯");
-        put("Show performance tests and settings to compare", "Afficher les tests de performances et les réglages à comparer", "Leistungstests und Einstellungen zum Vergleichen anzeigen", "Mostra test delle prestazioni e impostazioni da confrontare", "Mostrar testes de desempenho e ajustes para comparar", "性能テストと比較用の設定を表示", "성능 테스트 및 비교용 설정 표시", "显示性能测试和对比用设置", "顯示效能測試和比較用設定");
         put("Saves and mods", "Sauvegardes et mods", "Spielstände und Mods", "Salvataggi e mod", "Saves e mods", "セーブデータとMod", "저장 데이터 및 모드", "存档与模组", "存檔與模組");
+        // Automatic backups of the saves
+        put("Automatic backups", "Sauvegardes automatiques", "Automatische Sicherungen", "Backup automatici", "Backups automáticos", "自動バックアップ", "자동 백업", "自动备份", "自動備份");
+        put("None yet", "Aucune pour l'instant", "Noch keine", "Ancora nessuno", "Nenhum ainda", "まだありません", "아직 없음", "暂无", "尚無");
+        put("Each time you save in the game, the app makes a copy of your saves. The last %d are kept. Choose one to restore it.", "Chaque fois que vous sauvegardez dans le jeu, l'application fait une copie de vos sauvegardes. Les %d dernières sont conservées. Choisissez-en une pour la restaurer.", "Jedes Mal, wenn du im Spiel speicherst, macht die App eine Kopie deiner Spielstände. Die letzten %d bleiben erhalten. Wähle eine aus, um sie wiederherzustellen.", "Ogni volta che salvi nel gioco, l'app fa una copia dei tuoi salvataggi. Restano le ultime %d. Scegline una per ripristinarla.", "Sempre que você salva no jogo, o app faz uma cópia dos seus saves. As últimas %d são mantidas. Escolha uma para restaurá-la.", "ゲームでセーブするたびに、セーブデータのコピーを作成します。最新の%d件が残ります。復元するものを選んでください。", "게임에서 저장할 때마다 앱이 저장 데이터의 사본을 만듭니다. 최근 %d개가 보관됩니다. 복원할 사본을 선택하세요.", "每次在游戏中存档时，应用都会复制一份你的存档，保留最近 %d 份。选择一份即可恢复。", "每次在遊戲中存檔時，應用程式都會複製一份你的存檔，保留最近 %d 份。選擇一份即可還原。");
+        put("Restore a backup", "Restaurer une copie", "Sicherung wiederherstellen", "Ripristina un backup", "Restaurar um backup", "バックアップを復元", "백업 복원", "恢复备份", "還原備份");
+        put("The game is still running. Close it before you restore a backup.", "Le jeu est encore ouvert. Fermez-le avant de restaurer une copie.", "Das Spiel läuft noch. Schließe es, bevor du eine Sicherung wiederherstellst.", "Il gioco è ancora aperto. Chiudilo prima di ripristinare un backup.", "O jogo ainda está aberto. Feche-o antes de restaurar um backup.", "ゲームがまだ起動しています。復元する前に終了してください。", "게임이 아직 실행 중입니다. 백업을 복원하기 전에 종료하세요.", "游戏仍在运行。请先关闭游戏再恢复备份。", "遊戲仍在執行。請先關閉遊戲再還原備份。");
+        put("All your saves go back to how they were on %s. Your current ones are backed up first, and appear in this list too.", "Toutes vos sauvegardes reviennent à leur état du %s. Les actuelles sont copiées avant, et apparaissent aussi dans cette liste.", "Alle deine Spielstände werden auf den Stand vom %s zurückgesetzt. Die jetzigen werden vorher gesichert und stehen dann auch in dieser Liste.", "Tutti i tuoi salvataggi tornano com'erano il %s. Prima viene fatto un backup di quelli attuali, che compare anche in questo elenco.", "Todos os seus saves voltam a ficar como estavam em %s. Antes é feito um backup dos atuais, que também aparece nesta lista.", "すべてのセーブデータを%sの状態に戻します。現在のセーブデータは先にバックアップされ、この一覧にも表示されます。", "모든 저장 데이터를 %s 상태로 되돌립니다. 현재 저장 데이터는 먼저 백업되며 이 목록에도 표시됩니다.", "所有存档都会恢复到 %s 的状态。会先备份当前的存档，备份也会出现在此列表中。", "所有存檔都會還原到 %s 的狀態。會先備份目前的存檔，備份也會出現在此清單中。");
+        put("Restore", "Restaurer", "Wiederherstellen", "Ripristina", "Restaurar", "復元", "복원", "恢复", "還原");
+        put("Saves restored", "Sauvegardes restaurées", "Spielstände wiederhergestellt", "Salvataggi ripristinati", "Saves restaurados", "セーブデータを復元しました", "저장 데이터를 복원했습니다", "存档已恢复", "存檔已還原");
+        put("The game loads them at its next start.", "Le jeu les charge à son prochain démarrage.", "Das Spiel lädt sie beim nächsten Start.", "Il gioco li carica al prossimo avvio.", "O jogo os carrega no próximo início.", "次回のゲーム起動時に読み込まれます。", "다음에 게임을 시작할 때 불러옵니다.", "游戏下次启动时会载入。", "遊戲下次啟動時會載入。");
+        put("Restore failed", "Échec de la restauration", "Wiederherstellung fehlgeschlagen", "Ripristino non riuscito", "Falha ao restaurar", "復元に失敗しました", "복원 실패", "恢复失败", "還原失敗");
         put("Quick", "Accès rapide", "Schnellzugriff", "Accesso rapido", "Acesso rápido", "クイック", "빠른 설정", "快捷", "快捷");
         put("From the next start of the game", "Dès le prochain démarrage du jeu", "Ab dem nächsten Start des Spiels", "Dal prossimo avvio del gioco", "A partir do próximo início do jogo", "次回のゲーム起動から", "다음 게임 시작부터", "从下次启动游戏起", "從下次啟動遊戲起");
         put("Could not be saved", "Impossible d'enregistrer", "Konnte nicht gespeichert werden", "Impossibile salvare", "Não foi possível salvar", "保存できませんでした", "저장하지 못했습니다", "无法保存", "無法儲存");
@@ -84,8 +329,6 @@ final class Lang {
         put("High", "Élevés", "Hoch", "Alta", "Alto", "高", "높음", "高", "高");
         put("Frame rate", "Images par seconde", "Bildrate", "Fotogrammi al secondo", "Quadros por segundo",
                 "フレームレート", "프레임 레이트", "帧率", "影格率");
-        put("60 fps (experimental)", "60 fps (expérimental)", "60 fps (experimentell)", "60 fps (sperimentale)",
-                "60 fps (experimental)", "60 fps（実験的）", "60 fps (실험적)", "60 fps（实验性）", "60 fps（實驗性）");
         put("Shadows", "Ombres", "Schatten", "Ombre", "Sombras", "影", "그림자", "阴影", "陰影");
         put("Off", "Désactivé", "Aus", "Disattivato", "Desativado", "オフ", "끔", "关", "關");
         put("Fullscreen (stretch)", "Plein écran (étirer)", "Vollbild (strecken)", "Schermo intero (allarga)", "Tela cheia (esticar)", "全画面（引き伸ばし）", "전체 화면 (늘이기)", "全屏（拉伸）", "全螢幕（拉伸）");
@@ -111,8 +354,7 @@ final class Lang {
         put("Mods", "Mods", "Mods", "Mod", "Mods", "MOD", "모드", "模组", "模組");
         put("Install", "Installer", "Installieren", "Installa", "Instalar", "インストール", "설치", "安装", "安裝");
         put("Manage", "Gérer", "Verwalten", "Gestisci", "Gerenciar", "管理", "관리", "管理", "管理");
-        put("Bloom (experimental)", "Bloom (expérimental)", "Bloom (experimentell)", "Bloom (sperimentale)",
-                "Bloom (experimental)", "ブルーム（実験的）", "블룸 (실험적)", "泛光（实验性）", "泛光（實驗性）");
+        put("Bloom", "Bloom", "Bloom", "Bloom", "Bloom", "ブルーム", "블룸", "泛光", "泛光");
         put("On (normal)", "Activé (normal)", "An (normal)", "Attivato (normale)", "Ativado (normal)", "オン（通常）",
                 "켬 (기본)", "开（正常）", "開（正常）");
         put("Touch stick sensitivity", "Sensibilité du stick tactile", "Empfindlichkeit des Touch-Sticks",
@@ -348,6 +590,21 @@ final class Lang {
         put("On (more even motion; slightly more input delay)", "Activé (mouvement plus régulier ; commandes un peu moins réactives)", "An (gleichmäßigere Bewegung; etwas mehr Eingabeverzögerung)",
                 "Attivato (movimento più regolare; comandi leggermente meno pronti)", "Ativado (movimento mais uniforme; um pouco mais de atraso nos controles)", "オン（動きがより均一。操作の遅延が少し増える）",
                 "켬 (더 고른 움직임, 입력 지연이 조금 늘어남)", "开（动作更均匀；操作延迟略增）", "開（動作更均勻；操作延遲略增）");
+        put("Less waiting on the GPU (experimental)", "Moins d'attente sur le GPU (expérimental)", "Weniger Warten auf der GPU (experimentell)",
+                "Meno attese sulla GPU (sperimentale)", "Menos espera na GPU (experimental)", "GPUの待ち時間を減らす（実験的）",
+                "GPU 대기 줄이기 (실험적)", "减少 GPU 等待（实验性）", "減少 GPU 等待（實驗性）");
+        put("On (may raise the frame rate; turn it off if you see flicker or black bands)", "Activé (peut donner plus d'images par seconde ; à désactiver en cas de scintillement ou de bandes noires)", "An (kann die Bildrate erhöhen; bei Flackern oder schwarzen Streifen ausschalten)",
+                "Attivato (può aumentare i fotogrammi al secondo; disattivalo se vedi sfarfallii o bande nere)", "Ativado (pode aumentar os quadros por segundo; desative se vir cintilação ou faixas pretas)", "オン（フレームレートが上がることがあります。ちらつきや黒い帯が出たらオフに）",
+                "켬 (프레임이 오를 수 있음, 깜빡임이나 검은 띠가 보이면 끄세요)", "开（可能提高帧率；若出现闪烁或黑带请关闭）", "開（可能提高影格率；若出現閃爍或黑帶請關閉）");
+        put("Pause the game while the screen is off or another app is open", "Mettre le jeu en pause quand l'écran est éteint ou qu'une autre appli est ouverte", "Spiel anhalten, wenn der Bildschirm aus oder eine andere App offen ist",
+                "Metti in pausa il gioco a schermo spento o con un'altra app aperta", "Pausar o jogo com a tela desligada ou outro app aberto", "画面オフ中や他のアプリの使用中はゲームを一時停止",
+                "화면이 꺼지거나 다른 앱을 열면 게임 일시 정지", "屏幕关闭或打开其他应用时暂停游戏", "螢幕關閉或開啟其他應用程式時暫停遊戲");
+        put("On (smoother when you come back)", "Activé (reprise plus fluide)", "An (läuft nach der Rückkehr flüssiger)",
+                "Attivato (più fluido al ritorno)", "Ativado (mais fluido ao voltar)", "オン（戻ったときの動きがなめらか）",
+                "켬 (돌아왔을 때 더 부드러움)", "开（返回后更流畅）", "開（返回後更流暢）");
+        put("Off (the game goes on in the background)", "Désactivé (le jeu continue en arrière-plan)", "Aus (das Spiel läuft im Hintergrund weiter)",
+                "Disattivato (il gioco continua in background)", "Desativado (o jogo continua em segundo plano)", "オフ（バックグラウンドでも進む）",
+                "끔 (백그라운드에서 계속 실행)", "关（游戏在后台继续运行）", "關（遊戲在背景繼續執行）");
         put("Draw less when hidden objects appear (experimental)", "Dessiner moins quand des objets cachés apparaissent (expérimental)", "Weniger zeichnen, wenn verdeckte Objekte auftauchen (experimentell)",
                 "Disegna meno quando appaiono oggetti nascosti (sperimentale)", "Desenhar menos quando objetos ocultos aparecem (experimental)", "隠れた物が現れたときの描画を減らす（実験的）",
                 "가려진 물체가 나타날 때 덜 그리기 (실험적)", "隐藏物体出现时减少绘制（实验性）", "隱藏物體出現時減少繪製（實驗性）");
@@ -383,15 +640,6 @@ final class Lang {
         put("Could not write config.txt", "Impossible d'écrire config.txt", "config.txt konnte nicht geschrieben werden",
                 "Impossibile scrivere config.txt", "Não foi possível gravar config.txt", "config.txt を書き込めませんでした",
                 "config.txt 를 쓸 수 없습니다", "无法写入 config.txt", "無法寫入 config.txt");
-        put("Speed settings for the AYN Thor turned on. What you had changed yourself stays as it was. They are under \"Performance\".",
-                "Réglages de vitesse pour l'AYN Thor activés. Ce que vous aviez modifié reste tel quel. Ils sont dans « Performances ».",
-                "Geschwindigkeitseinstellungen für den AYN Thor eingeschaltet. Was du selbst geändert hattest, bleibt, wie es war. Sie stehen unter „Leistung“.",
-                "Impostazioni di velocità per AYN Thor attivate. Ciò che avevi modificato resta com'era. Sono in «Prestazioni».",
-                "Ajustes de velocidade para o AYN Thor ativados. O que você já tinha mudado continua igual. Estão em \"Desempenho\".",
-                "AYN Thor 用の速度設定を有効にしました。自分で変更した項目はそのままです。「パフォーマンス」にあります。",
-                "AYN Thor용 속도 설정을 켰습니다. 직접 바꾼 항목은 그대로입니다. '성능'에 있습니다.",
-                "已开启 AYN Thor 的速度设置。你自己改过的项目保持不变。它们在“性能”里。",
-                "已開啟 AYN Thor 的速度設定。你自己改過的項目保持不變。它們在「效能」裡。");
         // The SD card
         put("Game's location: SD card (experimental)", "Emplacement du jeu : carte SD (expérimental)", "Speicherort des Spiels: SD-Karte (experimentell)", "Posizione del gioco: scheda SD (sperimentale)", "Local do jogo: cartão SD (experimental)", "ゲームの保存先：SDカード（実験的）", "게임 위치: SD 카드 (실험적)", "游戏位置：SD 卡（实验性）", "遊戲位置：SD 卡（實驗性）");
         put("Game's location: internal storage", "Emplacement du jeu : stockage interne", "Speicherort des Spiels: interner Speicher", "Posizione del gioco: memoria interna", "Local do jogo: armazenamento interno", "ゲームの保存先：内部ストレージ", "게임 위치: 내부 저장소", "游戏位置：内部存储", "遊戲位置：內部儲存空間");
@@ -451,10 +699,32 @@ final class Lang {
         // The GPU driver
         put("Import driver", "Importer un pilote", "Treiber importieren", "Importa driver", "Importar driver", "ドライバーを読み込む", "드라이버 가져오기", "导入驱动", "匯入驅動程式");
         put("Remove", "Retirer", "Entfernen", "Rimuovi", "Remover", "外す", "제거", "移除", "移除");
-        put("Get PurpleVK", "Obtenir PurpleVK", "PurpleVK holen", "Scarica PurpleVK", "Baixar PurpleVK", "PurpleVKを入手", "PurpleVK 받기", "获取 PurpleVK", "取得 PurpleVK");
+        put("Download and install PurpleVK", "Télécharger et installer PurpleVK", "PurpleVK herunterladen und installieren", "Scarica e installa PurpleVK", "Baixar e instalar o PurpleVK", "PurpleVKをダウンロードしてインストール", "PurpleVK 다운로드 및 설치", "下载并安装 PurpleVK", "下載並安裝 PurpleVK");
+        put("If this began when you installed a GPU driver, remove it under \"Game setup\".", "Si cela a commencé après l'installation d'un pilote GPU, retirez-le dans « Préparation du jeu ».", "Wenn das seit der Installation eines GPU-Treibers passiert, entferne ihn unter „Spiel einrichten“.", "Se succede da quando hai installato un driver GPU, rimuovilo in «Preparazione del gioco».", "Se isso começou quando você instalou um driver de GPU, remova-o em “Preparação do jogo”.", "GPUドライバーを入れてから起きるようになった場合は、「ゲームの準備」で外してください。", "GPU 드라이버를 설치한 뒤부터 생긴 문제라면 '게임 준비'에서 제거하세요.", "如果是在安装 GPU 驱动之后才出现的，请在“游戏准备”中移除该驱动。", "如果是在安裝 GPU 驅動程式之後才發生的，請在「遊戲準備」中移除該驅動程式。");
+        put("PurpleVK is a free GPU driver, and the one the game was tested with most on your GPU (Adreno 740). With the system's driver, new graphics can stutter the first time they appear.", "PurpleVK est un pilote GPU gratuit, et celui avec lequel le jeu a été le plus testé sur votre GPU (Adreno 740). Avec le pilote du système, les nouveaux graphismes peuvent saccader à leur première apparition.", "PurpleVK ist ein kostenloser GPU-Treiber. Damit wurde das Spiel auf deiner GPU (Adreno 740) am meisten getestet. Mit dem Treiber des Systems kann es ruckeln, wenn neue Grafik zum ersten Mal erscheint.", "PurpleVK è un driver GPU gratuito, quello con cui il gioco è stato provato di più sulla tua GPU (Adreno 740). Con il driver di sistema la nuova grafica può scattare la prima volta che appare.", "O PurpleVK é um driver de GPU gratuito, e o jogo foi mais testado com ele na sua GPU (Adreno 740). Com o driver do sistema, gráficos novos podem engasgar na primeira vez que aparecem.", "PurpleVKは無料のGPUドライバーで、お使いのGPU（Adreno 740）ではこのドライバーで最も多くテストしました。システム標準のドライバーでは、新しい描画が初めて出るときにカクつくことがあります。", "PurpleVK는 무료 GPU 드라이버이며, 사용 중인 GPU(Adreno 740)에서 게임을 가장 많이 테스트한 드라이버입니다. 시스템 드라이버에서는 새로운 그래픽이 처음 나타날 때 끊길 수 있습니다.", "PurpleVK 是免费的 GPU 驱动，在你的 GPU（Adreno 740）上，游戏用它测试得最多。使用系统自带的驱动时，新画面首次出现可能会卡顿。", "PurpleVK 是免費的 GPU 驅動程式，在你的 GPU（Adreno 740）上，遊戲用它測試得最多。使用系統內建的驅動程式時，新畫面首次出現可能會卡頓。");
+        put("PurpleVK is a free GPU driver, and the one the game was tested with most, but on an Adreno 740. It has not been tested on your GPU (Adreno %d) yet: the game may run better or worse.", "PurpleVK est un pilote GPU gratuit, et celui avec lequel le jeu a été le plus testé, mais sur un Adreno 740. Il n'a pas encore été testé sur votre GPU (Adreno %d) : le jeu peut tourner mieux ou moins bien.", "PurpleVK ist ein kostenloser GPU-Treiber. Damit wurde das Spiel am meisten getestet, aber auf einer Adreno 740. Auf deiner GPU (Adreno %d) wurde er noch nicht getestet: Das Spiel kann besser oder schlechter laufen.", "PurpleVK è un driver GPU gratuito, quello con cui il gioco è stato provato di più, ma su una Adreno 740. Sulla tua GPU (Adreno %d) non è ancora stato provato: il gioco può andare meglio o peggio.", "O PurpleVK é um driver de GPU gratuito, e o jogo foi mais testado com ele, mas em uma Adreno 740. Ele ainda não foi testado na sua GPU (Adreno %d): o jogo pode rodar melhor ou pior.", "PurpleVKは無料のGPUドライバーで、このドライバーで最も多くテストしましたが、Adreno 740でのことです。お使いのGPU（Adreno %d）ではまだテストしていません。動作が良くなることも悪くなることもあります。", "PurpleVK는 무료 GPU 드라이버이며 게임을 가장 많이 테스트한 드라이버이지만, Adreno 740에서 테스트했습니다. 사용 중인 GPU(Adreno %d)에서는 아직 테스트하지 않아 게임이 더 잘 돌아갈 수도, 더 나빠질 수도 있습니다.", "PurpleVK 是免费的 GPU 驱动，游戏用它测试得最多，但那是在 Adreno 740 上。在你的 GPU（Adreno %d）上尚未测试：游戏运行效果可能更好，也可能更差。", "PurpleVK 是免費的 GPU 驅動程式，遊戲用它測試得最多，但那是在 Adreno 740 上。在你的 GPU（Adreno %d）上尚未測試：遊戲執行效果可能更好，也可能更差。");
+        put("Install the PurpleVK driver?", "Installer le pilote PurpleVK ?", "PurpleVK-Treiber installieren?", "Installare il driver PurpleVK?", "Instalar o driver PurpleVK?", "PurpleVKドライバーをインストールしますか？", "PurpleVK 드라이버를 설치할까요?", "安装 PurpleVK 驱动？", "安裝 PurpleVK 驅動程式？");
+        put("It is downloaded from its maker's page on GitHub. Only this app uses it, and you can remove it at any time under \"Game setup\".", "Il est téléchargé depuis la page de son auteur sur GitHub. Seule cette application l'utilise, et vous pouvez le retirer à tout moment dans « Préparation du jeu ».", "Er wird von der GitHub-Seite seines Autors heruntergeladen. Nur diese App verwendet ihn, und du kannst ihn jederzeit unter „Spiel einrichten“ entfernen.", "Viene scaricato dalla pagina GitHub del suo autore. Lo usa solo questa app, e puoi rimuoverlo quando vuoi in «Preparazione del gioco».", "Ele é baixado da página do autor no GitHub. Só este app o usa, e você pode removê-lo quando quiser em “Preparação do jogo”.", "作者のGitHubページからダウンロードします。使うのはこのアプリだけで、「ゲームの準備」からいつでも外せます。", "제작자의 GitHub 페이지에서 다운로드합니다. 이 앱만 사용하며, '게임 준비'에서 언제든지 제거할 수 있습니다.", "将从作者的 GitHub 页面下载。只有本应用会使用它，你可以随时在“游戏准备”中移除。", "將從作者的 GitHub 頁面下載。只有本應用程式會使用它，你可以隨時在「遊戲準備」中移除。");
+        put("Download and install", "Télécharger et installer", "Herunterladen und installieren", "Scarica e installa", "Baixar e instalar", "ダウンロードしてインストール", "다운로드 및 설치", "下载并安装", "下載並安裝");
+        put("Not now", "Pas maintenant", "Nicht jetzt", "Non ora", "Agora não", "今はしない", "나중에", "暂不", "暫時不要");
+        put("Don't show again", "Ne plus afficher", "Nicht mehr anzeigen", "Non mostrare più", "Não mostrar de novo", "今後表示しない", "다시 표시하지 않기", "不再显示", "不再顯示");
+        put("Downloading…", "Téléchargement…", "Wird heruntergeladen…", "Download in corso…", "Baixando…", "ダウンロード中…", "다운로드 중…", "正在下载…", "正在下載…");
+        put("Downloading (%d of %d MB)…", "Téléchargement (%d sur %d Mo)…", "Herunterladen (%d von %d MB)…", "Download (%d di %d MB)…", "Baixando (%d de %d MB)…", "ダウンロード中（%d / %d MB）…", "다운로드 중 (%d / %dMB)…", "正在下载（%d / %d MB）…", "正在下載（%d / %d MB）…");
+        put("There is no internet connection.", "Pas de connexion Internet.", "Keine Internetverbindung.", "Connessione a Internet assente.", "Sem conexão com a internet.", "インターネットに接続されていません。", "인터넷에 연결되어 있지 않습니다.", "没有网络连接。", "沒有網路連線。");
+        put("PurpleVK installed", "PurpleVK installé", "PurpleVK installiert", "PurpleVK installato", "PurpleVK instalado", "PurpleVKをインストールしました", "PurpleVK 설치됨", "PurpleVK 已安装", "PurpleVK 已安裝");
+        put("Close the app completely and open it again to use it.", "Fermez complètement l'application et rouvrez-la pour l'utiliser.", "Schließe die App ganz und öffne sie wieder, um ihn zu verwenden.", "Chiudi del tutto l'app e riaprila per usarlo.", "Feche o app por completo e abra-o de novo para usá-lo.", "使うには、アプリを完全に終了してからもう一度開いてください。", "사용하려면 앱을 완전히 종료한 뒤 다시 여세요.", "请完全关闭应用后重新打开，即可使用。", "請完全關閉應用程式後重新開啟，即可使用。");
+        put("The game uses it from now on. If something goes wrong, remove it under \"Game setup\".", "Le jeu l'utilise désormais. En cas de problème, retirez-le dans « Préparation du jeu ».", "Das Spiel verwendet ihn ab jetzt. Wenn etwas nicht stimmt, entferne ihn unter „Spiel einrichten“.", "Da ora il gioco lo usa. Se qualcosa non va, rimuovilo in «Preparazione del gioco».", "O jogo o usa a partir de agora. Se algo der errado, remova-o em “Preparação do jogo”.", "これ以降、ゲームで使われます。問題があれば「ゲームの準備」で外してください。", "이제부터 게임이 이 드라이버를 사용합니다. 문제가 생기면 '게임 준비'에서 제거하세요.", "游戏从现在起使用它。如果出现问题，请在“游戏准备”中移除。", "遊戲從現在起使用它。如果出現問題，請在「遊戲準備」中移除。");
+        put("PurpleVK could not be installed", "Impossible d'installer PurpleVK", "PurpleVK konnte nicht installiert werden", "Impossibile installare PurpleVK", "Não foi possível instalar o PurpleVK", "PurpleVKをインストールできませんでした", "PurpleVK를 설치하지 못했습니다", "无法安装 PurpleVK", "無法安裝 PurpleVK");
+        put("The game also runs with the system's driver. You can download PurpleVK yourself and choose it with \"Import driver\".", "Le jeu fonctionne aussi avec le pilote du système. Vous pouvez télécharger PurpleVK vous-même et le choisir avec « Importer un pilote ».", "Das Spiel läuft auch mit dem Treiber des Systems. Du kannst PurpleVK selbst herunterladen und mit „Treiber importieren“ auswählen.", "Il gioco funziona anche con il driver di sistema. Puoi scaricare PurpleVK da te e sceglierlo con «Importa driver».", "O jogo também roda com o driver do sistema. Você pode baixar o PurpleVK por conta própria e escolhê-lo em “Importar driver”.", "ゲームはシステム標準のドライバーでも動きます。PurpleVKを自分でダウンロードし、「ドライバーを読み込む」で選ぶこともできます。", "게임은 시스템 드라이버로도 실행됩니다. PurpleVK를 직접 다운로드한 뒤 '드라이버 가져오기'에서 선택할 수도 있습니다.", "游戏用系统自带的驱动也能运行。你也可以自行下载 PurpleVK，然后通过“导入驱动”选择它。", "遊戲用系統內建的驅動程式也能執行。你也可以自行下載 PurpleVK，再透過「匯入驅動程式」選擇它。");
+        put("Open its page", "Ouvrir sa page", "Seite öffnen", "Apri la sua pagina", "Abrir a página", "ページを開く", "페이지 열기", "打开其页面", "開啟其頁面");
+        put("Continue", "Continuer", "Weiter", "Continua", "Continuar", "続ける", "계속", "继续", "繼續");
         put("GPU driver: %s", "Pilote GPU : %s", "GPU-Treiber: %s", "Driver GPU: %s", "Driver de GPU: %s", "GPUドライバー：%s", "GPU 드라이버: %s", "GPU 驱动：%s", "GPU 驅動程式：%s");
         put("GPU driver (optional): the system's", "Pilote GPU (facultatif) : celui du système", "GPU-Treiber (optional): der des Systems", "Driver GPU (facoltativo): quello di sistema", "Driver de GPU (opcional): o do sistema", "GPUドライバー（任意）：システム標準", "GPU 드라이버 (선택): 시스템 기본", "GPU 驱动（可选）：系统自带", "GPU 驅動程式（選用）：系統內建");
-        put("Custom drivers are only for Adreno GPUs. Not tested on this GPU.", "Les pilotes personnalisés ne concernent que les GPU Adreno. Non testé sur ce GPU.", "Eigene Treiber gibt es nur für Adreno-GPUs. Auf dieser GPU nicht getestet.", "I driver personalizzati sono solo per GPU Adreno. Non testato su questa GPU.", "Drivers personalizados são só para GPUs Adreno. Não testado nesta GPU.", "カスタムドライバーはAdreno GPU専用です。このGPUでは未確認です。", "사용자 드라이버는 Adreno GPU 전용입니다. 이 GPU에서는 테스트하지 않았습니다.", "自定义驱动仅适用于 Adreno GPU。未在此 GPU 上测试。", "自訂驅動程式僅適用於 Adreno GPU。未在此 GPU 上測試。");
+        put("Get MaliSX2", "Obtenir MaliSX2", "MaliSX2 holen", "Scarica MaliSX2", "Baixar MaliSX2", "MaliSX2を入手", "MaliSX2 받기", "获取 MaliSX2", "取得 MaliSX2");
+        put("There are custom drivers only for Adreno and Mali GPUs, not for this one.", "Il n'existe des pilotes personnalisés que pour les GPU Adreno et Mali, pas pour celui-ci.", "Eigene Treiber gibt es nur für Adreno- und Mali-GPUs, nicht für diese.", "Esistono driver personalizzati solo per GPU Adreno e Mali, non per questa.", "Só há drivers personalizados para GPUs Adreno e Mali, não para esta.", "カスタムドライバーがあるのはAdrenoとMaliのGPUだけで、このGPU用はありません。", "사용자 드라이버는 Adreno와 Mali GPU용만 있으며, 이 GPU용은 없습니다.", "自定义驱动仅有适用于 Adreno 和 Mali GPU 的，没有适用于此 GPU 的。", "自訂驅動程式僅有適用於 Adreno 和 Mali GPU 的，沒有適用於此 GPU 的。");
+        put("Experimental: MaliSX2, a driver for Mali GPUs (a .zip). The game has not been tested with it yet: it may run better or worse than with the system's, or not start.", "Expérimental : MaliSX2, un pilote pour GPU Mali (un .zip). Le jeu n'a pas encore été testé avec : il peut tourner mieux ou moins bien qu'avec celui du système, ou ne pas démarrer.", "Experimentell: MaliSX2, ein Treiber für Mali-GPUs (eine .zip). Das Spiel wurde damit noch nicht getestet: Es kann besser oder schlechter laufen als mit dem des Systems oder gar nicht starten.", "Sperimentale: MaliSX2, un driver per GPU Mali (un .zip). Il gioco non è ancora stato provato con questo driver: può andare meglio o peggio che con quello di sistema, o non avviarsi.", "Experimental: MaliSX2, um driver para GPUs Mali (um .zip). O jogo ainda não foi testado com ele: pode rodar melhor ou pior do que com o do sistema, ou não iniciar.", "実験的：MaliSX2（Mali GPU用ドライバー、.zip）。このドライバーではまだテストしていません。システム標準より良くなることも悪くなることもあり、起動しない場合もあります。", "실험적: Mali GPU용 드라이버 MaliSX2(.zip). 아직 이 드라이버로 게임을 테스트하지 않았습니다. 시스템 드라이버보다 나을 수도, 나쁠 수도 있고 시작되지 않을 수도 있습니다.", "实验性：MaliSX2，适用于 Mali GPU 的驱动（.zip）。游戏尚未用它测试过：运行效果可能比系统自带的好，也可能更差，或者无法启动。", "實驗性：MaliSX2，適用於 Mali GPU 的驅動程式（.zip）。遊戲尚未用它測試過：執行效果可能比系統內建的好，也可能更差，或者無法啟動。");
+        put("This driver is for another kind of GPU.", "Ce pilote est destiné à un autre type de GPU.", "Dieser Treiber ist für eine andere Art von GPU.", "Questo driver è per un altro tipo di GPU.", "Este driver é para outro tipo de GPU.", "このドライバーは別の種類のGPU用です。", "이 드라이버는 다른 종류의 GPU용입니다.", "此驱动适用于其他类型的 GPU。", "此驅動程式適用於其他類型的 GPU。");
+        put("MaliSX2 %s makes Pixel phones restart. Get version %s or a newer one.", "MaliSX2 %s fait redémarrer les téléphones Pixel. Prenez la version %s ou une plus récente.", "MaliSX2 %s lässt Pixel-Handys neu starten. Nimm Version %s oder eine neuere.", "MaliSX2 %s fa riavviare i telefoni Pixel. Scarica la versione %s o una più recente.", "O MaliSX2 %s faz os celulares Pixel reiniciarem. Baixe a versão %s ou uma mais nova.", "MaliSX2 %sを使うとPixelが再起動します。バージョン%s以降を入手してください。", "MaliSX2 %s은(는) Pixel 휴대전화를 재부팅시킵니다. 버전 %s 이상을 받으세요.", "MaliSX2 %s 会导致 Pixel 手机重启。请获取 %s 或更新的版本。", "MaliSX2 %s 會導致 Pixel 手機重新啟動。請取得 %s 或更新的版本。");
         put("Recommended for your GPU (Adreno 740): PurpleVK, a Turnip driver. The game was tested most with it. The system's driver works too.", "Recommandé pour votre GPU (Adreno 740) : PurpleVK, un pilote Turnip. C'est avec lui que le jeu a été le plus testé. Le pilote du système fonctionne aussi.", "Empfohlen für deine GPU (Adreno 740): PurpleVK, ein Turnip-Treiber. Damit wurde das Spiel am meisten getestet. Der Treiber des Systems geht auch.", "Consigliato per la tua GPU (Adreno 740): PurpleVK, un driver Turnip. È quello con cui il gioco è stato provato di più. Funziona anche quello di sistema.", "Recomendado para sua GPU (Adreno 740): PurpleVK, um driver Turnip. Foi com ele que o jogo foi mais testado. O driver do sistema também funciona.", "このGPU（Adreno 740）にはTurnipドライバーのPurpleVKがおすすめです。最も多くテストしたドライバーです。システム標準のドライバーでも動きます。", "이 GPU(Adreno 740)에는 Turnip 드라이버인 PurpleVK를 권장합니다. 게임을 가장 많이 테스트한 드라이버입니다. 시스템 드라이버로도 작동합니다.", "推荐用于你的 GPU（Adreno 740）：PurpleVK，一款 Turnip 驱动。游戏用它测试得最多。系统自带的驱动也可以用。", "推薦用於你的 GPU（Adreno 740）：PurpleVK，一款 Turnip 驅動程式。遊戲用它測試得最多。系統內建的驅動程式也可以用。");
         put("Recommended if the picture looks wrong or the game closes: a Turnip driver made for your Adreno GPU (a .zip).", "Recommandé si l'image est incorrecte ou si le jeu se ferme : un pilote Turnip fait pour votre GPU Adreno (un .zip).", "Empfohlen, wenn das Bild falsch aussieht oder das Spiel abstürzt: ein Turnip-Treiber für deine Adreno-GPU (eine .zip).", "Consigliato se l'immagine è sbagliata o il gioco si chiude: un driver Turnip fatto per la tua GPU Adreno (un .zip).", "Recomendado se a imagem ficar errada ou o jogo fechar: um driver Turnip feito para sua GPU Adreno (um .zip).", "画面がおかしい場合やゲームが落ちる場合は、お使いのAdreno GPU向けのTurnipドライバー（.zip）をおすすめします。", "화면이 이상하거나 게임이 종료되면 사용 중인 Adreno GPU용 Turnip 드라이버(.zip)를 권장합니다.", "如果画面异常或游戏闪退，建议使用适合你的 Adreno GPU 的 Turnip 驱动（.zip）。", "如果畫面異常或遊戲閃退，建議使用適合你的 Adreno GPU 的 Turnip 驅動程式（.zip）。");
         put("%s\n\nClose the app completely and open it again. To go back to the system driver press Remove.", "%s\n\nFermez complètement l'application et rouvrez-la. Pour revenir au pilote du système, appuyez sur Retirer.", "%s\n\nSchließe die App ganz und öffne sie wieder. Zurück zum Treiber des Systems geht es mit „Entfernen“.", "%s\n\nChiudi del tutto l'app e riaprila. Per tornare al driver di sistema premi Rimuovi.", "%s\n\nFeche o app por completo e abra-o de novo. Para voltar ao driver do sistema, toque em Remover.", "%s\n\nアプリを完全に終了してから開き直してください。システム標準のドライバーに戻すには「外す」を押します。", "%s\n\n앱을 완전히 닫았다가 다시 여세요. 시스템 드라이버로 돌아가려면 '제거'를 누르세요.", "%s\n\n请完全关闭应用后重新打开。要恢复系统驱动，请按“移除”。", "%s\n\n請完全關閉應用程式後重新開啟。要恢復系統驅動程式，請按「移除」。");
@@ -473,16 +743,26 @@ final class Lang {
         put("256 MB (12 GB+ RAM)", "256 Mo (12 Go de RAM ou plus)", "256 MB (ab 12 GB RAM)", "256 MB (12 GB di RAM o più)", "256 MB (12 GB de RAM ou mais)", "256 MB（RAM 12 GB以上）", "256 MB (RAM 12 GB 이상)", "256 MB（12 GB 以上内存）", "256 MB（12 GB 以上記憶體）");
         put("30 times a second (less battery)", "30 fois par seconde (moins de batterie)", "30-mal pro Sekunde (weniger Akkuverbrauch)", "30 volte al secondo (meno batteria)", "30 vezes por segundo (menos bateria)", "1秒に30回（省電力）", "초당 30회 (배터리 절약)", "每秒 30 次（更省电）", "每秒 30 次（更省電）");
         put("3D upscaling", "Mise à l'échelle 3D", "3D-Hochskalierung", "Upscaling 3D", "Upscaling 3D", "3Dアップスケーリング", "3D 업스케일링", "3D 放大", "3D 放大");
-        put("40 fps (experimental)", "40 fps (expérimental)", "40 fps (experimentell)", "40 fps (sperimentale)", "40 fps (experimental)", "40 fps（実験的）", "40 fps (실험적)", "40 fps（实验性）", "40 fps（實驗性）");
         put("50% (smoother)", "50 % (plus fluide)", "50 % (flüssiger)", "50% (più fluido)", "50% (mais fluido)", "50%（より滑らか）", "50% (더 부드러움)", "50%（更流畅）", "50%（更流暢）");
         put("64 MB (4-6 GB devices)", "64 Mo (appareils de 4 à 6 Go)", "64 MB (Geräte mit 4-6 GB)", "64 MB (dispositivi da 4-6 GB)", "64 MB (aparelhos de 4 a 6 GB)", "64 MB（4～6 GBの端末）", "64 MB (4~6 GB 기기)", "64 MB（4-6 GB 设备）", "64 MB（4-6 GB 裝置）");
+        put("100% (always full)", "100 % (toujours complète)", "100 % (immer voll)", "100% (sempre piena)", "100% (sempre completa)", "100%（常にフル）", "100% (항상 최대)", "100%（始终完整）", "100%（一律完整）");
         put("83% (the game's)", "83 % (celle du jeu)", "83 % (die des Spiels)", "83% (quella del gioco)", "83% (a do jogo)", "83%（ゲーム本来の値）", "83% (게임 기본값)", "83%（游戏原本的值）", "83%（遊戲原本的值）");
-        put("AYN Thor and similar (60 fps, 1080p from 70%)", "AYN Thor et similaires (60 fps, 1080p à partir de 70 %)", "AYN Thor und ähnliche (60 fps, 1080p ab 70 %)", "AYN Thor e simili (60 fps, 1080p dal 70%)", "AYN Thor e similares (60 fps, 1080p a partir de 70%)", "AYN Thorと同等の端末（60 fps、70%からの1080p）", "AYN Thor 및 유사 기기 (60 fps, 70%부터 1080p)", "AYN Thor 及同类设备（60 fps，1080p 自 70% 起）", "AYN Thor 及同類裝置（60 fps，1080p 自 70% 起）");
         put("Always at the minimum dynamic resolution (less power)", "Toujours à la résolution dynamique minimale (moins de consommation)", "Immer mit der minimalen dynamischen Auflösung (weniger Verbrauch)", "Sempre alla risoluzione dinamica minima (meno consumo)", "Sempre na resolução dinâmica mínima (menos consumo)", "常に最低動的解像度（省電力）", "항상 최소 동적 해상도 (전력 절약)", "始终使用最低动态分辨率（更省电）", "一律使用最低動態解析度（更省電）");
         put("Ambient light fix", "Correction de la lumière ambiante", "Korrektur des Umgebungslichts", "Correzione della luce ambientale", "Correção da luz ambiente", "環境光の修正", "주변광 수정", "环境光修正", "環境光修正");
         put("Automatic (by the device's RAM)", "Automatique (selon la RAM de l'appareil)", "Automatisch (nach dem RAM des Geräts)", "Automatico (in base alla RAM del dispositivo)", "Automático (conforme a RAM do aparelho)", "自動（端末のRAMに応じる）", "자동 (기기 RAM 기준)", "自动（按设备内存）", "自動（依裝置記憶體）");
         put("Back", "Retour", "Zurück", "Indietro", "Voltar", "戻る", "뒤로", "返回", "返回");
         put("Back button in the game", "Bouton Retour en jeu", "Zurück-Taste im Spiel", "Tasto Indietro nel gioco", "Botão Voltar no jogo", "ゲーム中の戻るボタン", "게임 중 뒤로 버튼", "游戏中的返回键", "遊戲中的返回鍵");
+        put("D-pad while you play", "Croix directionnelle en jeu", "Steuerkreuz im Spiel", "Croce direzionale nel gioco", "Direcional no jogo", "プレイ中の方向ボタン", "플레이 중 방향 버튼", "游戏中的方向键", "遊戲中的方向鍵");
+        put("The game's (normal)", "Celle du jeu (normal)", "Wie im Spiel (normal)", "Quella del gioco (normale)", "O do jogo (normal)", "ゲーム本来の操作（通常）", "게임 기본 기능 (기본)", "游戏自带功能（正常）", "遊戲內建功能（正常）");
+        put("Camera and pod fire (up: camera closer, down: further away, right: constant pod fire on or off)",
+                "Caméra et tir du pod (haut : caméra plus proche, bas : plus loin, droite : tir continu du pod activé ou non)",
+                "Kamera und Pod-Feuer (oben: Kamera näher, unten: weiter weg, rechts: Dauerfeuer des Pods an oder aus)",
+                "Telecamera e fuoco del pod (su: telecamera più vicina, giù: più lontana, destra: fuoco continuo del pod sì o no)",
+                "Câmera e tiro do pod (cima: câmera mais perto, baixo: mais longe, direita: tiro contínuo do pod ligado ou não)",
+                "カメラとポッドの射撃（上：カメラを近づける、下：遠ざける、右：ポッドの連続射撃のオン／オフ）",
+                "카메라와 포드 사격 (위: 카메라 가까이, 아래: 멀리, 오른쪽: 포드 연속 사격 켬/끔)",
+                "镜头与辅助机射击（上：拉近镜头，下：拉远镜头，右：开关辅助机持续射击）",
+                "鏡頭與輔助機射擊（上：拉近鏡頭，下：拉遠鏡頭，右：開關輔助機持續射擊）");
         put("Base game (.xci / .nsp / .nsz)", "Jeu de base (.xci / .nsp / .nsz)", "Basisspiel (.xci / .nsp / .nsz)", "Gioco base (.xci / .nsp / .nsz)", "Jogo base (.xci / .nsp / .nsz)", "ゲーム本体 (.xci / .nsp / .nsz)", "본편 (.xci / .nsp / .nsz)", "游戏本体 (.xci / .nsp / .nsz)", "遊戲本體 (.xci / .nsp / .nsz)");
         put("Base game: %s. Update 1.0.3 (.nsp / .nsz, v131072) is missing.", "Jeu de base : %s. Il manque la mise à jour 1.0.3 (.nsp / .nsz, v131072).", "Basisspiel: %s. Das Update 1.0.3 (.nsp / .nsz, v131072) fehlt.", "Gioco base: %s. Manca l'aggiornamento 1.0.3 (.nsp / .nsz, v131072).", "Jogo base: %s. Falta a atualização 1.0.3 (.nsp / .nsz, v131072).", "ゲーム本体：%s。更新データ1.0.3（.nsp / .nsz、v131072）がありません。", "본편: %s. 업데이트 1.0.3(.nsp / .nsz, v131072)이 없습니다.", "游戏本体：%s。缺少更新 1.0.3（.nsp / .nsz，v131072）。", "遊戲本體：%s。缺少更新 1.0.3（.nsp / .nsz，v131072）。");
         put("Checked: the game matches the original.", "Vérifié : le jeu est identique à l'original.", "Geprüft: Das Spiel stimmt mit dem Original überein.", "Verificato: il gioco corrisponde all'originale.", "Verificado: o jogo corresponde ao original.", "確認済み：ゲームは元のデータと一致しています。", "확인됨: 게임이 원본과 일치합니다.", "已检查：游戏与原版一致。", "已檢查：遊戲與原版一致。");
@@ -528,7 +808,6 @@ final class Lang {
         put("Nearby only (experimental)", "Proches seulement (expérimental)", "Nur in der Nähe (experimentell)", "Solo vicine (sperimentale)", "Só as próximas (experimental)", "近くのみ（実験的）", "가까운 것만 (실험적)", "仅近处（实验性）", "僅近處（實驗性）");
         put("No .so file inside", "Aucun fichier .so à l'intérieur", "Keine .so-Datei enthalten", "Nessun file .so all'interno", "Nenhum arquivo .so dentro", ".soファイルが含まれていません", ".so 파일이 없습니다", "其中没有 .so 文件", "其中沒有 .so 檔案");
         put("No NieR Automata saves there: look for the GameData or SlotData_0, SlotData_1... files (Switch or PC .dat format).", "Aucune sauvegarde de NieR Automata ici : cherchez les fichiers GameData ou SlotData_0, SlotData_1... (format Switch ou .dat PC).", "Dort sind keine Spielstände von NieR Automata: Suche die Dateien GameData oder SlotData_0, SlotData_1... (Switch- oder PC-Format .dat).", "Lì non ci sono salvataggi di NieR Automata: cerca i file GameData o SlotData_0, SlotData_1... (formato Switch o .dat del PC).", "Não há saves de NieR Automata aí: procure os arquivos GameData ou SlotData_0, SlotData_1... (formato do Switch ou .dat do PC).", "そこにNieR Automataのセーブデータはありません。GameDataまたはSlotData_0、SlotData_1...のファイルを探してください（Switch形式またはPCの.dat形式）。", "그곳에는 NieR Automata 저장 데이터가 없습니다. GameData 또는 SlotData_0, SlotData_1... 파일을 찾으세요(Switch 또는 PC .dat 형식).", "那里没有 NieR Automata 的存档：请查找 GameData 或 SlotData_0、SlotData_1... 文件（Switch 或 PC 的 .dat 格式）。", "那裡沒有 NieR Automata 的存檔：請尋找 GameData 或 SlotData_0、SlotData_1... 檔案（Switch 或 PC 的 .dat 格式）。");
-        put("Normal or your own", "Normaux ou les vôtres", "Normal oder eigene", "Normali o personali", "Normais ou os seus", "通常または自分の設定", "기본값 또는 직접 설정", "正常或自定义", "正常或自訂");
         put("Not a keys file", "Ce n'est pas un fichier de clés", "Keine Schlüsseldatei", "Non è un file di chiavi", "Não é um arquivo de chaves", "キーのファイルではありません", "키 파일이 아닙니다", "不是密钥文件", "不是金鑰檔案");
         put("Not the right file", "Ce n'est pas le bon fichier", "Nicht die richtige Datei", "Non è il file giusto", "Não é o arquivo certo", "ファイルが違います", "올바른 파일이 아닙니다", "文件不正确", "檔案不正確");
         put("Off (harsher shadows)", "Désactivée (ombres plus dures)", "Aus (härtere Schatten)", "Disattivata (ombre più dure)", "Desativada (sombras mais duras)", "オフ（影が濃くなる）", "끔 (그림자가 더 진해짐)", "关（阴影更生硬）", "關（陰影更生硬）");
@@ -550,12 +829,21 @@ final class Lang {
         put("Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and translates its shaders, once.", "Prêt à préparer : %s + %s. Le jeu et sa mise à jour sont écrits dans Stockage interne/%s et ses shaders sont traduits, une seule fois.", "Bereit zum Vorbereiten: %s + %s. Das Spiel wird mit seinem Update nach Interner Speicher/%s geschrieben und seine Shader werden übersetzt, nur einmal.", "Pronto da preparare: %s + %s. Scrive il gioco con il suo aggiornamento in Memoria interna/%s e traduce i suoi shader, una sola volta.", "Pronto para preparar: %s + %s. Grava o jogo com a atualização em Armazenamento interno/%s e traduz os shaders, uma única vez.", "準備できます：%s + %s。更新データを含むゲームを内部ストレージ/%sに書き込み、シェーダーを変換します（一度だけ）。", "준비 가능: %s + %s. 업데이트가 적용된 게임을 내부 저장소/%s에 쓰고 셰이더를 변환합니다(한 번만).", "可以开始准备：%s + %s。会将游戏及其更新写入 内部存储/%s 并转换着色器，只需一次。", "可以開始準備：%s + %s。會將遊戲及其更新寫入 內部儲存空間/%s 並轉換著色器，只需一次。");
         put("Reuse unchanged geometry (experimental)", "Réutiliser la géométrie inchangée (expérimental)", "Unveränderte Geometrie wiederverwenden (experimentell)", "Riutilizza la geometria invariata (sperimentale)", "Reutilizar a geometria sem mudanças (experimental)", "変化のないジオメトリを再利用（実験的）", "변하지 않은 지오메트리 재사용 (실험적)", "重用未改变的几何体（实验性）", "重複使用未變更的幾何體（實驗性）");
         put("Second screen map", "Carte du second écran", "Karte auf dem zweiten Bildschirm", "Mappa del secondo schermo", "Mapa da segunda tela", "2画面目のマップ", "보조 화면 지도", "第二屏幕地图", "第二螢幕地圖");
-        put("Settings menu (Back opens these settings while you play)", "Menu des réglages (Retour ouvre ces réglages pendant la partie)", "Einstellungsmenü (Zurück öffnet beim Spielen diese Einstellungen)", "Menu delle impostazioni (Indietro apre queste impostazioni durante il gioco)", "Menu de ajustes (Voltar abre estes ajustes durante o jogo)", "設定メニュー（プレイ中に戻るボタンでこの設定を開きます）", "설정 메뉴 (플레이 중 뒤로 버튼으로 이 설정을 엽니다)", "设置菜单（游戏中按返回键打开这些设置）", "設定選單（遊戲中按返回鍵開啟這些設定）");
+        put("Achievements and settings (Back opens their menu while you play)", "Succès et réglages (Retour ouvre leur menu pendant la partie)", "Erfolge und Einstellungen (Zurück öffnet beim Spielen ihr Menü)", "Obiettivi e impostazioni (Indietro apre il loro menu durante il gioco)", "Conquistas e ajustes (Voltar abre o menu deles durante o jogo)", "実績と設定（プレイ中に戻るボタンでメニューを開きます）", "업적과 설정 (플레이 중 뒤로 버튼으로 메뉴를 엽니다)", "成就和设置（游戏中按返回键打开其菜单）", "成就和設定（遊戲中按返回鍵開啟其選單）");
+        put("Achievements", "Succès", "Erfolge", "Obiettivi", "Conquistas", "実績", "업적", "成就", "成就");
+        put("Settings", "Réglages", "Einstellungen", "Impostazioni", "Ajustes", "設定", "설정", "设置", "設定");
+        put("%d of %d earned", "%d sur %d obtenus", "%d von %d erreicht", "%d di %d ottenuti", "%d de %d obtidas", "%d / %d 達成", "%d / %d 달성", "已获得 %d / %d", "已獲得 %d / %d");
+        put("Earned", "Obtenus", "Erreicht", "Ottenuti", "Obtidas", "達成済み", "달성", "已获得", "已獲得");
+        put("Still to do", "À obtenir", "Noch offen", "Da ottenere", "A obter", "未達成", "미달성", "未获得", "未獲得");
+        put("Hidden", "Cachés", "Versteckt", "Nascosti", "Ocultas", "非公開", "숨김", "隐藏", "隱藏");
+        put("These give away the story.", "Ils révèlent l'histoire.", "Diese verraten die Handlung.", "Questi svelano la storia.", "Estas revelam a história.", "物語のネタバレを含みます。", "스토리 내용이 담겨 있습니다.", "这些会透露剧情。", "這些會透露劇情。");
+        put("Earlier", "Plus tôt", "Früher", "In precedenza", "Antes", "以前", "이전", "更早", "更早");
+        put("Achievement earned", "Succès obtenu", "Erfolg erreicht", "Obiettivo ottenuto", "Conquista obtida", "実績を達成", "업적 달성", "获得成就", "獲得成就");
+        put("Achievements earned earlier", "Succès obtenus plus tôt", "Früher erreichte Erfolge", "Obiettivi ottenuti in precedenza", "Conquistas obtidas antes", "以前に達成した実績", "이전에 달성한 업적", "更早获得的成就", "更早獲得的成就");
         put("Share log file", "Partager le fichier journal", "Protokolldatei teilen", "Condividi il file di log", "Compartilhar o arquivo de log", "ログファイルを共有", "로그 파일 공유", "分享日志文件", "分享記錄檔");
         put("Show", "Voir", "Anzeigen", "Mostra", "Ver", "表示", "보기", "查看", "查看");
         put("Skip hidden objects (experimental)", "Ignorer les objets cachés (expérimental)", "Verdeckte Objekte überspringen (experimentell)", "Salta gli oggetti nascosti (sperimentale)", "Pular objetos ocultos (experimental)", "隠れた物を省略（実験的）", "가려진 물체 건너뛰기 (실험적)", "跳过被遮挡的物体（实验性）", "略過被遮擋的物體（實驗性）");
         put("Snapdragon GSR 1 (nearly as sharp; made for Adreno GPUs, normal there)", "Snapdragon GSR 1 (presque aussi net ; conçu pour les GPU Adreno, où c'est le réglage normal)", "Snapdragon GSR 1 (fast so scharf; für Adreno-GPUs gemacht und dort normal)", "Snapdragon GSR 1 (quasi altrettanto nitido; fatto per le GPU Adreno, dove è normale)", "Snapdragon GSR 1 (quase tão nítido; feito para GPUs Adreno, onde é o normal)", "Snapdragon GSR 1（ほぼ同じ鮮明さ。Adreno GPU向けで、そこでは標準）", "Snapdragon GSR 1 (거의 비슷하게 선명함, Adreno GPU용이며 해당 GPU의 기본값)", "Snapdragon GSR 1（几乎同样清晰；为 Adreno GPU 设计，在其上为默认）", "Snapdragon GSR 1（幾乎同樣清晰；為 Adreno GPU 設計，在其上為預設）");
-        put("Speed settings", "Réglages de vitesse", "Tempo-Einstellungen", "Impostazioni di velocità", "Ajustes de velocidade", "速度優先の設定", "속도 설정", "速度设置", "速度設定");
         put("System driver restored", "Pilote du système rétabli", "Systemtreiber wiederhergestellt", "Driver di sistema ripristinato", "Driver do sistema restaurado", "システムのドライバーに戻しました", "시스템 드라이버로 되돌렸습니다", "已恢复系统驱动", "已還原系統驅動程式");
         put("That file has no keys (header_key). Choose your console's prod.keys.", "Ce fichier ne contient pas de clés (header_key). Choisissez le prod.keys de votre console.", "Diese Datei enthält keine Schlüssel (header_key). Wähle die prod.keys deiner Konsole.", "Quel file non contiene chiavi (header_key). Scegli il prod.keys della tua console.", "Esse arquivo não tem chaves (header_key). Escolha o prod.keys do seu console.", "そのファイルにはキー（header_key）がありません。お使いの本体のprod.keysを選んでください。", "그 파일에는 키(header_key)가 없습니다. 본인 콘솔의 prod.keys를 선택하세요.", "该文件没有密钥（header_key）。请选择你主机的 prod.keys。", "該檔案沒有金鑰（header_key）。請選擇你主機的 prod.keys。");
         put("The game closed with an error, so the launcher is shown this time.", "Le jeu s'est fermé à cause d'une erreur, le lanceur s'affiche donc cette fois.", "Das Spiel wurde durch einen Fehler beendet, deshalb erscheint diesmal der Launcher.", "Il gioco si è chiuso per un errore, quindi questa volta appare il launcher.", "O jogo fechou com um erro, por isso o launcher aparece desta vez.", "ゲームがエラーで終了したため、今回はランチャーを表示しています。", "게임이 오류로 종료되어 이번에는 런처를 표시합니다.", "游戏因错误关闭，因此这次显示启动器。", "遊戲因錯誤關閉，因此這次顯示啟動器。");
@@ -574,5 +862,130 @@ final class Lang {
         put("Your prod.keys (and title.keys, if your dump needs it) is missing.", "Il manque votre prod.keys (et title.keys, si votre copie en a besoin).", "Deine prod.keys (und title.keys, falls deine Kopie sie braucht) fehlt.", "Manca il tuo prod.keys (e title.keys, se la tua copia lo richiede).", "Falta o seu prod.keys (e o title.keys, se a sua cópia precisar).", "prod.keys（吸い出しデータに必要ならtitle.keysも）がありません。", "prod.keys(덤프에 필요하면 title.keys도)가 없습니다.", "缺少你的 prod.keys（如果你的转储需要，还有 title.keys）。", "缺少你的 prod.keys（如果你的轉儲需要，還有 title.keys）。");
         put("update (inside)", "mise à jour (incluse)", "Update (enthalten)", "aggiornamento (incluso)", "atualização (dentro)", "更新データ（同梱）", "업데이트 (포함됨)", "更新（已包含）", "更新（已包含）");
         put("update 1.0.3 (inside)", "mise à jour 1.0.3 (incluse)", "Update 1.0.3 (enthalten)", "aggiornamento 1.0.3 (incluso)", "atualização 1.0.3 (dentro)", "更新データ1.0.3（同梱）", "업데이트 1.0.3 (포함됨)", "更新 1.0.3（已包含）", "更新 1.0.3（已包含）");
+        // The second screen
+        put("MAP", "CARTE", "KARTE", "MAPPA", "MAPA", "マップ", "지도", "地图", "地圖");
+        put("QUESTS", "QUÊTES", "AUFTRÄGE", "MISSIONI", "MISSÕES", "クエスト", "퀘스트", "任务", "任務");
+        put("ITEMS", "OBJETS", "OBJEKTE", "OGGETTI", "ITENS", "アイテム", "아이템", "道具", "道具");
+        put("WEAPONS", "ARMES", "WAFFEN", "ARMI", "ARMAS", "武器", "무기", "武器", "武器");
+        put("SKILLS", "TALENTS", "SKILLS", "ABILITÀ", "HABILIDADES", "スキル", "스킬", "技能", "技能");
+        put("ALL", "TOUT", "ALLE", "TUTTI", "TUDO", "すべて", "전체", "全部", "全部");
+        put("RESTORE", "SOINS", "HEILUNG", "CURA", "CURA", "回復", "회복", "恢复", "恢復");
+        put("ENHANCE", "RENFORT", "STÄRKUNG", "BONUS", "REFORÇO", "強化", "강화", "强化", "強化");
+        put("SUPPORT", "SOUTIEN", "SUPPORT", "SUPPORTO", "APOIO", "補助", "보조", "辅助", "輔助");
+        put("MATERIAL", "MATÉRIAUX", "MATERIAL", "MATERIALI", "MATERIAIS", "素材", "소재", "素材", "素材");
+        put("KEY ITEMS", "OBJETS CLÉS", "SCHLÜSSEL", "CHIAVE", "CHAVE", "重要", "중요", "重要", "重要");
+        put("FISH", "POISSONS", "FISCHE", "PESCI", "PEIXES", "魚", "물고기", "鱼类", "魚類");
+        put("OTHER", "AUTRES", "ANDERE", "ALTRO", "OUTROS", "その他", "기타", "其他", "其他");
+        put("Active Quests", "Quêtes en cours", "Aktive Aufträge", "Missioni attive", "Missões ativas", "進行中", "진행 중", "进行中", "進行中");
+        put("All Quests", "Toutes les quêtes", "Alle Aufträge", "Tutte le missioni", "Todas as missões", "すべて", "전체", "全部", "全部");
+        put("Cleared Quests", "Quêtes terminées", "Erledigte Aufträge", "Missioni completate", "Missões concluídas", "クリア済み", "완료", "已完成", "已完成");
+        put("Pod Programs", "Programmes de pod", "Pod-Programme", "Programmi pod", "Programas de pod", "ポッドプログラム", "포드 프로그램", "辅助机程序", "輔助機程式");
+        put("Chip Set %s", "Puces %s", "Chip-Set %s", "Set chip %s", "Chips %s", "チップ%s", "칩 %s", "芯片组 %s", "晶片組 %s");
+        put("%s (in use)", "%s (actif)", "%s (aktiv)", "%s (in uso)", "%s (em uso)", "%s（使用中）", "%s (사용 중)", "%s（使用中）", "%s（使用中）");
+        put("POD", "POD", "POD", "POD", "POD", "ポッド", "포드", "辅助机", "輔助機");
+        put("WEAPON", "ARME", "WAFFE", "ARMA", "ARMA", "武器", "무기", "武器", "武器");
+        put("ITEM", "OBJET", "OBJEKT", "OGGETTO", "ITEM", "アイテム", "아이템", "道具", "道具");
+        put("MARKED IN THE LOG: %d", "NOTÉ DANS LE JOURNAL : %d", "IM PROTOKOLL MARKIERT: %d", "SEGNATO NEL LOG: %d", "MARCADO NO LOG: %d", "ログに記録しました：%d", "로그에 표시함: %d", "已在日志中标记：%d", "已在記錄中標記：%d");
+        put("NOT MARKED: THERE IS NO LOG", "NON NOTÉ : AUCUN JOURNAL", "NICHT MARKIERT: KEIN PROTOKOLL", "NON SEGNATO: NESSUN LOG", "NÃO MARCADO: NÃO HÁ LOG", "記録できません：ログがありません", "표시하지 못함: 로그가 없음", "未标记：没有日志", "未標記：沒有記錄");
+        put("Quest %s", "Quête %s", "Auftrag %s", "Missione %s", "Missão %s", "クエスト%s", "퀘스트 %s", "任务 %s", "任務 %s");
+        put("Pod %s", "Pod %s", "Pod %s", "Pod %s", "Pod %s", "ポッド%s", "포드 %s", "辅助机 %s", "輔助機 %s");
+        put("Weapon %s", "Arme %s", "Waffe %s", "Arma %s", "Arma %s", "武器%s", "무기 %s", "武器 %s", "武器 %s");
+        put("Program %s", "Programme %s", "Programm %s", "Programma %s", "Programa %s", "プログラム%s", "프로그램 %s", "程序 %s", "程式 %s");
+        put("Chip %s", "Puce %s", "Chip %s", "Chip %s", "Chip %s", "チップ%s", "칩 %s", "芯片 %s", "晶片 %s");
+        put("Item %s", "Objet %s", "Objekt %s", "Oggetto %s", "Item %s", "アイテム%s", "아이템 %s", "道具 %s", "道具 %s");
+        put("Bare Fists", "Mains nues", "Bloße Fäuste", "Mani nude", "Mãos nuas", "素手", "맨손", "空手", "空手");
+        put("Use this chip set", "Utiliser ce set de puces", "Dieses Chip-Set verwenden", "Usa questo set di chip", "Usar este set de chips", "このチップセットを使う", "이 칩 세트 사용", "使用此芯片组", "使用此晶片組");
+        put("Controller input taken from the game: %d", "Actions de manette prises au jeu : %d", "Dem Spiel entgangene Controller-Eingaben: %d", "Input del controller sottratti al gioco: %d", "Comandos do controle tirados do jogo: %d", "ゲームに届かなかったコントローラー入力：%d", "게임에 전달되지 않은 컨트롤러 입력: %d", "未传到游戏的手柄输入：%d", "未傳到遊戲的控制器輸入：%d");
+        put("Tap a slot to change it", "Touchez un emplacement pour le changer", "Zum Ändern einen Platz antippen", "Tocca uno slot per cambiarlo", "Toque em um espaço para mudá-lo", "変更するスロットをタップ", "바꿀 슬롯을 누르세요", "点按要更改的栏位", "點按要變更的欄位");
+        put("Now tap a weapon", "Touchez maintenant une arme", "Jetzt eine Waffe antippen", "Ora tocca un'arma", "Agora toque em uma arma", "武器をタップ", "이제 무기를 누르세요", "现在点按一把武器", "現在點按一把武器");
+        put("Tap a pod to change it", "Touchez un pod pour le changer", "Zum Ändern einen Pod antippen", "Tocca un pod per cambiarlo", "Toque em um pod para mudá-lo", "変更するポッドをタップ", "바꿀 포드를 누르세요", "点按要更改的辅助机", "點按要變更的輔助機");
+        put("Now tap a program", "Touchez maintenant un programme", "Jetzt ein Programm antippen", "Ora tocca un programma", "Agora toque em um programa", "プログラムをタップ", "이제 프로그램을 누르세요", "现在点按一个程序", "現在點按一個程式");
+        put("No items", "Aucun objet", "Keine Objekte", "Nessun oggetto", "Sem itens", "アイテムなし", "아이템 없음", "没有道具", "沒有道具");
+        put("%s left", "Reste : %s", "Noch %s", "Rimasti: %s", "Restam: %s", "残り%s", "%s개 남음", "剩余 %s", "剩餘 %s");
+        put("Set %d", "Set %d", "Set %d", "Set %d", "Set %d", "セット%d", "세트 %d", "套装 %d", "套裝 %d");
+        put("Pod program", "Programme du pod", "Pod-Programm", "Programma del pod", "Programa do pod", "ポッドプログラム", "포드 프로그램", "辅助机程序", "輔助機程式");
+        put("Weapon set", "Set d'armes", "Waffenset", "Set di armi", "Set de armas", "武器セット", "무기 세트", "武器套装", "武器套裝");
+        put("Item on this button", "Objet de ce bouton", "Objekt auf dieser Taste", "Oggetto di questo pulsante", "Item deste botão", "このボタンのアイテム", "이 버튼의 아이템", "此按钮的道具", "此按鈕的道具");
+        put("Tap a pod, then its program", "Touchez un pod, puis son programme", "Erst einen Pod, dann sein Programm antippen", "Tocca un pod, poi il suo programma", "Toque em um pod e depois no programa", "ポッド、プログラムの順にタップ", "포드를 누른 뒤 프로그램을 누르세요", "先点按辅助机，再点按程序", "先點按輔助機，再點按程式");
+        put("Tap one to switch to it", "Touchez pour l'utiliser", "Zum Wechseln antippen", "Tocca per usarlo", "Toque para usar", "タップで切り替え", "눌러서 바꾸기", "点按即可切换", "點按即可切換");
+        put("Tap one to put it on the button", "Touchez pour le mettre sur le bouton", "Antippen, um es auf die Taste zu legen", "Tocca per metterlo sul pulsante", "Toque para colocar no botão", "タップでボタンに登録", "눌러서 버튼에 등록", "点按即可放到按钮上", "點按即可放到按鈕上");
+        put("No items to use.", "Aucun objet à utiliser.", "Keine Objekte zum Benutzen.", "Nessun oggetto da usare.", "Nenhum item para usar.", "使えるアイテムがありません。", "사용할 아이템이 없습니다.", "没有可用的道具。", "沒有可用的道具。");
+        put("Your quests will be shown here once a save is loaded. This can take a minute.", "Vos quêtes s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Aufträge erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "Le tue missioni appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Suas missões aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここにクエストが表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 퀘스트가 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的任务。可能需要一分钟。", "載入存檔後，這裡會顯示你的任務。可能需要一分鐘。");
+        put("Your items will be shown here once a save is loaded. This can take a minute.", "Vos objets s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Objekte erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "I tuoi oggetti appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Seus itens aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここにアイテムが表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 아이템이 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的道具。可能需要一分钟。", "載入存檔後，這裡會顯示你的道具。可能需要一分鐘。");
+        put("Your weapons will be shown here once a save is loaded. This can take a minute.", "Vos armes s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Waffen erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "Le tue armi appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Suas armas aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここに武器が表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 무기가 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的武器。可能需要一分钟。", "載入存檔後，這裡會顯示你的武器。可能需要一分鐘。");
+        put("Your pod programs and chips will be shown here once a save is loaded. This can take a minute.", "Vos programmes de pod et vos puces s'afficheront ici une fois une sauvegarde chargée. Cela peut prendre une minute.", "Deine Pod-Programme und Chips erscheinen hier, sobald ein Spielstand geladen ist. Das kann eine Minute dauern.", "I tuoi programmi pod e i chip appariranno qui quando avrai caricato un salvataggio. Può volerci un minuto.", "Seus programas de pod e chips aparecerão aqui quando um jogo salvo for carregado. Pode levar um minuto.", "セーブデータをロードすると、ここにポッドプログラムとチップが表示されます。1分ほどかかることがあります。", "저장 데이터를 불러오면 여기에 포드 프로그램과 칩이 표시됩니다. 1분 정도 걸릴 수 있습니다.", "载入存档后，这里会显示你的辅助机程序和芯片。可能需要一分钟。", "載入存檔後，這裡會顯示你的輔助機程式和晶片。可能需要一分鐘。");
+        put("No quests yet.", "Aucune quête pour l'instant.", "Noch keine Aufträge.", "Ancora nessuna missione.", "Nenhuma missão ainda.", "クエストはまだありません。", "아직 퀘스트가 없습니다.", "还没有任务。", "還沒有任務。");
+        put("No weapons yet.", "Aucune arme pour l'instant.", "Noch keine Waffen.", "Ancora nessuna arma.", "Nenhuma arma ainda.", "武器はまだありません。", "아직 무기가 없습니다.", "还没有武器。", "還沒有武器。");
+        put("No programs yet.", "Aucun programme pour l'instant.", "Noch keine Programme.", "Ancora nessun programma.", "Nenhum programa ainda.", "プログラムはまだありません。", "아직 프로그램이 없습니다.", "还没有程序。", "還沒有程式。");
+        put("Nothing here.", "Rien ici.", "Hier ist nichts.", "Non c'è niente qui.", "Nada aqui.", "何もありません。", "아무것도 없습니다.", "这里什么都没有。", "這裡什麼都沒有。");
+        put("This set is empty.", "Ce set est vide.", "Dieses Set ist leer.", "Questo set è vuoto.", "Este set está vazio.", "このセットは空です。", "이 세트는 비어 있습니다.", "此组为空。", "此組為空。");
+        put("TAP AGAIN TO USE", "RETOUCHER POUR UTILISER", "ZUM BENUTZEN NOCHMAL ANTIPPEN", "TOCCA DI NUOVO PER USARE", "TOQUE DE NOVO PARA USAR", "もう一度タップで使用", "한 번 더 눌러 사용", "再次点按以使用", "再次點按以使用");
+        put("Lv. %s", "Niv. %s", "Lv. %s", "Liv. %s", "Nv. %s", "Lv. %s", "Lv. %s", "Lv. %s", "Lv. %s");
+        put("Cost %s", "Coût %s", "Kosten %s", "Costo %s", "Custo %s", "コスト %s", "비용 %s", "消耗 %s", "消耗 %s");
+        put("Weapon Set %d", "Set d'armes %d", "Waffenset %d", "Set di armi %d", "Set de armas %d", "武器セット%d", "무기 세트 %d", "武器套装 %d", "武器套裝 %d");
+        put("IN USE", "ACTIF", "AKTIV", "IN USO", "EM USO", "使用中", "사용 중", "使用中", "使用中");
+        put("TAP TO USE", "UTILISER", "ANTIPPEN", "USA", "USAR", "タップで使用", "눌러서 사용", "点按使用", "點按使用");
+        put("TAP", "TOUCHER", "ANTIPPEN", "TOCCA", "TOCAR", "タップ", "누르기", "点按", "點按");
+        put("EQUIPPED", "ÉQUIPÉE", "ANGELEGT", "EQUIPAGGIATA", "EQUIPADA", "装備中", "장착 중", "已装备", "已裝備");
+        put("Light", "Légère", "Leicht", "Leggero", "Leve", "弱攻撃", "약공격", "轻攻击", "輕攻擊");
+        put("Heavy", "Lourde", "Schwer", "Pesante", "Pesado", "強攻撃", "강공격", "重攻击", "重攻擊");
+        put("Used: %s", "Utilisé : %s", "Benutzt: %s", "Usato: %s", "Usado: %s", "使用しました：%s", "사용함: %s", "已使用：%s", "已使用：%s");
+        put("It cannot be changed right now", "Impossible de changer pour l'instant", "Kann gerade nicht geändert werden", "Ora non si può cambiare", "Não dá para mudar agora", "今は変更できません", "지금은 바꿀 수 없습니다", "现在无法更改", "現在無法變更");
+        put("It cannot be used right now", "Impossible à utiliser pour l'instant", "Kann gerade nicht benutzt werden", "Ora non si può usare", "Não dá para usar agora", "今は使用できません", "지금은 사용할 수 없습니다", "现在无法使用", "現在無法使用");
+        put("Close the game's menu first", "Fermez d'abord le menu du jeu", "Schließ zuerst das Menü des Spiels", "Chiudi prima il menu del gioco", "Feche antes o menu do jogo", "先にゲームのメニューを閉じてください", "먼저 게임 메뉴를 닫으세요", "请先关闭游戏菜单", "請先關閉遊戲選單");
+        put("Looking for your items", "Recherche de vos objets", "Deine Objekte werden gesucht", "Ricerca dei tuoi oggetti", "Procurando seus itens", "アイテムを探しています", "아이템을 찾는 중", "正在查找你的道具", "正在尋找你的道具");
+        put("No items found. Load a save first", "Aucun objet. Chargez d'abord une sauvegarde", "Keine Objekte. Lade zuerst einen Spielstand", "Nessun oggetto. Carica prima un salvataggio", "Nenhum item. Carregue antes um jogo salvo", "アイテムがありません。先にセーブデータをロードしてください", "아이템이 없습니다. 먼저 저장 데이터를 불러오세요", "没有找到道具。请先载入存档", "沒有找到道具。請先載入存檔");
+        put("Your marker", "Votre repère", "Deine Markierung", "Il tuo segnaposto", "Seu marcador", "自分のマーカー", "내 마커", "你的标记", "你的標記");
+        put("Hold a finger on it to remove it.", "Maintenez le doigt dessus pour le retirer.", "Zum Entfernen den Finger darauf halten.", "Tieni il dito premuto per rimuoverlo.", "Mantenha o dedo sobre ele para removê-lo.", "長押しで削除します。", "길게 누르면 제거됩니다.", "长按即可移除。", "長按即可移除。");
+        put("Main story", "Histoire principale", "Hauptgeschichte", "Storia principale", "História principal", "メインストーリー", "메인 스토리", "主线剧情", "主線劇情");
+        put("Quest", "Quête", "Auftrag", "Missione", "Missão", "クエスト", "퀘스트", "任务", "任務");
+        // What each achievement asks for (Achievements.java). SPOILERS, as there
+        put("Wake up in the Bunker.", "Réveillez-vous dans le Bunker.", "Wache im Bunker auf.", "Svegliati nel Bunker.", "Acorde no Bunker.", "バンカーで目覚める。", "벙커에서 깨어나세요.", "在地堡中醒来。", "在地堡中醒來。");
+        put("Reach the city ruins.", "Atteignez les ruines de la ville.", "Erreiche die Stadtruinen.", "Raggiungi le rovine della città.", "Chegue às ruínas da cidade.", "廃墟都市に到着する。", "폐허 도시에 도착하세요.", "到达废墟都市。", "抵達廢墟都市。");
+        put("Finish the desert.", "Terminez la zone du désert.", "Schließe die Wüste ab.", "Completa la zona del deserto.", "Conclua a área do deserto.", "砂漠地帯をクリアする。", "사막 지역을 완료하세요.", "完成沙漠地带。", "完成沙漠地帶。");
+        put("Finish the amusement park.", "Terminez le parc d'attractions.", "Schließe den Freizeitpark ab.", "Completa il parco divertimenti.", "Conclua o parque de diversões.", "遊園地をクリアする。", "유원지를 완료하세요.", "完成游乐园。", "完成遊樂園。");
+        put("Finish the alien ship.", "Terminez le vaisseau extraterrestre.", "Schließe das Alienschiff ab.", "Completa l'astronave aliena.", "Conclua a nave alienígena.", "エイリアンシップをクリアする。", "외계인 우주선을 완료하세요.", "完成外星人飞船。", "完成外星人飛船。");
+        put("Finish the forest castle.", "Terminez le château de la forêt.", "Schließe das Waldschloss ab.", "Completa il castello nella foresta.", "Conclua o castelo da floresta.", "森の城をクリアする。", "숲의 성을 완료하세요.", "完成森林城堡。", "完成森林城堡。");
+        put("Finish the flooded city.", "Terminez la ville inondée.", "Schließe die überflutete Stadt ab.", "Completa la città allagata.", "Conclua a cidade inundada.", "水没都市をクリアする。", "수몰 도시를 완료하세요.", "完成水没都市。", "完成水沒都市。");
+        put("Finish the copied city.", "Terminez la ville copiée.", "Schließe die kopierte Stadt ab.", "Completa la città copiata.", "Conclua a cidade copiada.", "複製された街をクリアする。", "복제된 도시를 완료하세요.", "完成复制的城市。", "完成複製的城市。");
+        put("Finish the abandoned factory.", "Terminez l'usine abandonnée.", "Schließe die verlassene Fabrik ab.", "Completa la fabbrica abbandonata.", "Conclua a fábrica abandonada.", "廃工場をクリアする。", "폐공장을 완료하세요.", "完成废弃工厂。", "完成廢棄工廠。");
+        put("Reach ending A.", "Obtenez la fin A.", "Erreiche Ende A.", "Raggiungi il finale A.", "Alcance o final A.", "Aエンドに到達する。", "A 엔딩을 보세요.", "达成结局A。", "達成結局A。");
+        put("Reach ending B.", "Obtenez la fin B.", "Erreiche Ende B.", "Raggiungi il finale B.", "Alcance o final B.", "Bエンドに到達する。", "B 엔딩을 보세요.", "达成结局B。", "達成結局B。");
+        put("Follow the story after ending B.", "Poursuivez l'histoire après la fin B.", "Folge der Geschichte nach Ende B.", "Prosegui la storia dopo il finale B.", "Siga a história depois do final B.", "Bエンドの後の物語を進める。", "B 엔딩 이후의 이야기를 진행하세요.", "推进结局B之后的剧情。", "推進結局B之後的劇情。");
+        put("Play as A2 for the first time.", "Jouez avec A2 pour la première fois.", "Spiele zum ersten Mal als A2.", "Gioca con A2 per la prima volta.", "Jogue com A2 pela primeira vez.", "初めてA2を操作する。", "처음으로 A2로 플레이하세요.", "首次操作A2。", "首次操作A2。");
+        put("Grant Pascal's last request.", "Exaucez la dernière demande de Pascal.", "Erfülle Pascals letzte Bitte.", "Esaudisci l'ultima richiesta di Pascal.", "Atenda ao último pedido de Pascal.", "パスカルの最後の願いを聞き入れる。", "파스칼의 마지막 부탁을 들어주세요.", "满足帕斯卡的最后请求。", "滿足帕斯卡的最後請求。");
+        put("Stop all the resource units.", "Arrêtez toutes les unités de ressources.", "Halte alle Ressourceneinheiten auf.", "Ferma tutte le unità di risorse.", "Pare todas as unidades de recursos.", "すべての資源回収ユニットを止める。", "모든 자원 회수 유닛을 멈추세요.", "停止所有资源回收单元。", "停止所有資源回收單元。");
+        put("Be with Devola and Popola at the end.", "Restez avec Devola et Popola jusqu'à la fin.", "Sei am Ende bei Devola und Popola.", "Resta con Devola e Popola fino alla fine.", "Fique com Devola e Popola até o fim.", "デボルとポポルの最期に立ち会う。", "데볼과 포폴의 마지막을 함께하세요.", "陪伴Devola和Popola到最后。", "陪伴Devola和Popola到最後。");
+        put("Reach 9S's ending.", "Obtenez la fin de 9S.", "Erreiche das Ende von 9S.", "Raggiungi il finale di 9S.", "Alcance o final de 9S.", "9Sのエンディングに到達する。", "9S의 엔딩을 보세요.", "达成9S的结局。", "達成9S的結局。");
+        put("Reach A2's ending.", "Obtenez la fin d'A2.", "Erreiche das Ende von A2.", "Raggiungi il finale di A2.", "Alcance o final de A2.", "A2のエンディングに到達する。", "A2의 엔딩을 보세요.", "达成A2的结局。", "達成A2的結局。");
+        put("See the final credits.", "Regardez le générique final.", "Sieh dir den letzten Abspann an.", "Guarda i titoli di coda finali.", "Veja os créditos finais.", "最後のスタッフロールを見る。", "마지막 크레딧을 보세요.", "观看最终的制作人员名单。", "觀看最終的製作人員名單。");
+        put("Have your body collected.", "Faites récupérer votre corps.", "Lass deinen Körper bergen.", "Fai recuperare il tuo corpo.", "Faça com que recolham seu corpo.", "自分の義体を回収してもらう。", "자신의 의체가 회수되게 하세요.", "让自己的躯体被回收。", "讓自己的軀體被回收。");
+        put("Have 100 bodies collected.", "Faites récupérer 100 corps.", "Lass 100 Körper bergen.", "Fai recuperare 100 corpi.", "Faça com que 100 corpos sejam recolhidos.", "義体を100体回収してもらう。", "의체 100구가 회수되게 하세요.", "让100具躯体被回收。", "讓100具軀體被回收。");
+        put("Complete a side quest.", "Terminez une quête secondaire.", "Schließe einen Nebenauftrag ab.", "Completa una missione secondaria.", "Conclua uma missão secundária.", "サブクエストを1つクリアする。", "서브 퀘스트를 하나 완료하세요.", "完成一个支线任务。", "完成一個支線任務。");
+        put("Complete 80% of the side quests.", "Terminez 80 % des quêtes secondaires.", "Schließe 80 % der Nebenaufträge ab.", "Completa l'80% delle missioni secondarie.", "Conclua 80% das missões secundárias.", "サブクエストを80%クリアする。", "서브 퀘스트를 80% 완료하세요.", "完成80%的支线任务。", "完成80%的支線任務。");
+        put("Find 80% of the archives.", "Trouvez 80 % des archives.", "Finde 80 % der Archive.", "Trova l'80% degli archivi.", "Encontre 80% dos arquivos.", "アーカイブを80%見つける。", "기록을 80% 찾으세요.", "找到80%的档案。", "找到80%的檔案。");
+        put("Unlock 80% of the unit data.", "Débloquez 80 % des données d'unités.", "Schalte 80 % der Einheitendaten frei.", "Sblocca l'80% dei dati sulle unità.", "Desbloqueie 80% dos dados de unidades.", "ユニットデータを80%解放する。", "유닛 데이터를 80% 해제하세요.", "解锁80%的单位数据。", "解鎖80%的單位資料。");
+        put("Collect 80% of the plug-in chips.", "Réunissez 80 % des puces.", "Sammle 80 % der Plug-in-Chips.", "Raccogli l'80% dei chip.", "Reúna 80% dos chips.", "プラグイン・チップを80%集める。", "플러그인 칩을 80% 모으세요.", "收集80%的插件芯片。", "收集80%的外掛晶片。");
+        put("Get all the pod programs.", "Obtenez tous les programmes de pod.", "Erhalte alle Pod-Programme.", "Ottieni tutti i programmi pod.", "Obtenha todos os programas de pod.", "ポッドプログラムをすべて入手する。", "포드 프로그램을 모두 얻으세요.", "获得所有辅助机程序。", "獲得所有輔助機程式。");
+        put("Upgrade a weapon to its highest level.", "Améliorez une arme au niveau maximal.", "Verbessere eine Waffe auf die höchste Stufe.", "Potenzia un'arma al livello massimo.", "Melhore uma arma até o nível máximo.", "武器を1つ最大レベルまで強化する。", "무기 하나를 최고 레벨까지 강화하세요.", "将一把武器强化到最高等级。", "將一把武器強化到最高等級。");
+        put("Upgrade all weapons to their highest level.", "Améliorez toutes les armes au niveau maximal.", "Verbessere alle Waffen auf die höchste Stufe.", "Potenzia tutte le armi al livello massimo.", "Melhore todas as armas até o nível máximo.", "すべての武器を最大レベルまで強化する。", "모든 무기를 최고 레벨까지 강화하세요.", "将所有武器强化到最高等级。", "將所有武器強化到最高等級。");
+        put("Upgrade all pods to their highest level.", "Améliorez tous les pods au niveau maximal.", "Verbessere alle Pods auf die höchste Stufe.", "Potenzia tutti i pod al livello massimo.", "Melhore todos os pods até o nível máximo.", "すべてのポッドを最大レベルまで強化する。", "모든 포드를 최고 레벨까지 강화하세요.", "将所有辅助机强化到最高等级。", "將所有輔助機強化到最高等級。");
+        put("Hack for the first time.", "Piratez pour la première fois.", "Hacke zum ersten Mal.", "Esegui il tuo primo hacking.", "Hackeie pela primeira vez.", "初めてハッキングする。", "처음으로 해킹하세요.", "首次进行骇入。", "首次進行駭入。");
+        put("Destroy 100 machines by hacking.", "Détruisez 100 machines par piratage.", "Zerstöre 100 Maschinen durch Hacken.", "Distruggi 100 macchine con l'hacking.", "Destrua 100 máquinas hackeando.", "ハッキングで機械生命体を100体破壊する。", "해킹으로 기계 생명체 100기를 파괴하세요.", "通过骇入破坏100个机械生命体。", "透過駭入破壞100個機械生命體。");
+        put("Destroy 50 enemies by remote control.", "Détruisez 50 ennemis par contrôle à distance.", "Zerstöre 50 Gegner per Fernsteuerung.", "Distruggi 50 nemici con il controllo remoto.", "Destrua 50 inimigos por controle remoto.", "リモートコントロールで敵を50体破壊する。", "원격 조종으로 적 50기를 파괴하세요.", "通过远程操控破坏50个敌人。", "透過遠端操控破壞50個敵人。");
+        put("Destroy 50 machines as A2 in berserk mode.", "Détruisez 50 machines en mode berserk avec A2.", "Zerstöre als A2 im Berserkermodus 50 Maschinen.", "Distruggi 50 macchine con A2 in modalità berserk.", "Destrua 50 máquinas com A2 no modo berserk.", "A2のバーサーカーモードで機械生命体を50体破壊する。", "A2의 버서커 모드로 기계 생명체 50기를 파괴하세요.", "以A2的狂暴模式破坏50个机械生命体。", "以A2的狂暴模式破壞50個機械生命體。");
+        put("Destroy 255 enemies in a flight unit.", "Détruisez 255 ennemis à bord d'une unité de vol.", "Zerstöre 255 Gegner in einer Flugeinheit.", "Distruggi 255 nemici con un'unità di volo.", "Destrua 255 inimigos em uma unidade de voo.", "飛行ユニットで敵を255体破壊する。", "비행 유닛으로 적 255기를 파괴하세요.", "驾驶飞行装置破坏255个敌人。", "駕駛飛行裝置破壞255個敵人。");
+        put("Gather from hidden harvest points 10 times.", "Récoltez 10 fois sur des points de collecte cachés.", "Sammle 10-mal an versteckten Sammelpunkten.", "Raccogli 10 volte da punti di raccolta nascosti.", "Colete 10 vezes em pontos de coleta ocultos.", "隠された採取ポイントで10回採取する。", "숨겨진 채집 지점에서 10번 채집하세요.", "在隐藏的采集点采集10次。", "在隱藏的採集點採集10次。");
+        put("Find all pods.", "Trouvez tous les pods.", "Finde alle Pods.", "Trova tutti i pod.", "Encontre todos os pods.", "すべてのポッドを見つける。", "모든 포드를 찾으세요.", "找到所有辅助机。", "找到所有輔助機。");
+        put("Hold 100,000 G at once.", "Possédez 100 000 G en même temps.", "Besitze 100.000 G auf einmal.", "Possiedi 100.000 G contemporaneamente.", "Tenha 100.000 G de uma vez.", "一度に100,000 Gを所持する。", "한 번에 100,000 G를 보유하세요.", "同时持有100,000 G。", "同時持有100,000 G。");
+        put("Ride animals for 5 km.", "Parcourez 5 km à dos d'animal.", "Reite 5 km auf Tieren.", "Cavalca animali per 5 km.", "Monte em animais por 5 km.", "動物に乗って5 km移動する。", "동물을 타고 5 km를 이동하세요.", "骑乘动物移动5 km。", "騎乘動物移動5 km。");
+        put("Catch 20 kinds of fish.", "Pêchez 20 espèces de poissons.", "Fange 20 Fischarten.", "Pesca 20 specie di pesci.", "Pesque 20 tipos de peixes.", "魚を20種類釣る。", "물고기 20종을 낚으세요.", "钓到20种鱼。", "釣到20種魚。");
+        put("Destroy 10 friendly machines.", "Détruisez 10 machines pacifiques.", "Zerstöre 10 friedliche Maschinen.", "Distruggi 10 macchine amichevoli.", "Destrua 10 máquinas amigáveis.", "友好的な機械生命体を10体破壊する。", "우호적인 기계 생명체 10기를 파괴하세요.", "破坏10个友好的机械生命体。", "破壞10個友好的機械生命體。");
+        put("Discover 2B's secret 10 times.", "Découvrez 10 fois le secret de 2B.", "Entdecke 10-mal das Geheimnis von 2B.", "Scopri il segreto di 2B 10 volte.", "Descubra o segredo de 2B 10 vezes.", "2Bの秘密を10回知る。", "2B의 비밀을 10번 알아내세요.", "发现2B的秘密10次。", "發現2B的祕密10次。");
+        put("Play for an hour as 9S without his shorts.", "Jouez une heure avec 9S sans son short.", "Spiele eine Stunde als 9S ohne seine Shorts.", "Gioca per un'ora con 9S senza pantaloncini.", "Jogue por uma hora com 9S sem o short.", "ズボンを脱いだ9Sで1時間プレイする。", "바지를 벗은 9S로 1시간 동안 플레이하세요.", "以没穿短裤的9S游玩1小时。", "以沒穿短褲的9S遊玩1小時。");
+        put("Use Emil's shop.", "Utilisez la boutique d'Emil.", "Nutze Emils Laden.", "Usa il negozio di Emil.", "Use a loja de Emil.", "エミールショップを利用する。", "에밀의 상점을 이용하세요.", "使用艾米尔的商店。", "使用艾米爾的商店。");
+        put("Defeat the Emils.", "Battez les Emil.", "Besiege die Emils.", "Sconfiggi gli Emil.", "Derrote os Emils.", "エミールたちを倒す。", "에밀들을 쓰러뜨리세요.", "击败艾米尔们。", "擊敗艾米爾們。");
+        put("Reach all the endings.", "Obtenez toutes les fins.", "Erreiche alle Enden.", "Raggiungi tutti i finali.", "Alcance todos os finais.", "すべてのエンディングに到達する。", "모든 엔딩을 보세요.", "达成所有结局。", "達成所有結局。");
+        put("Visit the place of memories.", "Visitez le lieu des souvenirs.", "Besuche den Ort der Erinnerungen.", "Visita il luogo dei ricordi.", "Visite o lugar das memórias.", "思い出の場所を訪れる。", "추억의 장소를 방문하세요.", "前往回忆之地。", "前往回憶之地。");
     }
 }

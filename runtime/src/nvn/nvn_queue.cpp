@@ -29,6 +29,8 @@
 #include "nvn_live_settings.h"
 #include "nvn.h"
 #include "nvn_ultrawide.h"
+#include "memory_wake.h"
+#include "movie_rate.h"
 #include "platform.h"
 
 namespace nx {
@@ -650,20 +652,50 @@ void pace_present(int interval) {
         log("nvn: %llu of the last 600 presents at interval >= 2", (unsigned long long)at2), at2 = 0, log_wait_sites();
     uint64_t period = uint64_t(interval) * display_period_ns();
     // NX_EVEN_PACING: the screen had no image free for so long, its clock is behind ours.
-    if (const uint64_t blocked = even_pacing_take_blocked(); blocked && live(Live::EvenPacing)) next += std::min(blocked, period);
+    if (const uint64_t blocked = even_pacing_take_blocked(); blocked && (live(Live::EvenPacing) || live(Live::FrameGen)))
+        next += std::min(blocked, period);
+    if (const int64_t shift = even_pacing_take_shift(); shift && live(Live::FrameGen)) next += uint64_t(shift);
     // NX_FPS_CAP=31..59 (the launcher's 40): the game asks for every vsync and its logic follows the time a frame took.
     const int cap = perf_frame_cap();
     if (cap) period = std::max<uint64_t>(period, 1'000'000'000ull / uint64_t(cap));
     even_pacing_period(period);
-    static const bool cap30 = std::getenv("NX_FPS_CAP") && std::atoi(std::getenv("NX_FPS_CAP")) > 0 &&
-                              std::atoi(std::getenv("NX_FPS_CAP")) <= 30;
+    // NX_FRAME_GEN: two pictures for each frame.
+    static bool told_twice = false;
+    if (const bool twice = live(Live::FrameGen) != 0; twice != told_twice) {
+        plat::display_rate_for(twice ? 120 : cap ? cap : 60);
+        told_twice = twice;
+    }
     static int told = -1;
-    if (cap != told) {  // the time a frame's work may take; a game that falls back to 30 by itself is still pushed to 60
-        if (cap || told > 0) plat::display_rate_for(cap ? cap : 60);
-        plat::perf_hint_target(cap ? 1'000'000'000 / cap : cap30 ? 33'333'333 : 16'666'667);
+    if (cap != told) {
+        if ((cap || told > 0) && !told_twice) plat::display_rate_for(cap ? cap : 60);
         told = cap;
     }
+    // The time a frame's work may take; a game that falls back to 30 by itself is still pushed to 60.
+    static int hinted = 0;
+    if (const int fps = cap ? cap : live(Live::FpsCap) > 0 && live_thirty() ? 30 : 60; fps != hinted) {
+        plat::perf_hint_target(1'000'000'000 / fps);
+        hinted = fps;
+    }
     next = (next > now || now - next < period ? next : now) + period;
+}
+
+// NX_AWAY_PAUSE (on by default): while the app is not in front the game stands still here, in its thread that presents, after the
+// frame was handed over. Its sound goes on to nowhere (platform_android_audio.cpp). A film goes on: its sound would run ahead.
+// Back in front, the memory that Android compressed meanwhile is brought back; the game waits for that, but not for long.
+void stay_away() {
+    static bool was_away = false;
+    const bool away = plat::app_away();
+    if ((!away && !was_away) || !live(Live::AwayPause)) return void(was_away = false);
+    if (away && (movie_shown() || !plat::window_minimized())) return void(was_away = true);
+    const uint64_t from = plat::monotonic_ns();
+    while (plat::app_away() && plat::window_minimized() && live_asked(Live::AwayPause)) plat::sleep_ns(20'000'000);
+    const uint64_t back = plat::monotonic_ns();
+    was_away = false;
+    memory_wake_begin();
+    if (!away) return;  // a film ran, or the game had not presented: in the background
+    while (!memory_wake_done() && plat::monotonic_ns() - back < 1'500'000'000) plat::sleep_ns(5'000'000);
+    log("nvn: the game stood still for %.1f s while the app was not in front, %.0f ms of it for its memory",
+        double(plat::monotonic_ns() - from) / 1e9, double(plat::monotonic_ns() - back) / 1e6);
 }
 
 void QueuePresentTexture(CPU& c) {
@@ -700,6 +732,7 @@ void QueuePresentTexture(CPU& c) {
         pace_present(w->interval);
         row_add(RowSum::GamePaceNs, plat::monotonic_ns() - t_pace);
     }
+    stay_away();
     work_from = plat::monotonic_ns();
     uint64_t n = ++g_presents;
     video_cadence(work_from);

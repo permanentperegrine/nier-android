@@ -90,6 +90,8 @@ void put_thread_first(int) {}
 void perf_hint_thread() {}
 void write_watch_remove(uint64_t) {}
 void thread_counters(uint64_t& ns, long*, long*) { ns = 0; }
+uint64_t window_generation() { return 1; }
+bool window_minimized() { return false; }
 uint64_t monotonic_ns() {
     return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -189,6 +191,7 @@ bool g_draw_untrimmed = false;
 std::recursive_mutex& gpu_lock() { return g_gpu; }
 VkDevice vk_device() { return VK_NULL_HANDLE; }
 VkQueue vk_queue() { return VK_NULL_HANDLE; }
+std::mutex& queue_lock() { static std::mutex m; return m; }
 VkPhysicalDevice vk_physical() { return VK_NULL_HANDLE; }
 uint32_t memory_type(uint32_t, VkMemoryPropertyFlags) { return 0; }
 bool gpu_is_integrated() { return true; }

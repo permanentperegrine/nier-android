@@ -2,6 +2,8 @@
 // resources, draws). Everything here runs under the GPU lock taken by gpu_submit / gpu_present.
 #pragma once
 
+#include <mutex>
+
 #include <string>
 #include <vector>
 
@@ -49,6 +51,9 @@ struct GpuImage {
     bool hud = false;         // NX_HUD_1080: a 1280x720 render target made at 1920x1080 or 1600x900 (hud_1080_texture)
     bool cube_compat = false; // Square 2D_ARRAY with 6n layers may be sampled as a cube map
 };
+// The game's R11G11B10F, which NieR draws its scene in. By its own format and not by the image's: that is RGBA16F on Mali and Xclipse
+// (native_r11g11b10).
+inline bool is_r11g11b10(const GpuImage& img) { return img.nvn_format == 0x3f; }
 
 // NX_HUD_1080 (nvn_image.cpp): render targets of the handheld screen's size, 1280x720, are made at 3/2 of it,
 // 1920x1080, so the 2D layers drawn into them (a game's HUD, menus and the window) reach the screen at the size their
@@ -108,7 +113,7 @@ void transition(VkCommandBuffer cb, GpuImage& img, VkImageLayout to);
 bool present_pass_wanted();
 bool present_pass_targets(VkFormat format, const std::vector<VkImage>& images, VkExtent2D extent,
                           VkSurfaceTransformFlagBitsKHR transform);
-bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, uint32_t index);
+bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop, uint32_t index, bool made_up = false);
 void present_pass_release();  // its views of the swapchain images, before the swapchain is destroyed
 bool present_pass_failed();   // the pass could not be made: frames are blitted, upright
 GpuImage* present_pass_test_target();  // NX_PRESENT_TEST: an offscreen "display" for the pass (headless dumps)
@@ -154,7 +159,11 @@ VkDescriptorPool make_descriptor_pool();
 bool descriptor_layout_counts(VkDescriptorSetLayout layout, uint32_t (&by_type)[16]);  // descriptors of a layout, by VkDescriptorType (nvn_pipeline.cpp)
 
 // A lost device or a submit running past 2 s: the process ends at once (docs/nvn/DEBUG.md #22).
+std::mutex& queue_lock();  // around every use of the queue: a picture may be handed to the screen by another thread (nvn_late_present.h)
 [[noreturn]] void gpu_hung(const char* why);
+// Waits for all of them. Two seconds are a hung shader, and the end of the process, but not while the app has no window or got it
+// back less than ten seconds ago: a submit that waits for an image of the screen's then waits for the system.
+VkResult wait_gpu(uint32_t n, const VkFence* fences);
 
 // A later submit's region made from a write-back's GPU result before it was applied (nvn_written.cpp, written_adopt):
 // applying the write-back gives `before` the GPU's bytes (that region's initial content) and copies the words it
@@ -235,6 +244,7 @@ VkSemaphore frame_rendered_semaphore(uint32_t image);
 void frame_submit(VkSemaphore wait, VkSemaphore signal, std::vector<WriteBack> write_backs, bool wait_done,
                   std::vector<WriteBack> late_write_backs = {});  // late: applied at retire, never waited for
 void frame_wait_all();
+void frame_two_presents(bool on);  // NX_FRAME_GEN: two presents for each frame, so slots for three submits. Between submits
 uint64_t frame_upload_used();
 uint64_t frame_ring_size();  // the slots' upload ring (0: synchronous submits, no ring)
 uint64_t frame_completed();  // the serial of the last retired submit (for free_retired_images)
@@ -438,6 +448,8 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
 // off or not measured yet). The counter reports' timestamps advance at that rate (nvn_draw_state.cpp), so an engine
 // that sizes its dynamic resolution from them sees the GPU's cost, not the replay's (NieR, PROGRESO 27).
 double gpu_time_scale();
+double gpu_told_ms();  // what the engine is to take for the GPU's time, NX_HOLD_FPS in it; 0: not known. From any thread
+void gpu_frame_ms(double& gpu, double& replay);  // the same two averages, in ms; 0: not known. Under the GPU lock
 void gpu_busy_scene(uint32_t width, uint32_t height);  // the 3D scene is being drawn at this size
 void gpu_busy_scene_size(uint32_t& width, uint32_t& height);  // the last of those, from any thread; 0 before the first
 void gpu_busy_log(uint64_t frames);

@@ -12,6 +12,7 @@
 #include <nx/runtime.h>
 
 #include "kernel.h"
+#include "log_rotate.h"
 
 #include "platform.h"
 #if NX_NCE
@@ -64,9 +65,8 @@ void log(const char* fmt, ...) {
         std::string def = plat::data_root() + "/../nx.log";
 #endif
         std::string file = path ? path : def;
-        // Keep the previous session's log (a problem report should survive reopening the game).
-        std::remove((file + ".prev").c_str());
-        std::rename(file.c_str(), (file + ".prev").c_str());
+        // Keep the previous sessions' logs (a problem report should survive reopening the game).
+        rotate_logs(file);
         g_log_file = std::fopen(file.c_str(), "w");
     }
     plat::log_line(buf);

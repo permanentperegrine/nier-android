@@ -12,12 +12,17 @@
 #include <nx/runtime.h>
 
 #include "far_detail.h"
+#include "pair_record.h"
+#include "achievement_record.h"
 #include "item_use.h"
 #include "lighting.h"
 #include "platform.h"
+#include "nvn/nvn_bloom.h"
+#include "nvn/nvn_live_settings.h"
 
 namespace nx::nvn {
 int perf_min_scale();  // nvn_perf_test.cpp
+double gpu_told_ms();  // nvn_gpu_busy.cpp
 }
 
 namespace nx {
@@ -44,8 +49,8 @@ void fputs_logged(CPU& c) {
 // engine's vsync-mode setter main+9bf1d0 with 1. That setter writes the presenter's mode (*(main+0x12c1c48) + 0x504),
 // which the per-frame present (main+9baa54) applies when it changes: 0 = present interval 1 (60 fps), 1 = interval 2
 // (30 fps, the Switch's), through nvnWindowSetPresentInterval. Both calls go through the function table (main
-// recompiled with --hookable 9bf1d0,8fc7a8) and are hooked here. NX_NIER_FPS=30|60 (default: NX_FPS_CAP, the
-// launcher's, else 30).
+// recompiled with --hookable 9bf1d0,8fc7a8) and are hooked here. NX_FPS_CAP, the launcher's (else 30), also when it changes
+// during play: the present compares the mode with the applied one every time, and nothing else reads it. NX_NIER_FPS=30|60: held.
 uint64_t g_vsync_setter = 0, g_update = 0, g_main = 0;
 uint64_t g_presenter_offset = 0;
 uint64_t g_floor_slot_offset = 0;
@@ -61,20 +66,19 @@ uint64_t decode_adrp_ldr(uint64_t off, uint32_t adrp, uint32_t ldr) {
 }
 
 int target_fps() {
-    static const int fps = [] {
+    static const int held = [] {
         const char* e = std::getenv("NX_NIER_FPS");
-        if (!e) e = std::getenv("NX_FPS_CAP");
-        // A cap between the two (40): every vsync asked for, the frames held apart by the runtime (nvn_queue.cpp). The
-        // power test (NX_PERF_TEST=2) goes through several of them.
-        const char* test = std::getenv("NX_PERF_TEST");
-        return (e && std::atoi(e) > 30) || (test && test[0] == '2') ? 60 : 30;
+        return !e ? 0 : std::atoi(e) > 30 ? 60 : 30;
     }();
-    return fps;
+    // A cap between the two (40): every vsync asked for, the frames held apart by the runtime (nvn_queue.cpp). The
+    // power test (NX_PERF_TEST=2) goes through several of them.
+    return held ? held : nvn::live_thirty() ? 30 : 60;
 }
 
 void vsync_hook(CPU& c) {
     const uint32_t asked = uint32_t(c.x[0]);
-    c.x[0] = target_fps() >= 60 ? 0 : 1;
+    const int fps = target_fps();
+    c.x[0] = fps >= 60 ? 0 : 1;
     call(c, g_vsync_setter);
     // The presenter starts with mode and applied mode 0 (zeroed memory) while the window was made with the device's
     // interval (+0x9c160, 2): asking 0 from the first frame changed nothing it could see. When the device's interval is
@@ -82,13 +86,13 @@ void vsync_hook(CPU& c) {
     const uint64_t presenter = g_presenter_offset ? ld<uint64_t>(g_main + g_presenter_offset) : 0;
     if (presenter) {
         const uint64_t device = ld<uint64_t>(presenter);
-        const uint32_t want = target_fps() >= 60 ? 1 : 2;
+        const uint32_t want = fps >= 60 ? 1 : 2;
         if (device && ld<uint32_t>(device + 0x9c160) != want) st<uint32_t>(presenter + 0x508, 0xFFFFFFFFu);
     }
     static int traced = 0;
     if (std::getenv("NX_NIER_TRACE_VSYNC") && traced++ < 12) {
         log("nier: vsync mode asked %u, set %u (returned %u): presenter %llx mode %u applied %u", asked,
-            target_fps() >= 60 ? 0u : 1u, uint32_t(c.x[0]), (unsigned long long)presenter,
+            fps >= 60 ? 0u : 1u, uint32_t(c.x[0]), (unsigned long long)presenter,
             presenter ? ld<uint32_t>(presenter + 0x504) : 0, presenter ? ld<uint32_t>(presenter + 0x508) : 0);
     }
 }
@@ -104,6 +108,7 @@ void vsync_hook(CPU& c) {
 // 0.8333 (0.4 with a config flag) or the game's own override if lower (the float at *(main+0x12c7430), 1 unless the
 // game sets it: main+9bf670). At 720p that floor was 1056x594 and the Adreno 610 stays there. NX_NIER_MIN_SCALE
 // (0.3..1, default 0.6) is written into the override every frame: on a GPU that keeps up nothing changes.
+// 1 cannot do it here, as only a lower one counts: nvn_gpu_busy.cpp then tells the engine short times, which keep the scale at 1.
 void resolution_floor() {
     const float floor = [] {
         return float(nvn::perf_min_scale()) / 10000;
@@ -113,6 +118,14 @@ void resolution_floor() {
         std::memcpy(&u, &floor, 4);
         st<uint32_t>(override_min, u);
     }
+}
+
+// main+9bf3e0 (the milliseconds in s0): the time itself instead of what the engine makes of the timestamps.
+uint64_t g_scale_rule = 0;
+
+void scale_hook(CPU& c) {
+    if (const double ms = nvn::gpu_told_ms(); ms > 0) c.v[0].f32[0] = float(ms);
+    call(c, g_scale_rule);
 }
 
 void update_hook(CPU& c) {
@@ -192,10 +205,12 @@ void game::after_init() {
 #if !defined(_WIN32)
     setenv("NX_TEXEL_LAYERS", "1", 0);
 #endif
+    // What the setting "Bloom" turns off: three blurred pictures added up in one of 200x112, whatever the resolution.
+    nvn::set_bloom({"e5d92088e52938b4", 200, 112});
     // The settings that matter for speed, for the logs players send.
     std::string set;
-    for (const char* k : {"NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_HANG_DIAGNOSIS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_TEXEL_LAYERS", "NX_HOLD_FPS",
-                          "NX_NIER_MIN_SCALE", "NX_UPSCALE", "NX_FPS_CAP", "NX_SHADOWS", "NX_FAR_DETAIL", "NX_MAP_RATE", "NX_COPY_THREADS", "NX_GPU_TURBO", "NX_PERF_TEST"})
+    for (const char* k : {"NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_HANG_DIAGNOSIS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_PASS_BARRIER_NARROW", "NX_AWAY_PAUSE", "NX_EVEN_PACING", "NX_FRAME_GEN", "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_TEXEL_LAYERS", "NX_HOLD_FPS",
+                          "NX_NIER_MIN_SCALE", "NX_UPSCALE", "NX_FPS_CAP", "NX_SHADOWS", "NX_DISABLE_BLOOM", "NX_FAR_DETAIL", "NX_MAP_RATE", "NX_COPY_THREADS", "NX_GPU_TURBO", "NX_PERF_TEST"})
         if (const char* e = std::getenv(k)) set += std::string(set.empty() ? "" : " ") + (k + 3) + "=" + e;
     log("nier: speed settings: %s", set.c_str());
     const LoadedModule* m = module_at(find_symbol("nnMain"));
@@ -235,6 +250,10 @@ void game::after_init() {
         if (uint64_t fl_addr = find_fn(vs_off + 0x4a0, fl_sig, fl_mask, 4))
             g_floor_slot_offset = decode_adrp_ldr(fl_addr - m->base, ld<uint32_t>(fl_addr), ld<uint32_t>(fl_addr + 4));
     }
+    const uint32_t sc_sig[6]  = {0x90000008, 0xf9400108, 0xf9400109, 0xb4000089, 0xbd507921, 0x5e21d821};
+    if (const uint64_t sc_addr = vs_addr ? find_fn(vs_addr - m->base + 0x210, sc_sig, vs_mask, 6) : 0)
+        g_scale_rule = hook_function(sc_addr, scale_hook);
+    log("nier: the 3D resolution's rule is %s", g_scale_rule ? "told the GPU's time itself" : "not hooked: told by timestamps");
     if (vs_addr) g_vsync_setter = hook_function(vs_addr, vsync_hook);
     if (up_addr) g_update = hook_function(up_addr, update_hook);
     if (!g_vsync_setter || !g_update) log("nier: frame-rate hooks not installed (%llx %llx)", (unsigned long long)g_vsync_setter,
@@ -254,6 +273,8 @@ void game::after_init() {
     nier::use::install();
 #if !defined(NX_PUBLIC)  // NX_FAR_DETAIL is for tests: too little gain on a Thor for a setting
     nier::far_detail::install(m->base, m->info->text + m->info->text_size);
+    nier::pair::install();
+    nier::achievements::install();
 #endif
 }
 

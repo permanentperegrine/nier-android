@@ -28,6 +28,8 @@ constexpr size_t kLooks = 6;        // pictures of one part of a texture in diff
 constexpr size_t kMostPictures = 400;
 constexpr uint32_t kMaskEvery = 20;  // a mask's picture is made again after so many of its draws
 constexpr size_t kMostSpots = 300;  // pictures made for UiQuadWatch::spot in all
+constexpr uint32_t kSheetEvery = 600;  // a texture is handed to UiQuadWatch::sheet again after so many of its draws
+constexpr int kMostSheets = 20;     // in all
 
 std::mutex g_lock;  // g_forget
 std::vector<uint64_t> g_forget;
@@ -352,6 +354,35 @@ void spot_drawn(VkCommandBuffer cb, uint32_t mode, bool indexed, const Cmd& c, c
     }
 }
 
+// UiQuadWatch::sheet.
+void sheet_drawn() {
+    static std::map<uint64_t, uint32_t> draws;  // by texture
+    static int given = 0;
+    if (given >= kMostSheets) return;
+    uint64_t texture = 0, mask = 0;
+    textures_of(texture, mask);
+    if (!texture) return;
+    const Texture& x = *get<Texture>(texture);
+    if (x.width != g_watch.sheet_side || x.height != g_watch.sheet_side || x.format != g_watch.sheet_format || !x.memory || !x.storage_size) return;
+    if (draws[texture]++ % kSheetEvery != 0) return;
+    given++;
+    g_watch.sheet(reinterpret_cast<const uint8_t*>(x.memory), x.storage_size, x.block_height_gobs);
+}
+
+// UiQuadWatch::own_icons for a draw, `block` being the first two rows of its uniform block 1.
+bool own_icons(bool indexed, const Cmd& c, const float* block) {
+    if (!g_watch.own_icons) return false;
+    const int count = indexed ? c.i[0] : c.i[1];
+    std::vector<std::array<float, 2>> middles;
+    for (int quad = 0; quad * 6 < count; quad++) {
+        float lo[2], hi[2];
+        if (!corners(0, 2, indexed, c, quad, lo, hi)) return false;
+        const float u = (lo[0] + hi[0]) / 2, v = (lo[1] + hi[1]) / 2;
+        middles.push_back({block[0] * u + block[1] * v + block[3], block[4] * u + block[5] * v + block[7]});
+    }
+    return g_watch.own_icons(middles);
+}
+
 }  // namespace
 
 void set_ui_quad_watch(UiQuadWatch watch) {
@@ -394,7 +425,8 @@ bool replay::ui_quad_hidden(uint32_t mode, bool indexed, const Cmd& c, const Sha
     }
     const float x = (box[0] + box[2]) / 2, y = (box[1] + box[3]) / 2;
     if (icons)
-        return g_quads.has_border && x >= w.icons_area[0] && y >= w.icons_area[1] && x <= w.icons_area[2] && y <= w.icons_area[3];
+        return g_quads.has_border && ((x >= w.icons_area[0] && y >= w.icons_area[1] && x <= w.icons_area[2] && y <= w.icons_area[3]) ||
+                                      own_icons(indexed, c, block));
     if (count == 54) {
         bool same = true;
         for (int k = 0; k < 4; k++) same &= std::fabs(box[k] - w.border[k]) < 4;
@@ -427,6 +459,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
         return;
     }
     if (vs->hash == w.vs && mode == 4 && w.spot_wanted && w.spot_wanted()) spot_drawn(cb, mode, indexed, c, shaders, vs, fs, layout);
+    if (vs->hash == w.vs && mode == 4 && w.sheet_wanted && w.sheet_wanted()) sheet_drawn();
     const bool icons = fs->hash == w.icons_fs;
     if ((!icons && fs->hash != w.fs) || vs->hash != w.vs || mode != 4 || !w.wanted()) return;
     const int count = indexed ? c.i[0] : c.i[1];
@@ -465,6 +498,7 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
                 "times in all)", (unsigned long long)texture, x.width, x.height, x.levels, (unsigned long long)x.memory,
                 (unsigned long long)n);
     }
+    const bool own = icons && own_icons(indexed, c, block);
     for (int quad = 0; quad * 6 < count; quad++) {
         if (g_quads.quads.size() >= 256) {
             g_counts.full++;
@@ -476,8 +510,8 @@ void replay::ui_quad_drawn(VkCommandBuffer cb, const Targets& t, uint32_t mode, 
             continue;
         UiQuad q;
         q.m[0] = block[0], q.m[1] = block[1], q.m[2] = block[3], q.m[3] = block[4], q.m[4] = block[5], q.m[5] = block[7];
-        q.icon = icons;
-        if (icons) {  // the shader draws other things than the map's as well
+        q.icon = icons, q.own = own;
+        if (icons && !own) {  // the shader draws other things than the map's as well
             const float u = (lo[0] + hi[0]) / 2, v = (lo[1] + hi[1]) / 2;
             const float px = q.m[0] * u + q.m[1] * v + q.m[2], py = q.m[3] * u + q.m[4] * v + q.m[5];
             if (!(px >= w.icons_area[0] && py >= w.icons_area[1] && px <= w.icons_area[2] && py <= w.icons_area[3])) continue;

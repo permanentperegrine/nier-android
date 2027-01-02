@@ -19,6 +19,10 @@ namespace nx::nvn {
 using namespace vk;
 
 VkQueue vk_queue();
+static VkResult queue_submit(const VkSubmitInfo& si, VkFence fence) {
+    std::lock_guard lk(queue_lock());
+    return p_vkQueueSubmit(vk_queue(), 1, &si, fence);
+}
 uint32_t vk_queue_family();
 
 namespace {
@@ -162,7 +166,7 @@ void debug_dump_textures(uint64_t frame) {
             si.pCommandBuffers = &cb;
             p_vkResetFences(d, 1, &fence);
             void* p = nullptr;
-            if (p_vkQueueSubmit(vk_queue(), 1, &si, fence) == VK_SUCCESS &&
+            if (queue_submit(si, fence) == VK_SUCCESS &&
                 p_vkWaitForFences(d, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS &&
                 p_vkMapMemory(d, s.buffer_memory, 0, VK_WHOLE_SIZE, 0, &p) == VK_SUCCESS) {
                 char name[64];
@@ -197,7 +201,7 @@ void debug_dump_textures(uint64_t frame) {
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cb;
         p_vkResetFences(d, 1, &fence);
-        if (p_vkQueueSubmit(vk_queue(), 1, &si, fence) == VK_SUCCESS) {
+        if (queue_submit(si, fence) == VK_SUCCESS) {
             p_vkWaitForFences(d, 1, &fence, VK_TRUE, UINT64_MAX);
             write_ppm(s, w, h, frame, texture);
         }
@@ -700,7 +704,7 @@ bool read_image(GpuImage& img, std::vector<uint8_t>& out, VkFormat& format) {
     p_vkResetFences(d, 1, &fence);
     bool ok = false;
     void* p = nullptr;
-    if (p_vkQueueSubmit(vk_queue(), 1, &si, fence) == VK_SUCCESS &&
+    if (queue_submit(si, fence) == VK_SUCCESS &&
         p_vkWaitForFences(d, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS &&
         p_vkMapMemory(d, s.buffer_memory, 0, VK_WHOLE_SIZE, 0, &p) == VK_SUCCESS) {
         out.assign(static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + bytes);

@@ -22,7 +22,8 @@ bool place_icon(MapQuad& q) {
     const float u = (q.left + q.right) / 2, v = (q.top + q.bottom) / 2;
     q.m[2] += q.m[0] * u + q.m[1] * v, q.m[5] += q.m[3] * u + q.m[4] * v;
     q.left -= u, q.right -= u, q.top -= v, q.bottom -= v;
-    return std::fabs(q.m[2] - kMapX) <= kMapSide / 2 + 12 && std::fabs(q.m[5] - kMapY) <= kMapSide / 2 + 12;
+    q.m[2] += q.move_x, q.m[5] += q.move_y;
+    return q.told || (std::fabs(q.m[2] - kMapX) <= kMapSide / 2 + 12 && std::fabs(q.m[5] - kMapY) <= kMapSide / 2 + 12);
 }
 
 // The player's mark is drawn 8 of its units ahead of where they are. It is the first mark, and wider than high.
@@ -71,7 +72,7 @@ void OwnMap::leave() {
     decided_ = anchored_ = false;
 }
 
-void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns, bool border) {
+void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns, bool border, int listed) {
     if (view) camera_ = camera_angle(view);
     const bool camera = view || has_camera_;
     has_camera_ = camera;
@@ -101,7 +102,8 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
         for (MapQuad& q : marks)
             if (fade > 0.01f) q.alpha = std::min(1.0f, q.alpha * q.fade / fade);
         maps_ = std::move(maps), marks_ = std::move(marks);
-        icons_.place(maps_, marks_);
+        if (listed >= 0) icons_.place_told(maps_, marks_, size_t(listed));
+        else icons_.place(maps_, marks_);
         auto rest = icons_.rest(maps_);  // below the game's
         maps_.insert(maps_.begin(), rest.begin(), rest.end());
         if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;
@@ -120,10 +122,28 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
     }
 }
 
+// How far a kept map has turned since the game last drew it.
+float OwnMap::turned() const { return follows_ && !live_ ? difference(camera_, taken_camera_) : 0; }
+
+void OwnMap::place(double x, double y, float& to_x, float& to_y) const {
+    float dx, dy;
+    icons_.from_player(x, y, dx, dy);
+    dx += kMapX - player_x_, dy += kMapY - player_y_;
+    const float c = std::cos(turned()), s = std::sin(turned());
+    to_x = c * dx + s * dy + player_x_ - kMapX, to_y = c * dy - s * dx + player_y_ - kMapY;
+}
+
+void OwnMap::unplace(float x, float y, double& to_x, double& to_y) const {
+    const float c = std::cos(turned()), s = std::sin(turned());
+    const float ox = x - (player_x_ - kMapX), oy = y - (player_y_ - kMapY);
+    const float dx = c * ox - s * oy, dy = s * ox + c * oy;
+    icons_.on_plane(double(dx) + player_x_ - kMapX, double(dy) + player_y_ - kMapY, to_x, to_y);
+}
+
 std::vector<MapQuad> OwnMap::now() const {
     std::vector<MapQuad> out = maps_;
     out.insert(out.end(), marks_.begin(), marks_.end());
-    const float turn = follows_ && !live_ ? difference(camera_, taken_camera_) : 0;
+    const float turn = turned();
     const float c = std::cos(turn), s = std::sin(turn);
     for (MapQuad& q : out) {
         const float x = q.m[2] - player_x_, y = q.m[5] - player_y_;

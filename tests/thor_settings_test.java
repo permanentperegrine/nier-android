@@ -41,6 +41,16 @@ final class ThorSettingsTest {
         check(ThorSettings.adreno740("kalama", "") && ThorSettings.adreno740("", "SM8550"), "its GPU, in any device");
         check(!ThorSettings.adreno740("parrot", "SM7435") && !ThorSettings.adreno740(null, null), "not another GPU");
 
+        check(ThorSettings.byLetter("AYN", "AYN Thor", "0") && ThorSettings.byLetter("AYN", "AYN Thor", null), "a Thor's buttons by their letters");
+        check(!ThorSettings.byLetter("AYN", "AYN Thor", "1"), "by position with the system's Xbox style");
+        check(!ThorSettings.byLetter("AYN", "Odin2", "0") && !ThorSettings.byLetter("samsung", "SM-S911B", null) && !ThorSettings.byLetter(null, null, null), "by position on any other device");
+
+        boolean strong = true;
+        for (String soc : new String[] {"SM8550", "QCS8550", "SM8550-AC", "SM8735", "SM8650", "SM8650-AC", "SM8845", "SM8750", "SM8750-AB", "SM8850"}) strong &= ThorSettings.strong("", soc);
+        check(strong && ThorSettings.strong("kalama", null), "medium graphics from a Snapdragon 8 Gen 2 on");
+        for (String soc : new String[] {"SM8635", "SM8475", "SM8250", "SM7675", "SM87501", "Tensor G4", "MT6989", "", null}) strong &= !ThorSettings.strong("pineapple", soc);
+        check(strong && !ThorSettings.strong(null, null), "low on slower and unknown ones");
+
         Map<String, String> all = after();
         boolean set = true;
         for (String[] s : ThorSettings.ALL) set &= s[1].equals(all.get(s[0]));
@@ -57,6 +67,8 @@ final class ThorSettingsTest {
         before.put(ThorSettings.EVEN_PACING, "0");
         before.put("RESOLUTION", "720p");
         check(ThorSettings.addition(before), "who had them on gets what came later, whatever the resolution");
+        before.put("NX_HOLD_FPS", "2");
+        check(ThorSettings.addition(before), "also with the 3D always at its minimum, as up to 1.1");
         check(!ThorSettings.addition(normal()) && !ThorSettings.addition(own), "nobody else does");
         boolean touched = false;
         for (String[] s : ThorSettings.ALL) touched |= s[0].equals("NX_HANG_DIAGNOSIS");

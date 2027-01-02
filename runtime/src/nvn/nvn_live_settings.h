@@ -34,13 +34,18 @@ enum class Live : int {
     FarDetail,    // NX_FAR_DETAIL
     ShowLess,     // NX_SHOW_LESS
     EvenPacing,   // NX_EVEN_PACING
+    Dpad,         // NX_DPAD (games/nier/dpad.h)
+    FrameGen,     // NX_FRAME_GEN
+    LessWaiting,  // NX_PASS_BARRIER_NARROW
+    AwayPause,    // NX_AWAY_PAUSE
     kCount
 };
 
 int live(Live k);  // from any thread; the environment is read with the first call
 
-enum class LiveAnswer { Taken, Restart };  // Restart: not one of these, or not from the value the game started with
+enum class LiveAnswer { Taken, Restart };  // Restart: not one of these
 LiveAnswer live_ask(const std::string& name, const std::string& value);
+bool live_thirty();  // the game is to run in its own 30 fps mode: NX_FPS_CAP up to 30 or not set, and no power test, which paces 60
 int live_asked(Live k);  // what it will be after the next live_take
 
 struct LiveChange {

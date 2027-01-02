@@ -144,6 +144,12 @@ int main() {
         {"PAUSE_QUEST_NAME_q020_US", "b"}, {"PAUSE_QUEST_NAME_q110", "c"}, {"PAUSE_QUEST_HELP_q111", "d"}}}};
     auto titles = item_titles(keys);
     check(titles.size() == 2 && titles[1] == "Medium Recovery" && titles[700] == "Letter for Jean-Paul", "items' names by number");
+    const std::vector<TextTable> others = {{1, {{"CORE_FISH_03", "Killifish"}, {"CORE_FISH_HELP_03", "Caught in a river."}, {"CORE_FISH_50", "Last"},
+        {"CORE_FISH_51", "None"}, {"CORE_ITEM_NAME_003", "Large Recovery"}, {"CORE_WP_NAME_1070", "Virtuous Contract"}, {"CORE_WP_NAME_00f0", "By its model"}}}};
+    titles = item_titles(others);
+    check(titles.size() == 3 && titles[8003] == "Killifish" && titles[8050] == "Last" && titles[3] == "Large Recovery", "the fish's names");
+    titles = weapon_titles(others);
+    check(titles.size() == 2 && titles[1070] == "Virtuous Contract" && titles[1875] == "By its model", "the weapons' names");
     check(quest_numbers(keys) == std::vector<uint32_t>{20, 110}, "quests' numbers");
     const std::vector<uint32_t> ids = {20, 31, 32, 40, 70, 71, 72, 85, 90, 91, 92};
     std::memset(m + (60 << 20), 0, 1 << 20);
