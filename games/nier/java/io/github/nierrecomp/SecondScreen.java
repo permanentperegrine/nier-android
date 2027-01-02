@@ -1615,7 +1615,9 @@ final class SecondScreen extends Presentation {
                     c.drawPath(shortcutNames.words[k], fill);
                     c.restore();
                 }
-                sign(c, k, mid, middle - 2.6f * u, colour);
+                // The game's symbols for the skills, the weapons and the items, as on the tabs; ours until they are known.
+                if (symbols != null) symbols.drawLarge(c, k == POD ? 4 : k == WEAPON ? 3 : 2, mid, middle - 2.6f * u, Math.round(9 * u), colour);
+                else sign(c, k, mid, middle - 2.6f * u, colour);
                 if (k == ITEM) {
                     word(c, item == null ? t("Sin objetos", "No items") : item[0], mid, middle + 4.9f * u, 2.6f, colour);
                     if (item != null) word(c, f("Quedan: %s", "%s left", item[1]), mid, middle + 9.2f * u, 2.8f, colour);
@@ -1667,7 +1669,7 @@ final class SecondScreen extends Presentation {
             c.restore();
         }
 
-        /** The buttons' pictures: a pod, two swords and a bottle. x, y: the middle. */
+        /** The buttons' pictures until the game's are known: a pod, two swords and a bottle. x, y: the middle. */
         private void sign(Canvas c, int kind, float x, float y, int colour) {
             float s = 0.064f * u();
             android.graphics.Path p = new android.graphics.Path();
