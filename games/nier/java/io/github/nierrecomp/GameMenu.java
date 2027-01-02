@@ -79,7 +79,7 @@ final class GameMenu extends FrameLayout {
                 public void onClick(View v) { openTab(which); }
             });
         }
-        all.addView(tabs, across(14, low ? 9 : 12, 14, low ? 7 : 10));
+        all.addView(tabs, across(14, low ? 4 : 7, 14, low ? 2 : 5));
         all.addView(new MenuLook.Ornament(c));
         title = new MenuLook.Title(c, low ? 17 : 21);
         all.addView(title, across(14, low ? 1 : 6, 14, low ? 2 : 5));

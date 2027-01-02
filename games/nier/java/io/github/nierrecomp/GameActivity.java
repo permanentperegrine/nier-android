@@ -213,8 +213,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private void toggleMenu() {
         if (strip != null || panel != null) closeMenu();
         else {
+            padOpen = MenuLook.pad = true;
             openStrip();
-            padOpen = true;
             Live.takePad(true);
             pad.toStrip();
         }
@@ -337,7 +337,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
 
     private void closeMenu() {
         if (padOpen) Live.takePad(false);
-        padOpen = false;
+        padOpen = MenuLook.pad = false;
         pad.stop();
         closePanel();
         dismiss(strip);

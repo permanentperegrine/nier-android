@@ -21,6 +21,12 @@ final class MenuLook {
     static final int PAPER = SecondScreen.Panel.PAPER, BAR = SecondScreen.Panel.BAR, INK = SecondScreen.Panel.INK,
             PICKED = SecondScreen.Panel.PICKED, FAINT = SecondScreen.Panel.FAINT;
 
+    /**
+     * While the controller works the menu during play (MenuPad): what has the focus looks as what is selected does, in dark grey
+     * between two lines, and nothing else has the lines.
+     */
+    static boolean pad;
+
     private MenuLook() {}
 
     /** Pixels for each dp: larger than the device's own on a tablet, whose screen would be mostly empty else. */
@@ -148,20 +154,12 @@ final class MenuLook {
     static final class Tabs extends LinearLayout {
         static final int TOP = 14, BOTTOM = 10;  // dp above a tab, and between one that is not open and the line
         private static final float SIZE = 13, SMALLEST = 8;
-        private final boolean framed;
         private int fitted = -1;
 
-        Tabs(Context c) { this(c, false); }
-
-        /** @param framed Tab.framed */
-        Tabs(Context c, boolean framed) {
-            super(c);
-            this.framed = framed;
-        }
+        Tabs(Context c) { super(c); }
 
         TextView add(String name) {
-            Tab v = new Tab(getContext(), name);
-            v.framed = framed;
+            TextView v = new Tab(getContext(), name);
             addView(v, new LayoutParams(0, Math.round(56 * unit(getContext()))));
             return v;
         }
@@ -223,6 +221,9 @@ final class MenuLook {
             super(c);
             this.high = high;
             setOrientation(VERTICAL);
+            setPadding(0, Math.round(GAP * unit(c)), 0, Math.round(GAP * unit(c)));  // for the lines around a tab, which are outside it
+            setClipToPadding(false);
+            setClipChildren(false);
         }
 
         TextView add(String name) {
@@ -230,13 +231,13 @@ final class MenuLook {
             boolean first = tabs.size() % ACROSS == 0;
             if (first) {
                 row = new LinearLayout(getContext());
+                row.setClipChildren(false);
                 LayoutParams p = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
                 p.topMargin = tabs.isEmpty() ? 0 : Math.round(GAP * u);
                 addView(row, p);
             }
             Tab v = new Tab(getContext(), name, 0, 0, 22, 2);
             v.setLetterSpacing(0);
-            v.framed = true;
             LayoutParams p = new LayoutParams(0, Math.round(high * u), 1);
             p.leftMargin = first ? 0 : Math.round(GAP * u);
             row.addView(v, p);
@@ -264,7 +265,6 @@ final class MenuLook {
         static final int LEFT = 27, RIGHT = 6;  // dp beside the name; the mark is on the left
         private final Paint fill = new Paint();
         private final float u, above, below, mark;  // the last three in dp
-        boolean framed;  // with the focus: a frame within it, instead of the line above it
 
         Tab(Context c, String name) { this(c, name, Tabs.TOP, Tabs.BOTTOM, LEFT, RIGHT); }
 
@@ -288,13 +288,17 @@ final class MenuLook {
         @Override
         public void setSelected(boolean on) {
             super.setSelected(on);
-            setTextColor(on ? PAPER : INK);
-            invalidate();
+            colours();
         }
 
         @Override
         protected void drawableStateChanged() {
             super.drawableStateChanged();
+            colours();
+        }
+
+        private void colours() {
+            setTextColor(isSelected() || pad && isFocused() ? PAPER : INK);
             invalidate();
         }
 
@@ -306,20 +310,14 @@ final class MenuLook {
 
         @Override
         protected void onDraw(Canvas c) {
-            boolean on = isSelected();
+            boolean at = pad && isFocused(), on = isSelected() || at;
             float top = above * u, bottom = getHeight() - below * u, mid = (top + bottom) / 2, half = Math.min(5, mark * 0.6f) * u;
-            fill.setColor(on ? INK : isPressed() ? PICKED : BAR);
-            c.drawRect(0, top, getWidth(), on ? getHeight() : bottom, fill);
-            if (isFocused() && framed) {
-                fill.setColor(on ? PAPER : INK);
-                fill.setStyle(Paint.Style.STROKE);
-                fill.setStrokeWidth(1.5f * u);
-                float in = 2.75f * u;
-                c.drawRect(in, top + in, getWidth() - in, bottom - in, fill);
-                fill.setStyle(Paint.Style.FILL);
-            } else if (isFocused()) {
+            fill.setColor(at ? PICKED : on ? INK : isPressed() ? PICKED : BAR);
+            c.drawRect(0, top, getWidth(), on && !at ? getHeight() : bottom, fill);
+            if (isFocused()) {
                 fill.setColor(INK);
                 c.drawRect(0, top - 4.5f * u, getWidth(), top - 3 * u, fill);
+                if (at) c.drawRect(0, bottom + 3 * u, getWidth(), bottom + 4.5f * u, fill);
             }
             fill.setColor(on ? PAPER : INK);
             c.drawRect(mark * u, mid - half, mark * u + 2 * half, mid + half, fill);
@@ -499,6 +497,8 @@ final class MenuLook {
         }
 
         private int back() {
+            if (pad && isFocused()) return isPressed() ? INK : PICKED;
+            if (pad && kind == ROW && !isPressed()) return BAR;  // also the one whose choices are shown below it
             if (kind == HEAD) return isFocused() || isPressed() ? BAR : 0;
             if (kind == STRONG) return isPressed() ? PICKED : INK;
             if (isPressed()) return INK;
@@ -524,7 +524,7 @@ final class MenuLook {
             fill.setColor(back);
             if (back != 0) c.drawRect(0, top, w, bottom, fill);
             // Framed: the setting that the choices are of, and with a gamepad what it is on. Activated: framed at any time.
-            if (isFocused() || kind == ROW && isSelected() && (isInTouchMode() || isActivated())) {
+            if (isFocused() || !pad && kind == ROW && isSelected() && (isInTouchMode() || isActivated())) {
                 fill.setColor(INK);
                 c.drawRect(0, 0.5f * u, w, 1.9f * u, fill);
                 c.drawRect(0, getHeight() - 1.9f * u, w, getHeight() - 0.5f * u, fill);
