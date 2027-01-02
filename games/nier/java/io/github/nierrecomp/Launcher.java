@@ -452,6 +452,12 @@ public class Launcher extends Activity {
      */
     static boolean adreno() { return new File("/dev/kgsl-3d0").exists(); }
 
+    /** An Arm Mali GPU on Arm's kernel driver (Pixel from the 6 on, Dimensity, Exynos before Xclipse), which MaliSX2 needs. */
+    private static boolean mali() { return new File("/dev/mali0").exists(); }
+
+    /** The GPUs that there are custom drivers for. */
+    private static boolean takesDriver() { return adreno() || mali(); }
+
     /** Every setting, each at its default; for the menu during play too (GameMenu). */
     static List<Option> allOptions() {
         List<Option> options = new ArrayList<>();
@@ -1036,7 +1042,7 @@ public class Launcher extends Activity {
             items.add(new FileAction(t("Juego base (.xci / .nsp / .nsz)", "Base game (.xci / .nsp / .nsz)"), PICK_BASE));
             items.add(new FileAction(t("Claves (prod.keys)", "Keys (prod.keys)"), PICK_KEYS));
             items.add(new FileAction(t("Actualización 1.0.3 (.nsp / .nsz)", "Update 1.0.3 (.nsp / .nsz)"), PICK_UPDATE));
-            if (adreno()) items.add(new Driver());
+            if (takesDriver()) items.add(new Driver());
             addStorage();
             items.add(new Action(t("Qué hay dentro de tus archivos", "What's inside your files"), t("Ver", "Show"), new Runnable() {
                 @Override
@@ -1080,7 +1086,7 @@ public class Launcher extends Activity {
                 @Override
                 void turn() { advancedOpen = !advancedOpen; }
             });
-            if (!adreno()) items.add(new Driver() {  // only says that there is none to import
+            if (!takesDriver()) items.add(new Driver() {  // only says that there is none to import
                 @Override
                 boolean shown() { return advancedOpen; }
             });
@@ -1302,28 +1308,20 @@ public class Launcher extends Activity {
         super.onBackPressed();
     }
 
-    /** The GPU driver (libadrenotools): which one, what is recommended, and a file in. Turnip is only for Adreno GPUs. */
+    /** The GPU driver (libadrenotools): which one, what is recommended, and a file in. Turnip is for Adreno GPUs, MaliSX2 for Mali. */
     private class Driver extends Item {
         @Override
         String name() { return driverLabel(); }
 
         @Override
-        String value() { return adreno() ? t("Importar driver", "Import driver") : ""; }
+        String value() { return takesDriver() ? t("Importar driver", "Import driver") : ""; }
 
         @Override
         void side() {
             if (!ownDriver()) note(driverAdvice());
-            if (!adreno()) return;
-            if (testedGpu() && !ownDriver()) offer(t("Descargar PurpleVK", "Get PurpleVK"), new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PURPLE_VK)));
-                    } catch (android.content.ActivityNotFoundException e) {
-                        tell("PurpleVK", PURPLE_VK);
-                    }
-                }
-            });
+            if (!takesDriver()) return;
+            if (testedGpu() && !ownDriver()) offerPage(t("Descargar PurpleVK", "Get PurpleVK"), "PurpleVK", PURPLE_VK);
+            if (!adreno() && !ownDriver()) offerPage(t("Descargar MaliSX2", "Get MaliSX2"), "MaliSX2", MALISX2);
             offer(t("Importar driver", "Import driver"), new Runnable() {
                 @Override
                 public void run() { pick(PICK_DRIVER, "*/*", false); }
@@ -1331,6 +1329,19 @@ public class Launcher extends Activity {
             if (ownDriver()) offer(t("Quitar", "Remove"), new Runnable() {
                 @Override
                 public void run() { removeDriver(); }
+            });
+        }
+
+        private void offerPage(String label, final String driver, final String page) {
+            offer(label, new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page)));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        tell(driver, page);
+                    }
+                }
             });
         }
     }
@@ -1548,6 +1559,7 @@ public class Launcher extends Activity {
     }
 
     private static final String PURPLE_VK = "https://github.com/MrPurple666/purple-turnip/releases";
+    private static final String MALISX2 = "https://github.com/bmdhacks/malisx2/releases";
 
     /** Each option at what config.txt's lines say; without a line it stays as it is. */
     static void pickAll(List<Option> options, Map<String, String> config) {
@@ -1979,17 +1991,23 @@ public class Launcher extends Activity {
     private boolean testedGpu() { return adreno() && ThorSettings.adreno740(Build.BOARD, soc()); }
 
     private String driverAdvice() {
-        return !adreno() ? t("Los drivers propios son solo para GPU Adreno. En esta GPU no se ha probado.",
-                "Custom drivers are only for Adreno GPUs. Not tested on this GPU.")
+        return !takesDriver() ? t("Solo hay drivers propios para GPU Adreno y Mali, no para esta.",
+                "There are custom drivers only for Adreno and Mali GPUs, not for this one.")
+                : !adreno() ? t("Experimental: MaliSX2, un driver para GPU Mali (un .zip). El juego aún no se ha probado con él: puede ir mejor o peor que con el del sistema, o no arrancar.",
+                "Experimental: MaliSX2, a driver for Mali GPUs (a .zip). The game has not been tested with it yet: it may run better or worse than with the system's, or not start.")
                 : testedGpu() ? t("Recomendado para tu GPU (Adreno 740): PurpleVK, un driver Turnip. Es con el que más se ha probado el juego. El del sistema también funciona.",
                 "Recommended for your GPU (Adreno 740): PurpleVK, a Turnip driver. The game was tested most with it. The system's driver works too.")
                 : t("Recomendado si la imagen se ve mal o el juego se cierra: un driver Turnip hecho para tu GPU Adreno (un .zip).",
                 "Recommended if the picture looks wrong or the game closes: a Turnip driver made for your Adreno GPU (a .zip).");
     }
 
-    void removeDriver() {
-        File[] files = driverDir().listFiles();
+    private static void empty(File dir) {
+        File[] files = dir.listFiles();
         if (files != null) for (File f : files) f.delete();
+    }
+
+    void removeDriver() {
+        empty(driverDir());
         update();
         Toast.makeText(this, t("Driver del sistema activado", "System driver restored"), Toast.LENGTH_LONG).show();
     }
@@ -2011,9 +2029,9 @@ public class Launcher extends Activity {
     void importDriver(Uri uri) {
         try {
             String picked = displayName(uri);
-            File dir = driverDir();
-            File[] old = dir.listFiles();
-            if (old != null) for (File f : old) f.delete();
+            File dir = new File(getFilesDir(), "gpu_driver_new");  // the one in use stays until this one is found good
+            dir.mkdirs();
+            empty(dir);
             String libName = null;
             if (zip(uri)) {  // by what is in it: a driver package can have another ending (.adpkg)
                 String soEntry = null, wanted = null;
@@ -2045,9 +2063,24 @@ public class Launcher extends Activity {
                 }
             }
             if (libName == null) throw new java.io.IOException(t("No hay ningun .so dentro", "No .so file inside"));
+            DriverFile driver;
+            try (InputStream in = new java.io.FileInputStream(new File(dir, libName))) {
+                driver = DriverFile.read(in);
+            }
+            String refused = driver.forAnotherGpu(!adreno()) ? t("Este driver es para otro tipo de GPU.", "This driver is for another kind of GPU.")
+                    : "Google".equals(Build.MANUFACTURER) && driver.restartsPixels()
+                    ? Lang.f("MaliSX2 %s hace que los Pixel se reinicien. Descarga la versión %s o una más nueva.",
+                    "MaliSX2 %s makes Pixel phones restart. Get version %s or a newer one.", driver.malisx2(), DriverFile.PIXEL_SAFE) : null;
+            if (refused != null) {
+                empty(dir);
+                throw new java.io.IOException(refused);
+            }
             try (FileWriter w = new FileWriter(new File(dir, "active.txt"))) {
                 w.write(libName + "\n");
             }
+            File used = driverDir();
+            empty(used);
+            if (!used.delete() || !dir.renameTo(used)) throw new java.io.IOException(t("No se pudo guardar", "Could not be saved"));
             update();
             new AlertDialog.Builder(this)
                     .setTitle(t("Driver importado", "Driver imported"))

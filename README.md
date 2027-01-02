@@ -58,8 +58,9 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
 5. On an AYN Thor with the Snapdragon 8 Gen 2, the speed settings are turned on by themselves (from 1.0.1 on). On a similar device, or with 1.0.0, set **Performance → Speed settings** to "AYN Thor and similar".
-6. Optional, on an Adreno GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
+6. Optional, on an Adreno or Mali GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
    app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
+   On a Mali GPU it takes [MaliSX2](https://github.com/bmdhacks/malisx2/releases) (experimental, not tested with the game yet). On a Pixel use 0.7.3 or newer: older ones make the phone restart.
 7. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
 **Coming from the original port?** Both apps can be installed side by side and use the same `NieR Automata` folder, so the
@@ -112,7 +113,7 @@ Then copy `private\nier\exefs`, `private\nier\extract\romfs` and `private\nier\s
 Resolution (360p to 1080p), fullscreen (stretch), graphics (texture detail), 30 or 60 fps, shadows, minimum dynamic
 resolution, bloom (experimental), FPS counter, touch controls (size, opacity, a layout editor with L3/R3), touch stick
 and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle language, mods (install a `.zip` with a
-`romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
+`romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip for Adreno, MaliSX2 for Mali), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
 **Automatic backups** (in **Saves and mods**): each time you save in the game, the app makes a copy of your saves, and keeps the last 10. Choose
@@ -149,7 +150,9 @@ device's own performance mode where it can be read. The test **General** is ther
 | Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
 | Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → GPU driver → Import driver**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
-| Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
+| Mali-G715 (Tensor G4, Pixel 9a) with the system's driver | **Tried briefly**: 15 to 22 fps in the City Ruins at 720p |
+| Other Mali and Immortalis (Dimensity, Tensor, Exynos) | **Unknown.** The original port has fixes for them. A custom driver, MaliSX2, can be imported, but was not tested with the game |
+| Xclipse (Exynos) | **Unknown.** The original port has fixes for it, this fork was never tried there. There are no custom drivers for it |
 
 ## Speed
 
