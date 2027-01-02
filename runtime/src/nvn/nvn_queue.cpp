@@ -659,8 +659,6 @@ void pace_present(int interval) {
     const int cap = perf_frame_cap();
     if (cap) period = std::max<uint64_t>(period, 1'000'000'000ull / uint64_t(cap));
     even_pacing_period(period);
-    static const bool cap30 = std::getenv("NX_FPS_CAP") && std::atoi(std::getenv("NX_FPS_CAP")) > 0 &&
-                              std::atoi(std::getenv("NX_FPS_CAP")) <= 30;
     // NX_FRAME_GEN: two pictures for each frame.
     static bool told_twice = false;
     if (const bool twice = live(Live::FrameGen) != 0; twice != told_twice) {
@@ -668,10 +666,15 @@ void pace_present(int interval) {
         told_twice = twice;
     }
     static int told = -1;
-    if (cap != told) {  // the time a frame's work may take; a game that falls back to 30 by itself is still pushed to 60
+    if (cap != told) {
         if ((cap || told > 0) && !told_twice) plat::display_rate_for(cap ? cap : 60);
-        plat::perf_hint_target(cap ? 1'000'000'000 / cap : cap30 ? 33'333'333 : 16'666'667);
         told = cap;
+    }
+    // The time a frame's work may take; a game that falls back to 30 by itself is still pushed to 60.
+    static int hinted = 0;
+    if (const int fps = cap ? cap : live(Live::FpsCap) > 0 && live_thirty() ? 30 : 60; fps != hinted) {
+        plat::perf_hint_target(1'000'000'000 / fps);
+        hinted = fps;
     }
     next = (next > now || now - next < period ? next : now) + period;
 }

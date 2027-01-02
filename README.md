@@ -128,7 +128,7 @@ mods, the GPU driver or the game's files, press **Open the launcher** in the men
 During play, press **Back** or **swipe down from the top edge of the screen** for a strip with two tabs, **Achievements** and **Settings**. When Back
 opened it, the controller works the menu instead of the game until it closes: the d-pad or left stick moves, A chooses, B goes back,
 L and R change the tab, and ZL and ZR change the page of the settings.
-A **swipe in from the right edge** goes straight to the settings. They open in a panel at the side of the game's screen, while the game goes on. It has the launcher's tabs, and a first one, **Quick**, with what is changed most during play. Touch a setting to see its choices. In each tab, those that change at once come first,
+A **swipe in from the right edge** goes straight to the settings. They open in a panel at the side of the game's screen, while the game goes on. It has the launcher's tabs, and a first one, **Quick**, with the performance mode, the frame rate and frame generation; **Performance** has these too, and upscaling, shadows and the fps counter. Touch a setting to see its choices. In each tab, those that change at once come first,
 the others are below "From the next start of the game". The logs can be exported to Download from **Game and app**. If your
 controller has no minus button, set **Back button in the game** to **Minus button**: Back then opens the game's shortcut menu, and the
 two swipes still work.
@@ -146,7 +146,7 @@ up and down switch the camera between three distances, near, normal and far, and
 | Smoothest | always 50% of 1080p |
 | Full 1080p | 1080p, never lowered |
 
-**Frame rate**, right below it, is a choice of its own that no mode changes: 30 (from the start), 40, or 60 (from the start on an AYN Thor). On a Thor 40 fps takes nearly a third less power than 60.
+**Frame rate**, right below it, is a choice of its own that no mode changes, and it changes at once during play: 30 (from the start), 40, or 60 (from the start on an AYN Thor). On a Thor 40 fps takes nearly a third less power than 60.
 
 **Frame generation** (experimental, off by default), below that, makes motion look smoother: it draws an extra picture between every two of the game's, so that 60 fps looks like 120, and 30 like 60. It needs the screen at 120 Hz and uses more battery, controls react slightly later, and it pauses by itself in the most demanding places. No mode turns it on or off.
 

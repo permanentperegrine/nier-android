@@ -38,8 +38,10 @@ int main() {
     live_ask("NX_HOLD_FPS", "75"), live_take();
     check(live(Live::HoldFps) == 1, "an older value of it");
     check(live_ask("NX_REPLAY_THREAD", "1") == LiveAnswer::Restart, "not one of them");
-    check(live_ask("NX_FPS_CAP", "40") == LiveAnswer::Taken && live_ask("NX_FPS_CAP", "30") == LiveAnswer::Restart, "30 fps is a mode of the game");
-    check(live_asked(Live::FpsCap) == 40, "a refused one changes nothing");
-    check(live_ask("NX_PERF_TEST", "2") == LiveAnswer::Taken, "the power test, from 60 fps");
+    check(!live_thirty() && live_ask("NX_FPS_CAP", "30") == LiveAnswer::Taken && !live_thirty(), "60 fps until it is taken");
+    check(live_take().size() == 1 && live_thirty(), "30 fps, a mode of the game, during play");
+    check(live_ask("NX_PERF_TEST", "2") == LiveAnswer::Taken && live_take().size() == 1 && !live_thirty(), "the power test paces 60, from 30 too");
+    live_ask("NX_PERF_TEST", "0"), live_take();
+    check(live_thirty() && live_ask("NX_FPS_CAP", "40") == LiveAnswer::Taken && live_take().size() == 1 && !live_thirty(), "and out of 30");
     std::puts("ok");
 }

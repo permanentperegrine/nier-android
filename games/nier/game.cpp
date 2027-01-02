@@ -18,6 +18,7 @@
 #include "lighting.h"
 #include "platform.h"
 #include "nvn/nvn_bloom.h"
+#include "nvn/nvn_live_settings.h"
 
 namespace nx::nvn {
 int perf_min_scale();  // nvn_perf_test.cpp
@@ -48,8 +49,8 @@ void fputs_logged(CPU& c) {
 // engine's vsync-mode setter main+9bf1d0 with 1. That setter writes the presenter's mode (*(main+0x12c1c48) + 0x504),
 // which the per-frame present (main+9baa54) applies when it changes: 0 = present interval 1 (60 fps), 1 = interval 2
 // (30 fps, the Switch's), through nvnWindowSetPresentInterval. Both calls go through the function table (main
-// recompiled with --hookable 9bf1d0,8fc7a8) and are hooked here. NX_NIER_FPS=30|60 (default: NX_FPS_CAP, the
-// launcher's, else 30).
+// recompiled with --hookable 9bf1d0,8fc7a8) and are hooked here. NX_FPS_CAP, the launcher's (else 30), also when it changes
+// during play: the present compares the mode with the applied one every time, and nothing else reads it. NX_NIER_FPS=30|60: held.
 uint64_t g_vsync_setter = 0, g_update = 0, g_main = 0;
 uint64_t g_presenter_offset = 0;
 uint64_t g_floor_slot_offset = 0;
@@ -65,20 +66,19 @@ uint64_t decode_adrp_ldr(uint64_t off, uint32_t adrp, uint32_t ldr) {
 }
 
 int target_fps() {
-    static const int fps = [] {
+    static const int held = [] {
         const char* e = std::getenv("NX_NIER_FPS");
-        if (!e) e = std::getenv("NX_FPS_CAP");
-        // A cap between the two (40): every vsync asked for, the frames held apart by the runtime (nvn_queue.cpp). The
-        // power test (NX_PERF_TEST=2) goes through several of them.
-        const char* test = std::getenv("NX_PERF_TEST");
-        return (e && std::atoi(e) > 30) || (test && test[0] == '2') ? 60 : 30;
+        return !e ? 0 : std::atoi(e) > 30 ? 60 : 30;
     }();
-    return fps;
+    // A cap between the two (40): every vsync asked for, the frames held apart by the runtime (nvn_queue.cpp). The
+    // power test (NX_PERF_TEST=2) goes through several of them.
+    return held ? held : nvn::live_thirty() ? 30 : 60;
 }
 
 void vsync_hook(CPU& c) {
     const uint32_t asked = uint32_t(c.x[0]);
-    c.x[0] = target_fps() >= 60 ? 0 : 1;
+    const int fps = target_fps();
+    c.x[0] = fps >= 60 ? 0 : 1;
     call(c, g_vsync_setter);
     // The presenter starts with mode and applied mode 0 (zeroed memory) while the window was made with the device's
     // interval (+0x9c160, 2): asking 0 from the first frame changed nothing it could see. When the device's interval is
@@ -86,13 +86,13 @@ void vsync_hook(CPU& c) {
     const uint64_t presenter = g_presenter_offset ? ld<uint64_t>(g_main + g_presenter_offset) : 0;
     if (presenter) {
         const uint64_t device = ld<uint64_t>(presenter);
-        const uint32_t want = target_fps() >= 60 ? 1 : 2;
+        const uint32_t want = fps >= 60 ? 1 : 2;
         if (device && ld<uint32_t>(device + 0x9c160) != want) st<uint32_t>(presenter + 0x508, 0xFFFFFFFFu);
     }
     static int traced = 0;
     if (std::getenv("NX_NIER_TRACE_VSYNC") && traced++ < 12) {
         log("nier: vsync mode asked %u, set %u (returned %u): presenter %llx mode %u applied %u", asked,
-            target_fps() >= 60 ? 0u : 1u, uint32_t(c.x[0]), (unsigned long long)presenter,
+            fps >= 60 ? 0u : 1u, uint32_t(c.x[0]), (unsigned long long)presenter,
             presenter ? ld<uint32_t>(presenter + 0x504) : 0, presenter ? ld<uint32_t>(presenter + 0x508) : 0);
     }
 }

@@ -55,9 +55,8 @@ HoldRate g_hold;
 double g_frame_ns = 0;  // EMA of the time from one replayed submit's end to the next's
 
 double wanted_ms() {
-    const bool sixty = live(Live::FpsCap) > 30;
     const int cap = perf_frame_cap();  // 0 at 30 and at 60: held by the present interval
-    return 1000.0 / (cap > 0 ? cap : sixty ? 60 : 30);
+    return 1000.0 / (cap > 0 ? cap : live_thirty() ? 30 : 60);
 }
 
 bool profile_on() {

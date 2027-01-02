@@ -34,9 +34,12 @@ final class GameMenu extends FrameLayout {
     private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
-    private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", PerformanceModes.KEY, "NX_FPS_CAP", "NX_FRAME_GEN",
-            "NX_UPSCALE", "NX_SHADOWS", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
-    private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, Launcher.PERFORMANCE, Launcher.CONTROLS,
+    private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", PerformanceModes.KEY, "NX_FPS_CAP",
+            Launcher.FRAME_GEN);
+    // Here with those of the picture that cost speed and show it; the launcher has them under Picture.
+    private static final Launcher.Category PERFORMANCE = new Launcher.Category(Launcher.PERFORMANCE.es, Launcher.PERFORMANCE.en,
+            PerformanceModes.KEY, "NX_FPS_CAP", Launcher.FRAME_GEN, "NX_UPSCALE", "NX_SHADOWS", "NX_SHOW_FPS");
+    private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, PERFORMANCE, Launcher.CONTROLS,
             Launcher.SECOND_SCREEN, Launcher.GAME};
     static final float WIDE = 372;
     private static final float LOW = 450;  // dp: WIDE is the panel, LOW a screen that has less room than others
@@ -191,9 +194,7 @@ final class GameMenu extends FrameLayout {
         options.remove(test);  // it has a place of its own here
         Launcher.Category c = TABS[tab];
         List<Launcher.Option> mine = c.of(options);
-        if (c == QUICK && !secondScreen())
-            for (Launcher.Option o : c.of(options)) if (o.key.equals("NX_HIDE_MINIMAP")) mine.remove(o);
-        if (c == Launcher.PERFORMANCE)
+        if (c == QUICK || c == PERFORMANCE)
             for (Launcher.Option o : mine) {
                 setting(o);
                 String note = o.key.equals(Launcher.FRAME_GEN) ? Launcher.frameNote() : o.key.equals(PerformanceModes.KEY) ? Launcher.modeNote() : null;
@@ -204,18 +205,13 @@ final class GameMenu extends FrameLayout {
             tests();
             export();
         }
-        if (c == Launcher.PERFORMANCE) fold(Launcher.ADVANCED, options);
+        if (c == PERFORMANCE) fold(Launcher.ADVANCED, options);
         if (c == Launcher.GAME) {
             if (developer) fold(Launcher.DEVELOPERS, options);
             else export();
             list.addView(MenuLook.text(getContext(), t("Las partidas, los mods, el driver de GPU, los archivos del juego y la posición de los controles están en el lanzador.",
                     "Saves, mods, the GPU driver, the game's files and the position of the controls are in the launcher."), 12, INK), across(0, 8, 0, 4));
         }
-    }
-
-    private boolean secondScreen() {
-        android.hardware.display.DisplayManager m = (android.hardware.display.DisplayManager) getContext().getSystemService(Context.DISPLAY_SERVICE);
-        return m != null && m.getDisplays().length > 1;
     }
 
     // Those that change at once, then the others.
@@ -362,9 +358,7 @@ final class GameMenu extends FrameLayout {
 
     private void pickTest(int mode) {
         int answer = Live.set(TEST, String.valueOf(mode));
-        showTest(Live.testMode(), answer == Live.NOW ? "" : answer == Live.LATER
-                ? t("El juego aún está arrancando.", "The game is still starting.")
-                : t("Esta prueba necesita que el juego arranque a 40 o 60 fps.", "This test needs the game to be started at 40 or 60 fps."));
+        showTest(Live.testMode(), answer == Live.NOW ? "" : t("El juego aún está arrancando.", "The game is still starting."));
     }
 
     private void showTest(int on, String problem) {
