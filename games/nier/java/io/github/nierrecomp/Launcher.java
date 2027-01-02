@@ -2207,6 +2207,37 @@ public class Launcher extends Activity {
         }
     }
 
+    /** Every setting as config.txt has it, and beside those that a new player would not have on this device what it is then. */
+    private static void settingLines(StringBuilder sb) {
+        try {
+            Map<String, String> config = readConfig(new File(dataDir(), "config.txt")), fresh = new LinkedHashMap<>();
+            List<Option> options = allOptions();
+            for (Option o : options) fresh.put(o.key, o.values[o.normal]);
+            boolean thor = ThorSettings.fits(Build.MANUFACTURER, Build.MODEL, Build.BOARD, soc());
+            if (thor) for (String[] s : ThorSettings.ALL) fresh.put(s[0], s[1]);
+            fresh.put(PerformanceModes.KEY, PerformanceModes.of(fresh));
+            pickAll(options, config);
+            showMode(options);
+            sb.append("\n=== settings (a new player's on this device").append(thor ? ", an AYN Thor," : "").append(" where they differ) ===\n");
+            for (Option o : options) {
+                String now = o.values[o.pick], was = config.get(o.key);
+                sb.append(o.key).append('=').append(now);
+                if (was != null && !was.equals(now) && !o.key.equals(PerformanceModes.KEY)) sb.append("  (the file has ").append(shown(was)).append(')');
+                if (!now.equals(fresh.get(o.key))) sb.append("  <- new: ").append(fresh.get(o.key));
+                sb.append('\n');
+                config.remove(o.key);
+            }
+            // Lines of older builds, or written by hand. Only the port's own: what else is there need not be anyone's business.
+            for (Map.Entry<String, String> e : config.entrySet())
+                if (e.getKey().matches("NX_\\w+|\\w+_DECIDED")) sb.append("also there: ").append(e.getKey()).append('=').append(shown(e.getValue())).append('\n');
+        } catch (RuntimeException e) {
+            sb.append("settings: ").append(e).append('\n');
+        }
+    }
+
+    /** A value for the log, but no path or longer text. */
+    private static String shown(String value) { return value.matches("[\\w.,:;+-]{0,40}") ? value : "(not shown)"; }
+
     /** Writes the logs to a file of this name in Download; from the menu during play too (GameMenu), on any thread. */
     static File writeLogs(Context c, String name) throws java.io.IOException {
         File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
@@ -2223,6 +2254,7 @@ public class Launcher extends Activity {
         sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Date: ").append(new java.util.Date()).append('\n');
         storageLines(c, sb);
+        settingLines(sb);
         for (String part : new String[] {"nx.log", "nx.log.prev"}) {
             File log = new File(dataDir(), part);
             String marks = log.canRead() ? LogMarks.of(log, LOG_TAIL) : "";
