@@ -12,7 +12,7 @@ import java.util.Map;
  */
 final class PerformanceModes {
     static final String KEY = "PERFORMANCE_MODE", OWN = "own", STANDARD = "standard", BATTERY = "battery", BALANCED = "balanced",
-            SMOOTH = "smooth", PICTURE = "picture";
+            SMOOTH = "smooth", FULL = "full", PICTURE = "picture";
 
     /** What they set. The first four differ between them; the others are how the port gets its work done faster, on in all but STANDARD. */
     static final List<String> KEYS = Arrays.asList("RESOLUTION", "NX_FPS_CAP", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS", "NX_SHOW_LESS",
@@ -29,6 +29,8 @@ final class PerformanceModes {
         ALL.put(BALANCED, mode("1080p", "60", "0.7", "2", "0", "2", "1", "1", "2", "1", "1"));
         // Half the pixels: 1.7 ms of the GPU's time at the same clock. NX_SHOW_LESS: late frames while running went from 8% to 2%.
         ALL.put(SMOOTH, mode("1080p", "60", "0.5", "2", "1", "2", "1", "1", "2", "1", "1"));
+        // As BALANCED, with every pixel: a minimum of 100% is the full resolution all the time (nvn_gpu_busy.cpp), so nothing is left to hold.
+        ALL.put(FULL, mode("1080p", "60", "1", "0", "0", "2", "1", "1", "2", "1", "1"));
         // The time of 30 fps, for the game's own resolution.
         ALL.put(PICTURE, mode("1080p", "30", "0.8333", "0", "0", "2", "1", "1", "2", "1", "1"));
     }

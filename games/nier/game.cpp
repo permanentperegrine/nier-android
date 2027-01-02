@@ -107,6 +107,7 @@ void vsync_hook(CPU& c) {
 // 0.8333 (0.4 with a config flag) or the game's own override if lower (the float at *(main+0x12c7430), 1 unless the
 // game sets it: main+9bf670). At 720p that floor was 1056x594 and the Adreno 610 stays there. NX_NIER_MIN_SCALE
 // (0.3..1, default 0.6) is written into the override every frame: on a GPU that keeps up nothing changes.
+// 1 cannot do it here, as only a lower one counts: nvn_gpu_busy.cpp then tells the engine short times, which keep the scale at 1.
 void resolution_floor() {
     const float floor = [] {
         return float(nvn::perf_min_scale()) / 10000;

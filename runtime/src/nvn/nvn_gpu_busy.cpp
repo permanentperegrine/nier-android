@@ -16,6 +16,7 @@
 // raises it under 30, which holds 30 fps. With this the times it is told are stretched, so that those two bounds lie just
 // under a frame's length at the wanted rate instead (60, or NX_FPS_CAP): 14.5 and 15.5 ms at 60 (nvn_hold_rate.h).
 // NX_HOLD_FPS=2: it stays at its floor, so that what a cheaper frame saves is not spent on more pixels (stretch_to_floor).
+// NX_NIER_MIN_SCALE=1: always the full resolution (kFullTold).
 //
 // NieR is handed the time itself where its rule could be hooked (gpu_told_ms, games/nier/game.cpp): through the timestamps it also gets
 // the replay's ups and downs, and its rule looks at the difference of two frames.
@@ -166,7 +167,8 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
         const double gpu = g_feed_gpu_ns / 1e6;
         // A made-up picture's share, and what FramegenBudget wants to see free besides; also while it is paused, or it never came back.
         const double made = live(Live::FrameGen) ? framegen_gpu_ms() : 0, reserve = made > 0 ? made + 2 : 0;
-        const double told = perf_hold_floor() ? gpu * stretch_to_floor(gpu)
+        const double told = perf_min_scale() >= kFullScale ? kFullTold
+                            : perf_hold_floor() ? gpu * stretch_to_floor(gpu)
                             : perf_hold_fps() ? g_hold.told(gpu, g_feed_replay_ns / 1e6, g_frame_ns / 1e6, wanted_ms(), reserve)
                                               : gpu * kStretchOff;
         g_told_ms.store(told, std::memory_order_relaxed), g_stretch.store(told / gpu, std::memory_order_relaxed);

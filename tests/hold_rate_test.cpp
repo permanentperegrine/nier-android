@@ -118,6 +118,13 @@ int main() {
         return Seen{e.scale, e.scale, e.scale, 60, 12, 0};
     }());
     check(s.scale < 0.701, "NX_HOLD_FPS=2 stays there");
+    s = show("a floor of 100%", [] {
+        Engine e;
+        e.scale = 0.5f;
+        for (int k = 0; k < 60; k++) e.frame(float(kFullTold), 0.8333f);
+        return Seen{e.scale, e.scale, e.scale, 60, 20, 0};
+    }());
+    check(s.scale > 0.999, "the full resolution within a second, from 50%, and it stays");
     std::printf(g_failed ? "%d failed\n" : "all ok\n", g_failed);
     return g_failed != 0;
 }

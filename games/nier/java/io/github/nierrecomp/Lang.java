@@ -155,6 +155,15 @@ final class Lang {
                 "가장 부드럽게 (60 fps, 3D 50%, 화면은 흐릿하지만 프레임 저하 감소)",
                 "最流畅（60 fps，3D 为 50%；画面较柔和，掉帧更少）",
                 "最流暢（60 fps，3D 為 50%；畫面較柔和，掉幀更少）");
+        put("Full 1080p (60 fps, 3D always at 100%; sharper, more power and more dips)",
+                "1080p complet (60 fps, 3D toujours à 100 % ; plus net, plus de consommation et de chutes)",
+                "Volles 1080p (60 fps, 3D immer mit 100 %; schärfer, mehr Verbrauch und mehr Einbrüche)",
+                "1080p pieno (60 fps, 3D sempre al 100%; più nitido, più consumo e più cali)",
+                "1080p completo (60 fps, 3D sempre a 100%; mais nítido, mais consumo e mais quedas)",
+                "フル1080p（60 fps、3Dは常に100%、より鮮明だが消費電力と落ち込みが増える）",
+                "풀 1080p (60 fps, 3D 항상 100%, 더 선명하지만 전력 소모와 프레임 저하 증가)",
+                "完整 1080p（60 fps，3D 始终为 100%；更清晰，但更耗电、掉帧更多）",
+                "完整 1080p（60 fps，3D 一律為 100%；更清晰，但更耗電、掉幀更多）");
         put("Best picture (30 fps, 3D at up to full 1080p)",
                 "Meilleure image (30 fps, 3D jusqu'au 1080p complet)",
                 "Bestes Bild (30 fps, 3D bis zu vollem 1080p)",
@@ -632,6 +641,7 @@ final class Lang {
         put("40 fps (experimental)", "40 fps (expérimental)", "40 fps (experimentell)", "40 fps (sperimentale)", "40 fps (experimental)", "40 fps（実験的）", "40 fps (실험적)", "40 fps（实验性）", "40 fps（實驗性）");
         put("50% (smoother)", "50 % (plus fluide)", "50 % (flüssiger)", "50% (più fluido)", "50% (mais fluido)", "50%（より滑らか）", "50% (더 부드러움)", "50%（更流畅）", "50%（更流暢）");
         put("64 MB (4-6 GB devices)", "64 Mo (appareils de 4 à 6 Go)", "64 MB (Geräte mit 4-6 GB)", "64 MB (dispositivi da 4-6 GB)", "64 MB (aparelhos de 4 a 6 GB)", "64 MB（4～6 GBの端末）", "64 MB (4~6 GB 기기)", "64 MB（4-6 GB 设备）", "64 MB（4-6 GB 裝置）");
+        put("100% (always full)", "100 % (toujours complète)", "100 % (immer voll)", "100% (sempre piena)", "100% (sempre completa)", "100%（常にフル）", "100% (항상 최대)", "100%（始终完整）", "100%（一律完整）");
         put("83% (the game's)", "83 % (celle du jeu)", "83 % (die des Spiels)", "83% (quella del gioco)", "83% (a do jogo)", "83%（ゲーム本来の値）", "83% (게임 기본값)", "83%（游戏原本的值）", "83%（遊戲原本的值）");
         put("Always at the minimum dynamic resolution (less power)", "Toujours à la résolution dynamique minimale (moins de consommation)", "Immer mit der minimalen dynamischen Auflösung (weniger Verbrauch)", "Sempre alla risoluzione dinamica minima (meno consumo)", "Sempre na resolução dinâmica mínima (menos consumo)", "常に最低動的解像度（省電力）", "항상 최소 동적 해상도 (전력 절약)", "始终使用最低动态分辨率（更省电）", "一律使用最低動態解析度（更省電）");
         put("Ambient light fix", "Correction de la lumière ambiante", "Korrektur des Umgebungslichts", "Correzione della luce ambientale", "Correção da luz ambiente", "環境光の修正", "주변광 수정", "环境光修正", "環境光修正");
