@@ -57,7 +57,7 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
-5. On an AYN Thor with the Snapdragon 8 Gen 2, the speed settings are turned on by themselves (from 1.0.1 on). On a similar device, or with 1.0.0, set **Performance → Speed settings** to "AYN Thor and similar".
+5. On an AYN Thor with the Snapdragon 8 Gen 2, the right performance mode is turned on by itself (from 1.0.1 on). On a similar device, set **Performance → Performance mode** to "Balanced" (up to 1.1: **Speed settings** to "AYN Thor and similar").
 6. Optional, on an Adreno GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
    app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
 7. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
@@ -131,7 +131,19 @@ two swipes still work.
 **D-pad while you play** (in **Controls**, off by default) gives the d-pad other uses, for those who have its shortcuts on the second screen:
 up brings the camera closer, down moves it further away, and right keeps the pod firing until you press it again. In menus the d-pad works as always.
 
-The performance tests are hidden. **Debug**, under **Game and app** in the launcher and in the settings during play, shows them; during play they and **Export logs** are then in the tab **Quick**. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
+**Performance mode** sets the resolution, the frame rate and what makes the port faster together:
+
+| Mode | Frame rate | 3D picture |
+|---|---|---|
+| Standard (from the start; the safest on any device) | 30 | 720p, lowered to 60% when the GPU is behind |
+| Battery saver | 40 | 60% of 1080p |
+| Balanced (from the start on an AYN Thor) | 60 | 70% of 1080p |
+| Smoothest | 60 | 50% of 1080p |
+| Best picture | 30 | 1080p, lowered to 83% when the GPU is behind |
+
+Each of these settings is also there by itself, under **Performance → Advanced performance**, and the resolution under **Picture**. With another mixture the mode says "Your own settings".
+
+The performance tests and the settings that are not needed to play are hidden. **Developer options**, under **Game and app** in the launcher and in the settings during play, shows them; during play the tests and **Export logs** are then in the tab **Quick**. Hidden again, all of them go back to normal. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the
 device's own performance mode where it can be read. The test **General** is there only for this: it changes and measures nothing.
 
@@ -153,7 +165,7 @@ device's own performance mode where it can be read. The test **General** is ther
 
 ## Speed
 
-Measured on **one device**, an AYN Thor Max (Snapdragon 8 Gen 2), with "AYN Thor and similar" but for the GPU hang diagnosis, which was reduced, and a custom GPU driver (PurpleVK):
+Measured on **one device**, an AYN Thor Max (Snapdragon 8 Gen 2), with "AYN Thor and similar" (now "Balanced") but for the GPU hang diagnosis, which was reduced, and a custom GPU driver (PurpleVK):
 
 | | busy places |
 |---|---|
@@ -171,11 +183,11 @@ game and other versions of the game are untested. Of other devices there is one 
 
 - **Versions:** update 1.0.3 of the US and the Asian release. They have the same program; it was played with the Asian one.
   With another region's the game may run, but the companion screen may not be able to change anything.
-- **"AYN Thor and similar"** includes experimental settings. If something looks wrong or the game hangs, go back to "Normal".
+- **Every performance mode but "Standard"** includes experimental settings. If something looks wrong or the game hangs, go back to "Standard".
 - The companion screen's own words are in English. The names of items, quests and weapons are in the game's language.
 
 Reports are welcome in [Issues](../../issues): your device, Android version, GPU driver, what happened, and the log
-(**Export logs**, in the launcher under **Game and app → Debug** or in the settings during play). A log holds your device's model, settings and what the port did, but no keys and none of
+(**Export logs**, in the launcher under **Game and app** or in the settings during play). A log holds your device's model, settings and what the port did, but no keys and none of
 the game's files. Please do not take problems with this fork to the original author.
 
 ## How it works
