@@ -688,8 +688,7 @@ void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
     uint64_t t1 = plat::monotonic_ns();
     // 2 s at most: a frame's work takes milliseconds; longer is a shader that does not end.
     if (queued) {
-        VkResult w = p_vkWaitForFences(g_device, 1, &g_fence, VK_TRUE, 2'000'000'000ull);
-        if (w == VK_TIMEOUT) gpu_hung("a submit did not finish in 2 s");
+        VkResult w = wait_gpu(1, &g_fence);
         check(w, "vkWaitForFences");
         gpu_busy_retired(0, 1, g_cb_replay, g_cb_replay ? t0 - g_cb_begin_ns : 0);
     }

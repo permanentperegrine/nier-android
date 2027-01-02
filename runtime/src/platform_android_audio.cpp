@@ -50,6 +50,7 @@ AudioDone g_done = nullptr;
 std::mutex g_stream_lock;
 AAudioStream* g_stream = nullptr;
 bool g_paused = false;                         // audio_pause; under g_stream_lock
+std::atomic<bool> g_stream_paused{false};  // and there is a stream that was told so: keep_stream plays to nowhere
 std::atomic<bool> g_opened{false};             // audio_open had a device: keep_stream looks after it from then on
 std::atomic<AAudioStream*> g_lost{nullptr};    // a stream that reported an error or did not start
 std::atomic<uint64_t> g_last_pull{0};          // when the device last asked for sound (or was started)
@@ -189,7 +190,22 @@ void keep_stream() {
     using namespace std::chrono_literals;
     for (;;) {
         const char* why = nullptr;
+        auto next = std::chrono::steady_clock::now();
         while (!(why = stream_trouble())) {
+            bool paused;
+            {
+                std::lock_guard lk(g_stream_lock);
+                paused = g_paused;
+            }
+            // In the background the game goes on, and so must its sound, to nowhere: FMOD takes an output that stands still for
+            // broken and opens another one every second, none of which it gives up. Each then had a part in the mix for good.
+            if (paused && g_stream_paused.load()) {
+                int16_t nowhere[480 * 2];
+                pull(nowhere, 480);
+                next = std::max(next + 10ms, std::chrono::steady_clock::now() - 50ms);
+                std::this_thread::sleep_until(next);
+                continue;
+            }
             std::unique_lock lk(g_wake_lock);
             g_wake.wait_for(lk, 250ms, [] { return g_lost.load() != nullptr; });
         }
@@ -235,9 +251,11 @@ bool audio_open(AudioDone done) {
 void audio_pause(bool paused) {
     std::lock_guard lk(g_stream_lock);
     g_paused = paused;
+    if (!paused) g_stream_paused.store(false);
     if (!g_stream) return;  // open_stream starts it, or not
     if (paused) {
         AAudioStream_requestPause(g_stream);
+        g_stream_paused.store(true);
         return;
     }
     g_last_pull.store(monotonic_ns(), std::memory_order_relaxed);

@@ -2068,19 +2068,20 @@ public class Launcher extends Activity {
     }
 
     // Why Android says the app's processes last ended (a crash, its memory killer, an ANR...), with the text of a native
-    // crash's trace: logcat has often dropped it by the time the log is exported.
+    // crash's trace, or of one where the app did not answer: logcat has often dropped it by the time the log is exported.
     @android.annotation.TargetApi(30)
     static void exitReasons(Context c, StringBuilder sb) {
         sb.append("\n=== last exits ===\n");
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(ACTIVITY_SERVICE);
             int traces = 0;
-            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 8)) {
+            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 16)) {
                 sb.append(new java.util.Date(x.getTimestamp())).append(' ').append(x.getProcessName()).append(": reason ")
                         .append(x.getReason()).append(" status ").append(x.getStatus()).append(" importance ")
                         .append(x.getImportance()).append(" pss ").append(x.getPss() >> 10).append(" MB rss ")
                         .append(x.getRss() >> 10).append(" MB ").append(x.getDescription()).append('\n');
-                if (x.getReason() != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || traces >= 2) continue;
+                if (x.getReason() != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE && x.getReason() != android.app.ApplicationExitInfo.REASON_ANR
+                        || traces >= 2) continue;
                 try (InputStream in = x.getTraceInputStream()) {  // a protobuf: its strings say enough
                     if (in == null) continue;
                     traces++;
