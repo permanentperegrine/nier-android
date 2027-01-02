@@ -33,12 +33,31 @@ bool fire_code_known(const std::function<uint32_t(uint64_t)>& word) {
 
 bool camera_code_known(const std::function<uint32_t(uint64_t)>& word) {
     static constexpr Place kPlaces[] = {
-        {0x556bd4, 0x556be4, 0xd71c47d2cfcf6623ull},  // the distance to begin with, and its factor
-        {0x55729c, 0x5572ac, 0xd40b95719dd0081eull},  // that factor in each frame
-        {0x557740, 0x557748, 0xd0791b7da043366aull},  // goes into the distance to reach
-        {0x558a08, 0x558a44, 0xf37c79231ef68744ull},  // which is approached by a tenth of the way
+        {0x56668c, 0x5666c0, 0xd4ba98061bf031d3ull},  // behind the player: the distance comes in s0
+        {0x566ac0, 0x566ac8, 0xd217fe2cefa75282ull},  // and is the one to reach
+        {0x566bd4, 0x566bd8, 0xb08643cd16ef6344ull},  // the one reached
+        {0x567368, 0x567398, 0x40f8d454c1322bf6ull},  // the same with a locked target
+        {0x567734, 0x56773c, 0xd217fe2cefa75282ull},
+        {0x567840, 0x567844, 0xb085e3cd16eec024ull},
+        {0x5584a4, 0x5584c0, 0x18ca26abb52a8c4dull},  // the calls below
+        {0x558a30, 0x558a44, 0xe4e8ecc50f7a1c80ull},
+        {0x55bdec, 0x55be04, 0xc2f1f5749f2c8782ull},
+        {0x55c38c, 0x55c3a8, 0xc98fe37d6dd1a5cbull},
+        {0x5604b4, 0x5604d0, 0x5c99d16022a6a669ull},
+        {0x560998, 0x5609b8, 0x28423532ca1f05b7ull},
+        {0x5613e8, 0x561404, 0x34cd5eabdfdd6350ull},
+        {0x561a08, 0x561a20, 0xc81f62464b702a4bull},
+        {0x56277c, 0x562798, 0x852addb486d21e27ull},
     };
     return as_expected(word, kPlaces);
+}
+
+bool own_distance(uint64_t back) {
+    static constexpr uint64_t kBacks[] = {
+        0x5584c0, 0x558a44,                                                    // the usual camera, without and with a target
+        0x55be04, 0x55c3a8, 0x5604d0, 0x5609b8, 0x561404, 0x561a20, 0x562798,  // others that follow the player
+    };
+    return std::ranges::find(kBacks, back) != std::end(kBacks);
 }
 
 }  // namespace nier::dpad

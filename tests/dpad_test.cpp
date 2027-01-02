@@ -37,5 +37,7 @@ int main() {
 
     const auto nothing = [](uint64_t) { return 0u; };
     check(!fire_code_known(nothing) && !camera_code_known(nothing), "other code is not hooked");
+    check(own_distance(0x5584c0) && own_distance(0x558a44), "the steps count behind the player and with a locked target");
+    check(!own_distance(0x55b45c) && !own_distance(0x55b3ec), "not where the distance is taken from where the camera is");
     return g_failed != 0;
 }
