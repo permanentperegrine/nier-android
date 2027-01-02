@@ -24,6 +24,7 @@
 #include "nvn_even_pacing.h"
 #include "nvn_framegen.h"
 #include "nvn_framegen_budget.h"
+#include "nvn_late_present.h"
 #include "nvn_flicker_test.h"
 #include "nvn_frame_rows.h"
 #include "nvn_skip_hidden.h"
@@ -74,6 +75,10 @@ bool g_sc_even = false;     // the swapchain is one for NX_EVEN_PACING (or the n
 bool g_sc_twice = false;    // for NX_FRAME_GEN
 ScreenSlots g_slots;
 PairSlots g_pairs;          // NX_FRAME_GEN
+std::mutex g_queue_lock;    // queue_lock
+LatePresent& g_late = *new LatePresent;  // never destroyed, its thread waits in it: the game's own picture after a made-up one
+VkResult g_late_result = VK_SUCCESS;  // of the last of those, after g_late.join()
+VkFence g_made_done = VK_NULL_HANDLE;  // the GPU has finished the made-up one
 uint32_t g_present_id = 0;
 struct PresentOrigin { uint32_t id = 0; uint64_t origin = 0, queued = 0, meant = 0; };
 PresentOrigin g_present_origins[64];
@@ -531,6 +536,7 @@ std::recursive_mutex& gpu_lock() { return g_gpu; }
 VkDevice vk_device() { return g_device; }
 VkPhysicalDevice vk_physical() { return g_physical; }
 VkQueue vk_queue() { return g_queue; }
+std::mutex& queue_lock() { return g_queue_lock; }
 uint32_t vk_queue_family() { return g_family; }
 bool vk_depth_clip_control() { return g_depth_clip_control; }
 bool vk_indirect_count() { return g_indirect_count; }
@@ -684,7 +690,10 @@ void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
     }
     copy_join();  // the uploads it reads
     p_vkResetFences(g_device, 1, &g_fence);
-    bool queued = check(p_vkQueueSubmit(g_queue, 1, &si, g_fence), "vkQueueSubmit");
+    g_queue_lock.lock();
+    const VkResult submitted = p_vkQueueSubmit(g_queue, 1, &si, g_fence);
+    g_queue_lock.unlock();
+    bool queued = check(submitted, "vkQueueSubmit");
     uint64_t t1 = plat::monotonic_ns();
     // 2 s at most: a frame's work takes milliseconds; longer is a shader that does not end.
     if (queued) {
@@ -933,7 +942,7 @@ bool acquire_image(uint32_t* index, VkSemaphore* acquired) {
     return check(r, "vkAcquireNextImageKHR");
 }
 
-// The drawn image `index` to the screen, once `rendered` is signaled. NX_FRAME_GEN: not before that time, and meant for that refresh.
+// Under queue_lock: the drawn image `index` to the screen, once `rendered` is signaled. NX_FRAME_GEN: not before that time, and meant for that refresh.
 VkResult queue_picture(uint32_t index, VkSemaphore rendered, uint64_t origin_ns, uint64_t not_before, uint64_t meant) {
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
@@ -975,10 +984,25 @@ VkResult queue_picture(uint32_t index, VkSemaphore rendered, uint64_t origin_ns,
     return r;
 }
 
+// SUBOPTIMAL re-makes the swapchain only when the surface size changed: Android returns it for every present when
+// the swapchain's transform is not the display's (a Galaxy S23 did for Hades), a rebuild per frame.
+bool swapchain_outdated(VkResult r) {
+    bool remake = r == VK_ERROR_OUT_OF_DATE_KHR;
+    if (r == VK_SUBOPTIMAL_KHR) {  // compared with what the swapchain was made from (its extent may be turned)
+        VkSurfaceCapabilitiesKHR caps{};
+        p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_physical, g_surface, &caps);
+        remake = caps.currentExtent.width != g_sc_current.width || caps.currentExtent.height != g_sc_current.height ||
+                 (present_pass_wanted() && !present_pass_failed() && caps.currentTransform != g_sc_transform);
+    }
+    return remake;
+}
+
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
     std::lock_guard lk(g_gpu);
     PresentTimer timer;
+    g_late.join();  // the swapchain is this thread's again
+    const VkResult late_result = std::exchange(g_late_result, VK_SUCCESS);
     drain_objects();  // under the GPU lock, as in gpu_submit
     if (!init()) return;
     if (!async_gpu() || pipelined()) free_retired_images(async_gpu() ? frame_completed() : UINT64_MAX);
@@ -993,6 +1017,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         log("nvn/vk: new window: surface and swapchain re-made");
         if (!make_surface()) return;
     }
+    if (g_swapchain && swapchain_outdated(late_result)) make_swapchain();
     const bool twice = framegen_on() && g_refresh_cycle && present_pass_wanted() && !present_pass_failed();  // NX_FRAME_GEN
     if ((!g_swapchain || g_sc_even != (live(Live::EvenPacing) != 0 || twice) || g_sc_twice != twice) && !make_swapchain()) return;
     static bool was_twice = false;
@@ -1012,7 +1037,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         crop = hud_crop;
     }
     PairSlots::Times pair;
-    bool kept = false;
+    bool kept = false, late = false;  // late: g_made_done will be signaled
     if (twice) {
         ask_refresh();
         uint64_t before = 0;
@@ -1039,7 +1064,18 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
             VkSemaphore rendered = async_gpu() ? frame_rendered_semaphore(index) : g_rendered;
             if (async_gpu()) frame_submit(acquired, rendered, {}, false);
             else end_and_wait(acquired, rendered);
-            if (queue_picture(index, rendered, 0, pair.between, pair.between_at) == VK_ERROR_OUT_OF_DATE_KHR) {
+            VkResult r = VK_SUCCESS;
+            {
+                std::lock_guard queue(g_queue_lock);
+                r = queue_picture(index, rendered, 0, pair.between, pair.between_at);
+                if (!g_made_done) {
+                    VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+                    if (p_vkCreateFence(g_device, &fci, nullptr, &g_made_done) != VK_SUCCESS) g_made_done = VK_NULL_HANDLE;
+                }
+                if (g_made_done) p_vkResetFences(g_device, 1, &g_made_done);
+                late = g_made_done && p_vkQueueSubmit(g_queue, 0, nullptr, g_made_done) == VK_SUCCESS;  // all before it is done
+            }
+            if (r == VK_ERROR_OUT_OF_DATE_KHR) {
                 framegen_forget();
                 make_swapchain();
                 return;
@@ -1109,18 +1145,16 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!async_gpu()) window_grab_collect();
     if (due) debug_dump_textures(presents);
     debug_hud_dump(presents);  // dump_hud (nvn_debug.cpp): only when a frame was armed
-    VkResult r = queue_picture(index, rendered, origin_ns, pair.picture, pair.picture_at);
-    plat::frame_presented();  // cores, CPU time, present intervals (frame_stats.cpp)
-    // SUBOPTIMAL re-makes the swapchain only when the surface size changed: Android returns it for every present when
-    // the swapchain's transform is not the display's (a Galaxy S23 did for Hades), a rebuild per frame.
-    bool remake = r == VK_ERROR_OUT_OF_DATE_KHR;
-    if (r == VK_SUBOPTIMAL_KHR) {  // compared with what the swapchain was made from (its extent may be turned)
-        VkSurfaceCapabilitiesKHR caps{};
-        p_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_physical, g_surface, &caps);
-        remake = caps.currentExtent.width != g_sc_current.width || caps.currentExtent.height != g_sc_current.height ||
-                 (present_pass_wanted() && !present_pass_failed() && caps.currentTransform != g_sc_transform);
+    VkResult r = VK_SUCCESS;
+    if (late) {
+        g_late.hand_over([] { wait_gpu(1, &g_made_done); }, [=] { g_late_result = queue_picture(index, rendered, origin_ns, pair.picture, pair.picture_at); },
+                         g_queue_lock);
+    } else {
+        std::lock_guard queue(g_queue_lock);
+        r = queue_picture(index, rendered, origin_ns, pair.picture, pair.picture_at);
     }
-    if (remake) make_swapchain();
+    plat::frame_presented();  // cores, CPU time, present intervals (frame_stats.cpp)
+    if (swapchain_outdated(r)) make_swapchain();
 }
 
 }  // namespace nx::nvn
