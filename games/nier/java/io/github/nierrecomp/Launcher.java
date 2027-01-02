@@ -2460,7 +2460,7 @@ public class Launcher extends Activity {
         sb.append("Date: ").append(new java.util.Date()).append('\n');
         storageLines(c, sb);
         settingLines(sb);
-        for (String part : new String[] {"nx.log", "nx.log.prev"}) {
+        for (String part : new String[] {"nx.log", "nx.log.prev", "nx.log.played"}) {
             File log = new File(dataDir(), part);
             String marks = log.canRead() ? LogMarks.of(log, LOG_TAIL) : "";
             if (!marks.isEmpty()) sb.append("\n=== marks in ").append(part).append(" ===\n").append(marks);
@@ -2475,15 +2475,11 @@ public class Launcher extends Activity {
             sb.append("logcat capture error: ").append(e.getMessage()).append('\n');
         }
         if (Build.VERSION.SDK_INT >= 30) exitReasons(c, sb);
-        File nxLog = new File(dataDir(), "nx.log");
-        if (nxLog.canRead()) {
-            sb.append("\n=== nx.log").append(nxLog.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
-            sb.append(tail(nxLog, LOG_TAIL));
-        }
-        File nxLogPrev = new File(dataDir(), "nx.log.prev");
-        if (nxLogPrev.canRead()) {
-            sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
-            sb.append(tail(nxLogPrev, LOG_TAIL));
+        for (String part : new String[] {"nx.log", "nx.log.prev", "nx.log.played"}) {  // log_rotate.h
+            File log = new File(dataDir(), part);
+            if (!log.canRead()) continue;
+            sb.append("\n=== ").append(part).append(log.length() > LOG_TAIL ? " (its last 3 MB)" : "").append(" ===\n");
+            sb.append(tail(log, LOG_TAIL));
         }
         // The second screen's recordings (live.cpp). They hold the game's code and texts, so never in the build for others, not
         // even those that another build left there.
