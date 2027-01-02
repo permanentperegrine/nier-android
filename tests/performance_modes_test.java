@@ -32,6 +32,16 @@ final class PerformanceModesTest {
         now.putAll(PerformanceModes.settings(PerformanceModes.STANDARD));
         now.putAll(ThorSettings.changes(now, PerformanceModes.settings(PerformanceModes.STANDARD)));
         check(PerformanceModes.of(now).equals(PerformanceModes.BALANCED), "a Thor starts in the balanced mode");
+        // Who was on one of the two before NX_SHOW_LESS came to them.
+        for (String m : modes) {
+            now.clear();
+            now.putAll(PerformanceModes.settings(m));
+            check(!PerformanceModes.addition(now), m + " as it is: nothing to add");
+            now.put(PerformanceModes.SHOW_LESS, "0");
+            check(PerformanceModes.addition(now) == (m.equals(PerformanceModes.BALANCED) || m.equals(PerformanceModes.FULL)), m + " without it");
+            now.put("NX_FPS_CAP", "50");
+            check(!PerformanceModes.addition(now), m + ", changed: left alone");
+        }
         System.exit(failed == 0 ? 0 : 1);
     }
 }
