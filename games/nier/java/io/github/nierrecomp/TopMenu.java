@@ -29,7 +29,7 @@ final class TopMenu extends FrameLayout {
         all.setOrientation(LinearLayout.VERTICAL);
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        tabs = new MenuLook.Tabs(c, true);
+        tabs = new MenuLook.Tabs(c);
         String[] names = {Lang.t("Logros", "Achievements"), Lang.t("Ajustes", "Settings")};
         for (int k = 0; k < names.length; k++) {
             final int which = k;
