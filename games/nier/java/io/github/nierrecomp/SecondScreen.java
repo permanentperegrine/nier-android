@@ -268,12 +268,19 @@ final class SecondScreen extends Presentation {
         private static final float LINE = 6;  // the lines' alpha, of 255
         private final Paint paint = new Paint();
 
-        Grid(Context c) { super(c); }
+        private final int like;  // the side that the cells are for, 0: the view's own shorter one
+
+        Grid(Context c) { this(c, 0); }
+
+        Grid(Context c, int like) {
+            super(c);
+            this.like = like;
+        }
 
         @Override
         protected void onSizeChanged(int w, int h, int oldW, int oldH) {
             if (w == 0 || h == 0) return;
-            int cell = Math.max(3, Math.round(Math.min(w, h) / 150f));
+            int cell = Math.max(3, Math.round((like > 0 ? like : Math.min(w, h)) / 150f));
             android.graphics.Bitmap tile = android.graphics.Bitmap.createBitmap(cell, cell, android.graphics.Bitmap.Config.ARGB_8888);
             for (int y = 0; y < cell; y++)
                 for (int x = 0; x < cell; x++) tile.setPixel(x, y, Math.round(LINE * (line(x, cell) + line(y, cell))) << 24);

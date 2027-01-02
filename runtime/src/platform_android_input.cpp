@@ -42,6 +42,7 @@
 
 #include "edge_swipe.h"
 #include "kernel.h"
+#include "menu_pad.h"
 #include "platform.h"
 #include "platform_android.h"
 #include "touch_layout.h"
@@ -58,6 +59,7 @@ namespace nx::plat {
 namespace {
 std::mutex g_in;
 PadState g_pad_buttons;  // controller state
+MenuPad g_menu;
 enum Stick : uint8_t { kNoStick, kLeftStick, kRightStick };
 struct Touch {
     int32_t id;
@@ -256,6 +258,7 @@ int32_t on_input(android_app*, AInputEvent* e) {
             g_pad_buttons.buttons |= b;
         else if (AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP)
             g_pad_buttons.buttons &= ~b;
+        g_menu.changed(g_pad_buttons, tell_menu);
         return 1;
     }
     if (type != AINPUT_EVENT_TYPE_MOTION) return 0;
@@ -297,6 +300,7 @@ int32_t on_input(android_app*, AInputEvent* e) {
         if (AMotionEvent_getAxisValue(e, AMOTION_EVENT_AXIS_RTRIGGER, 0) > 0.4f ||
             AMotionEvent_getAxisValue(e, AMOTION_EVENT_AXIS_GAS, 0) > 0.4f)
             g_pad_buttons.buttons |= kZR;
+        g_menu.changed(g_pad_buttons, tell_menu);
         return 1;
     }
     if ((src & AINPUT_SOURCE_TOUCHSCREEN) != AINPUT_SOURCE_TOUCHSCREEN) return 0;
@@ -354,6 +358,11 @@ int32_t on_input(android_app*, AInputEvent* e) {
     return 1;
 }
 
+void menu_takes_pad(bool on) {
+    std::lock_guard lk(g_in);
+    g_menu.take(on, g_pad_buttons);
+}
+
 bool headless() {  // NX_HEADLESS (platform.h)
     static const bool on = std::getenv("NX_HEADLESS") != nullptr;
     return on;
@@ -361,13 +370,14 @@ bool headless() {  // NX_HEADLESS (platform.h)
 
 void read_pad(PadState& p) {
     std::lock_guard lk(g_in);
-    p.buttons |= g_pad_buttons.buttons;
-    if (g_pad_buttons.lx || g_pad_buttons.ly) {
-        p.lx = g_pad_buttons.lx;
-        p.ly = g_pad_buttons.ly;
+    const PadState pad = g_menu.for_game(g_pad_buttons);
+    p.buttons |= pad.buttons;
+    if (pad.lx || pad.ly) {
+        p.lx = pad.lx;
+        p.ly = pad.ly;
     }
-    p.rx = g_pad_buttons.rx;
-    p.ry = g_pad_buttons.ry;
+    p.rx = pad.rx;
+    p.ry = pad.ry;
     float radius = std::max(1.f, g_h * 0.12f);
     size_t drawn = 0;
     touch_buttons(drawn);

@@ -961,18 +961,25 @@ void hide_system_bars(JNIEnv* env, jobject activity) {
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
-constexpr char kHideBars = 1, kEdgeMenu = 2, kTopMenu = 3;
+constexpr char kHideBars = 1, kEdgeMenu = 2, kTopMenu = 3, kPadWord = 16;  // the last: and up
 
 int on_ui_request(int fd, int, void*) {
     char buf[16];
-    bool menu = false, top = false;
+    bool menu = false, top = false, bars = false;
+    std::string pad;
     for (ssize_t n; (n = read(fd, buf, sizeof buf)) > 0;) {
+        for (ssize_t k = 0; k < n; k++) buf[k] < kPadWord ? void(bars = true) : pad.push_back(buf[k] - kPadWord);
         menu |= std::find(buf, buf + n, kEdgeMenu) != buf + n;
         top |= std::find(buf, buf + n, kTopMenu) != buf + n;
     }
     if (!g_activity) return 1;
     JNIEnv* env = g_activity->env;
-    hide_system_bars(env, g_activity->clazz);  // the swipe may have shown them too
+    for (char word : pad) {
+        jmethodID m = env->GetMethodID(env->GetObjectClass(g_activity->clazz), "onPad", "(I)V");
+        if (m) env->CallVoidMethod(g_activity->clazz, m, jint(word));
+        if (env->ExceptionCheck()) env->ExceptionDescribe(), env->ExceptionClear();
+    }
+    if (bars) hide_system_bars(env, g_activity->clazz);  // the swipe may have shown them too
     if (menu || top) {
         jmethodID m = env->GetMethodID(env->GetObjectClass(g_activity->clazz), menu ? "onEdgeSwipe" : "onTopSwipe", "()V");
         if (m) env->CallVoidMethod(g_activity->clazz, m);
@@ -991,6 +998,11 @@ void request_immersive() {
 namespace nx::plat {
 void open_edge_menu(bool top) {
     const char c = top ? kTopMenu : kEdgeMenu;
+    if (g_ui_pipe[1] >= 0) (void)write(g_ui_pipe[1], &c, 1);
+}
+
+void tell_menu(char word) {
+    const char c = char(kPadWord + word);
     if (g_ui_pipe[1] >= 0) (void)write(g_ui_pipe[1], &c, 1);
 }
 

@@ -87,6 +87,7 @@ struct PadState {
     int32_t lx = 0, ly = 0, rx = 0, ry = 0;
 };
 void read_pad(PadState& p);  // player 1
+void menu_takes_pad(bool on);  // Android: the controller is for the activity's menu (menu_pad.h), not for the game
 // A game's own uses for some buttons (hle_hid.cpp): called with those that are down whenever the game reads the controller, from
 // its threads; what it returns is what the game gets. Set once, before the game starts.
 void set_pad_filter(uint64_t (*filter)(uint64_t buttons));
