@@ -36,6 +36,8 @@ enum class Live : int {
     EvenPacing,   // NX_EVEN_PACING
     Dpad,         // NX_DPAD (games/nier/dpad.h)
     FrameGen,     // NX_FRAME_GEN
+    LessWaiting,  // NX_PASS_BARRIER_NARROW
+    AwayPause,    // NX_AWAY_PAUSE
     kCount
 };
 

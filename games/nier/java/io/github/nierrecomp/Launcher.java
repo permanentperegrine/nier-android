@@ -160,7 +160,7 @@ public class Launcher extends Activity {
     }
 
     static final String SKIP = SkipLauncher.KEY;
-    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
+    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP, "NX_AWAY_PAUSE"),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
                     "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
             PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "NX_FRAME_GEN", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
@@ -169,7 +169,7 @@ public class Launcher extends Activity {
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
-                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
+                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_PASS_BARRIER_NARROW", "NX_EVEN_PACING", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
                     "NX_QUICK_WAKE"),
             TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS");
@@ -601,6 +601,14 @@ public class Launcher extends Activity {
                 "Frame generation (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (de 60 a 120 imágenes por segundo en una pantalla de 120 Hz; algo más de retardo en los controles y de consumo)"},
                 new String[] {"Off", "On (60 to 120 pictures a second on a 120 Hz screen; slightly more input delay and power use)"}, 0));
+        options.add(new Option("NX_PASS_BARRIER_NARROW", "Menos esperas en la GPU (experimental)",
+                "Less waiting on the GPU (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (puede dar más fotogramas; si ves parpadeos o bandas negras, desactívalo)"},
+                new String[] {"Off", "On (may raise the frame rate; turn it off if you see flicker or black bands)"}, 0));
+        options.add(new Option("NX_AWAY_PAUSE", "Pausar el juego con la pantalla apagada o en otra app",
+                "Pause the game while the screen is off or another app is open", new String[] {"1", "0"},
+                new String[] {"Activado (vuelve con menos tirones)", "Desactivado (el juego sigue en segundo plano)"},
+                new String[] {"On (smoother when you come back)", "Off (the game goes on in the background)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},

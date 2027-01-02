@@ -29,6 +29,8 @@
 #include "nvn_live_settings.h"
 #include "nvn.h"
 #include "nvn_ultrawide.h"
+#include "memory_wake.h"
+#include "movie_rate.h"
 #include "platform.h"
 
 namespace nx {
@@ -674,6 +676,25 @@ void pace_present(int interval) {
     next = (next > now || now - next < period ? next : now) + period;
 }
 
+// NX_AWAY_PAUSE (on by default): while the app is not in front the game stands still here, in its thread that presents, after the
+// frame was handed over. Its sound goes on to nowhere (platform_android_audio.cpp). A film goes on: its sound would run ahead.
+// Back in front, the memory that Android compressed meanwhile is brought back; the game waits for that, but not for long.
+void stay_away() {
+    static bool was_away = false;
+    const bool away = plat::app_away();
+    if ((!away && !was_away) || !live(Live::AwayPause)) return void(was_away = false);
+    if (away && (movie_shown() || !plat::window_minimized())) return void(was_away = true);
+    const uint64_t from = plat::monotonic_ns();
+    while (plat::app_away() && plat::window_minimized() && live_asked(Live::AwayPause)) plat::sleep_ns(20'000'000);
+    const uint64_t back = plat::monotonic_ns();
+    was_away = false;
+    memory_wake_begin();
+    if (!away) return;  // a film ran, or the game had not presented: in the background
+    while (!memory_wake_done() && plat::monotonic_ns() - back < 1'500'000'000) plat::sleep_ns(5'000'000);
+    log("nvn: the game stood still for %.1f s while the app was not in front, %.0f ms of it for its memory",
+        double(plat::monotonic_ns() - from) / 1e9, double(plat::monotonic_ns() - back) / 1e6);
+}
+
 void QueuePresentTexture(CPU& c) {
     dropouts_present();
     const uint64_t origin = g_frame_origin.exchange(0);  // set by the game for this frame (frame_origin_ns), or 0
@@ -708,6 +729,7 @@ void QueuePresentTexture(CPU& c) {
         pace_present(w->interval);
         row_add(RowSum::GamePaceNs, plat::monotonic_ns() - t_pace);
     }
+    stay_away();
     work_from = plat::monotonic_ns();
     uint64_t n = ++g_presents;
     video_cadence(work_from);

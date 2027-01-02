@@ -271,6 +271,7 @@ void* create_window() {
 
 void release_window(void*) {}
 uint64_t window_generation() { return 1; }
+bool app_away() { return false; }
 bool window_minimized() { return g_minimized; }
 
 void window_size(uint32_t& w, uint32_t& h) {

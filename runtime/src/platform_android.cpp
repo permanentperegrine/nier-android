@@ -72,6 +72,7 @@ android_app* g_app = nullptr;
 std::string g_root;
 std::string g_internal_dir;  // ANativeActivity::internalDataPath (the imported GPU driver lives under it)
 std::atomic<ANativeWindow*> g_window{nullptr};
+std::atomic<bool> g_away{false};         // between APP_CMD_PAUSE and APP_CMD_RESUME
 std::atomic<uint64_t> g_window_gen{0};  // bumped for every new window
 std::atomic<bool> g_visible{false};
 }  // namespace
@@ -612,6 +613,8 @@ uint64_t window_generation() { return g_window_gen; }
 
 ANativeWindow* android_window() { return g_window.load(); }  // platform_android.h
 
+bool app_away() { return g_away.load(); }
+
 bool window_minimized() { return !g_visible || !g_window; }
 
 void screen_size(uint32_t& w, uint32_t& h) {
@@ -898,9 +901,11 @@ void on_cmd_now(android_app* app, int32_t cmd) {
         case APP_CMD_LOST_FOCUS:
             break;
         case APP_CMD_PAUSE:  // home, app switcher, screen off: the game holds (no window), so does its sound
+            g_away = true;
             audio_pause(true);
             break;
         case APP_CMD_RESUME:
+            g_away = false;
             audio_pause(false);
             break;
     }
