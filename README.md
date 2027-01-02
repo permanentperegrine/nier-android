@@ -58,8 +58,9 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
 5. On an AYN Thor with the Snapdragon 8 Gen 2, the right performance mode is turned on by itself (from 1.0.1 on). On a similar device, set **Performance → Performance mode** to "Balanced" (up to 1.1: **Speed settings** to "AYN Thor and similar").
-6. Optional, on an Adreno GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
+6. Optional, on an Adreno or Mali GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
    app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
+   On a Mali GPU it takes [MaliSX2](https://github.com/bmdhacks/malisx2/releases) (experimental, not tested with the game yet). On a Pixel use 0.7.3 or newer: older ones make the phone restart.
 7. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
 **Coming from the original port?** Both apps can be installed side by side and use the same `NieR Automata` folder, so the
@@ -112,7 +113,7 @@ Then copy `private\nier\exefs`, `private\nier\extract\romfs` and `private\nier\s
 Resolution (360p to 1080p), fullscreen (stretch), graphics (texture detail), 30 or 60 fps, shadows, minimum dynamic
 resolution, bloom (experimental), FPS counter, touch controls (size, opacity, a layout editor with L3/R3), touch stick
 and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle language, mods (install a `.zip` with a
-`romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
+`romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip for Adreno, MaliSX2 for Mali), save import/export, log export, and
 a home screen shortcut with a picture of your own.
 
 **Automatic backups** (in **Saves and mods**): each time you save in the game, the app makes a copy of your saves, and keeps the last 10. Choose
@@ -122,14 +123,16 @@ one there to restore it. They are ZIP files in `Internal storage/NieR Automata/u
 chose a value yourself. The launcher still shows after a crash or a start that did not get into the game. To get back to it for saves,
 mods, the GPU driver or the game's files, press **Open the launcher** in the menu below, which has this setting too.
 
-During play, press **Back** or **swipe down from the top edge of the screen** for a strip with two tabs, **Achievements** and **Settings**.
+During play, press **Back** or **swipe down from the top edge of the screen** for a strip with two tabs, **Achievements** and **Settings**. When Back
+opened it, the controller works the menu instead of the game until it closes: the d-pad or left stick moves, A chooses, B goes back,
+L and R change the tab, and ZL and ZR change the page of the settings.
 A **swipe in from the right edge** goes straight to the settings. They open in a panel at the side of the game's screen, while the game goes on. It has the launcher's tabs, and a first one, **Quick**, with what is changed most during play. Touch a setting to see its choices. In each tab, those that change at once come first,
 the others are below "From the next start of the game". The logs can be exported to Download from **Game and app**. If your
 controller has no minus button, set **Back button in the game** to **Minus button**: Back then opens the game's shortcut menu, and the
 two swipes still work.
 
 **D-pad while you play** (in **Controls**, off by default) gives the d-pad other uses, for those who have its shortcuts on the second screen:
-up brings the camera closer, down moves it further away, and right keeps the pod firing until you press it again. In menus the d-pad works as always.
+up brings the camera closer, down moves it further away, and right keeps the pod firing until you press it again. The distance stays as it is where the game shows the action from the side or from above. In menus the d-pad works as always.
 
 **Performance mode** sets the resolution, the frame rate and what makes the port faster together:
 
@@ -161,7 +164,9 @@ device's own performance mode where it can be read. The test **General** is ther
 | Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
 | Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → GPU driver → Import driver**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
-| Mali, Immortalis (Dimensity, Tensor, Exynos) and Xclipse (Exynos) | **Unknown.** The original port has fixes for them, this fork was never tried there. Custom drivers do not exist for them |
+| Mali-G715 (Tensor G4, Pixel 9a) with the system's driver | **Tried briefly**: 15 to 22 fps in the City Ruins at 720p |
+| Other Mali and Immortalis (Dimensity, Tensor, Exynos) | **Unknown.** The original port has fixes for them. A custom driver, MaliSX2, can be imported, but was not tested with the game |
+| Xclipse (Exynos) | **Unknown.** The original port has fixes for it, this fork was never tried there. There are no custom drivers for it |
 
 ## Speed
 

@@ -16,7 +16,7 @@ static void check(bool ok, const char* what) {
 struct World {
     FramegenBudget budget;
     std::mt19937 rng{5};
-    double now = 1e9, stretch = 1.0;  // stretch: the GPU's clock is lower while there is little to do
+    double now = 1e9, step = 16.6667, stretch = 1.0;  // stretch: the GPU's clock is lower while there is little to do
     struct Seen { double fps, on; int turns; };
     // `gpu` and `extra` ms of work; the game runs at 60 or as fast as the two allow.
     Seen play(double seconds, double gpu, double extra, double hitch_every = 0) {
@@ -27,7 +27,7 @@ struct World {
         while (now < until) {
             const bool made = budget.on();
             const double work = std::max(gpu + noise(rng), 1.0);
-            double took = std::max(16.6667, work + (made ? extra + 0.5 : 0) + 0.5);
+            double took = std::max(step, work + (made ? extra + 0.5 : 0) + 0.5);
             if (hitch_every && now > hitch) took += 45, hitch += hitch_every * 1e9;
             now += took * 1e6, frames++, on += made;
             turns += budget.frame(uint64_t(now), 16'666'667, {made ? work : work * stretch, 8, extra + 0.5, 1});
@@ -66,6 +66,16 @@ int main() {
         }
         std::printf("   %.1f fps in the worst fight, %d changes in 20 fights\n", fps, turns);
         check(fps > 58 && turns <= 45, "fights and quiet in turn: one change each");
+    }
+    {
+        World w;  // a screen of 117.9 Hz, as the Thor's is
+        w.step = 16.96;
+        auto s = w.play(60, 9, 3);
+        check(s.on == 1, "a screen a little slower than it says is not a slow game");
+        w.play(3, 15, 5);
+        check(!w.budget.on(), "and a slow game is seen there");
+        w.play(8, 12.5, 2.2);
+        check(w.budget.on(), "and the room after it");
     }
     {
         World w;  // the clock follows the load, so the room never shows

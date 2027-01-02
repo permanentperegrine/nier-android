@@ -50,10 +50,9 @@ constexpr uint32_t kFirstProgram = 2000;  // a pod's word has a program's number
 // it is another version's block, or none. `bad`: the offset of what was not.
 bool read_gear(const std::function<uint32_t(uint32_t)>& word, Gear& out, uint32_t* bad = nullptr);
 
-// The number in the key of a weapon's (CORE_WP_NAME_1070), a program's (CORE_ACT_SKILL_NAME_01) and a chip's name
+// The number in the key of a program's (CORE_ACT_SKILL_NAME_01) and a chip's name
 // (CORE_PSV_SKILL_NAME_338).
-constexpr const char *kWeaponNames = "CORE_WP_NAME_", *kProgramNames = "CORE_ACT_SKILL_NAME_", *kChipNames = "CORE_PSV_SKILL_NAME_",
-                     *kPodNames = "CORE_POD_NAME_";
+constexpr const char *kProgramNames = "CORE_ACT_SKILL_NAME_", *kChipNames = "CORE_PSV_SKILL_NAME_", *kPodNames = "CORE_POD_NAME_";
 constexpr uint32_t name_number(uint32_t id) { return id < 2000 ? id : id % 1000; }
 
 }  // namespace nier::live

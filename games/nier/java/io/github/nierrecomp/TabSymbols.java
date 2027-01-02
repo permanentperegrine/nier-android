@@ -14,7 +14,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 
 /**
- * The symbols that the game's own menu has in the squares of its tabs, for the second screen's tabs. They come out of the
+ * The symbols that the game's own menu has in the squares of its tabs, for the second screen's tabs and buttons. They come out of the
  * running game (games/nier/menu_symbols.h), and are kept in the app's own storage on the device, and nowhere else.
  */
 final class TabSymbols {
@@ -25,6 +25,8 @@ final class TabSymbols {
 
     private final Bitmap all;  // next to each other, white with alpha
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    private final Bitmap[] large = new Bitmap[COUNT];
 
     private TabSymbols(Bitmap all) { this.all = all; }
 
@@ -69,5 +71,47 @@ final class TabSymbols {
         c.drawBitmap(all, new Rect(tab * cell, 0, (tab + 1) * cell, cell),
                 new RectF(left - more, top - more, left + side + more, top + side + more), paint);
         c.restore();
+    }
+
+    /** Draws the symbol of a tab without its square, around x, y. `side`: of the whole picture, which has some room around the symbol. */
+    void drawLarge(Canvas c, int tab, float x, float y, int side, int colour) {
+        if (tab >= COUNT || side <= 0) return;
+        if (large[tab] == null || large[tab].getWidth() != side) large[tab] = enlarge(tab, side);
+        paint.setColorFilter(new PorterDuffColorFilter(colour, PorterDuff.Mode.SRC_IN));
+        c.drawBitmap(large[tab], Math.round(x - side / 2f), Math.round(y - side / 2f), paint);
+    }
+
+    /** Several times as large as the game has it, with edges as sharp as those of the text next to it. Its outermost pixels are beside the tab's square too. */
+    private Bitmap enlarge(int tab, int side) {
+        int cell = all.getHeight();
+        int[] from = new int[cell * cell], to = new int[side * side];
+        all.getPixels(from, 0, cell, tab * cell, 0, cell, cell);
+        float scale = side / (float) cell;
+        float[] across = new float[4], down = new float[4];
+        for (int y = 0; y < side; y++) {
+            int top = weights((y + 0.5f) / scale - 0.5f, down);
+            for (int x = 0; x < side; x++) {
+                int left = weights((x + 0.5f) / scale - 0.5f, across);
+                float ink = 0;
+                for (int k = 0; k < 16; k++) {
+                    int px = left + k % 4, py = top + k / 4;
+                    if (px > 0 && py > 0 && px < cell - 1 && py < cell - 1) ink += across[k % 4] * down[k / 4] * (from[py * cell + px] >>> 24);
+                }
+                ink = 127.5f + (ink - 127.5f) * Math.max(1, scale);
+                to[y * side + x] = Math.round(Math.max(0, Math.min(255, ink))) << 24 | 0xFFFFFF;
+            }
+        }
+        return Bitmap.createBitmap(to, side, side, Bitmap.Config.ARGB_8888);
+    }
+
+    /** Catmull-Rom: what each of four pixels counts at `at`; returns the first of them. */
+    private static int weights(float at, float[] out) {
+        int first = (int) Math.floor(at);
+        float t = at - first;
+        out[0] = ((2 - t) * t - 1) * t / 2;
+        out[1] = ((3 * t - 5) * t * t + 2) / 2;
+        out[2] = ((4 - 3 * t) * t + 1) * t / 2;
+        out[3] = (t - 1) * t * t / 2;
+        return first - 1;
     }
 }

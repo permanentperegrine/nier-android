@@ -15,7 +15,7 @@ final class AchievementPopup extends LinearLayout {
     private final float u;
 
     /** @param width of the game's screen in pixels, @param height as well */
-    AchievementPopup(Context c, int width, int height, String above, String name) {
+    AchievementPopup(Context c, int width, int height, String above, String name, android.graphics.Bitmap picture) {
         super(GameMenu.scaled(c, width, height));
         c = getContext();
         u = MenuLook.unit(c);
@@ -23,7 +23,7 @@ final class AchievementPopup extends LinearLayout {
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(px(20), px(9), px(22), px(9));
         setClickable(true);
-        addView(new MenuLook.Medal(c, true), new LayoutParams(px(48), px(48)));
+        addView(new MenuLook.Medal(c, true, picture), new LayoutParams(px(48), px(48)));
         LinearLayout says = new LinearLayout(c);
         says.setOrientation(VERTICAL);
         says.addView(MenuLook.text(c, above, 12, MenuLook.INK));

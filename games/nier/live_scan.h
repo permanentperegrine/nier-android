@@ -64,6 +64,7 @@ int players_table(const std::vector<TableState>& tables);
 // from a field of the game's.
 enum ItemKind { kRestore, kEnhance, kSupport, kMaterial, kKeyItem, kFish, kOtherItem };
 ItemKind item_kind(uint32_t id);
+constexpr uint32_t kFirstFish = 8000, kFishes = 51;  // the numbers that the game has names for (main+6bc100)
 
 // Script names of the items ("item_rec_S") by id, from the game's own table, empty when it is not recognised.
 std::map<uint32_t, std::string> find_item_names(const std::vector<Range>& ranges, std::string& how);
@@ -120,8 +121,12 @@ struct TextTable {
 };
 std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t row_limit);
 
-// The items' names in the game's language, from the rows CORE_ITEM_NAME_<id>; the American wording (.._US) when both exist.
+// The items' names in the game's language, from the rows that the game itself takes them from (main+6bbf70):
+// CORE_ITEM_NAME_<id>, and for the fish CORE_FISH_<id - 8000>; the American wording (.._US) when both exist. The item
+// table holds no other kinds.
 std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables);
+// The weapons', from CORE_WP_NAME_<id>; two have their model's number in the key instead (1875: 00f0, 1876: 00f1).
+std::map<uint32_t, std::string> weapon_titles(const std::vector<TextTable>& tables);
 // The same for any key that is `prefix` and a number.
 std::map<uint32_t, std::string> numbered_texts(const std::vector<TextTable>& tables, const std::string& prefix);
 // The numbers in the keys PAUSE_QUEST_NAME_q<number>.

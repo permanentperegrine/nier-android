@@ -2,6 +2,8 @@
 // resources, draws). Everything here runs under the GPU lock taken by gpu_submit / gpu_present.
 #pragma once
 
+#include <mutex>
+
 #include <string>
 #include <vector>
 
@@ -154,6 +156,7 @@ VkDescriptorPool make_descriptor_pool();
 bool descriptor_layout_counts(VkDescriptorSetLayout layout, uint32_t (&by_type)[16]);  // descriptors of a layout, by VkDescriptorType (nvn_pipeline.cpp)
 
 // A lost device or a submit running past 2 s: the process ends at once (docs/nvn/DEBUG.md #22).
+std::mutex& queue_lock();  // around every use of the queue: a picture may be handed to the screen by another thread (nvn_late_present.h)
 [[noreturn]] void gpu_hung(const char* why);
 // Waits for all of them. Two seconds are a hung shader, and the end of the process, but not while the app has no window or got it
 // back less than ten seconds ago: a submit that waits for an image of the screen's then waits for the system.
@@ -442,6 +445,7 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
 // off or not measured yet). The counter reports' timestamps advance at that rate (nvn_draw_state.cpp), so an engine
 // that sizes its dynamic resolution from them sees the GPU's cost, not the replay's (NieR, PROGRESO 27).
 double gpu_time_scale();
+double gpu_told_ms();  // what the engine is to take for the GPU's time, NX_HOLD_FPS in it; 0: not known. From any thread
 void gpu_frame_ms(double& gpu, double& replay);  // the same two averages, in ms; 0: not known. Under the GPU lock
 void gpu_busy_scene(uint32_t width, uint32_t height);  // the 3D scene is being drawn at this size
 void gpu_busy_scene_size(uint32_t& width, uint32_t& height);  // the last of those, from any thread; 0 before the first

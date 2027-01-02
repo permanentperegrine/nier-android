@@ -31,6 +31,10 @@ final class Live {
 
     private static native void sound(int sound);
 
+    private static native void earned();
+
+    private static native void menuTakesPad(boolean on);
+
     private static native boolean paused();
 
     private static native boolean scene();
@@ -40,6 +44,8 @@ final class Live {
     private static native int[] logo(int[] size);
 
     private static native byte[] symbols();
+
+    private static native int[] trophy(int number, int[] size);
 
     private static native boolean achievements(int[] out);
 
@@ -128,6 +134,9 @@ final class Live {
     /** The menu's symbols for TabSymbols, null until the game has shown its minimap or its menu. From one thread at a time. */
     static byte[] menuSymbols() { return loaded ? symbols() : null; }
 
+    /** A picture for AchievementPictures out of the game's files, ARGB; null: none. -1 lets go of them all. From one thread at a time. */
+    static int[] trophyPicture(int number, int[] size) { return loaded ? trophy(number, size) : null; }
+
     /**
      * What the game did with its achievements in this session (achievement_record.h): bits of those unlocked (out[0] and out[1], the
      * higher ones) and of those that it says are (out[2], out[3]), then its counters, -1: not known. False: nothing to tell.
@@ -157,6 +166,12 @@ final class Live {
 
     /** The same for choosing one. */
     static void soundConfirm() { if (loaded) sound(1); }
+
+    /** The sound for an achievement's popup. */
+    static void soundEarned() { if (loaded) earned(); }
+
+    /** Whether the controller is for the menu instead of the game: GameActivity.onPad then gets what is pressed. */
+    static void takePad(boolean on) { if (loaded) menuTakesPad(on); }
 
     /** Whether a held finger marks moments: only while one of the performance tests is on. */
     static boolean canMark() { return loaded && marking(); }
