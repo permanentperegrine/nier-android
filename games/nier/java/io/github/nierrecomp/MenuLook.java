@@ -356,18 +356,30 @@ final class MenuLook {
 
     /** An achievement's picture: a star on ink, or the crossed box that the game's menu has for what is not there. */
     static final class Medal extends View {
+        private final Paint shown = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final boolean earned;
+        private final android.graphics.Bitmap picture;
 
-        Medal(Context c, boolean earned) {
+        /** @param picture the game's own, null: a drawn one */
+        Medal(Context c, boolean earned, android.graphics.Bitmap picture) {
             super(c);
             this.earned = earned;
+            this.picture = picture;
             pen.setStyle(Paint.Style.STROKE);
         }
 
         @Override
         protected void onDraw(Canvas c) {
             float w = getWidth(), in = w * 0.012f;
+            if (picture != null) {
+                float side = Math.max(picture.getWidth(), picture.getHeight());
+                float x = w * picture.getWidth() / side / 2, y = w * picture.getHeight() / side / 2;
+                c.drawColor(earned ? INK : BAR);
+                shown.setAlpha(earned ? 255 : 110);
+                c.drawBitmap(picture, null, new android.graphics.RectF(w / 2 - x, w / 2 - y, w / 2 + x, w / 2 + y), shown);
+                return;
+            }
             pen.setStrokeWidth(w * (earned ? 0.045f : 0.02f));
             pen.setColor(earned ? PAPER : INK);
             if (!earned) {

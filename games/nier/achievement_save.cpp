@@ -1,6 +1,8 @@
 #include "achievement_save.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 
@@ -13,6 +15,10 @@ namespace {
 
 constexpr size_t kText = 0x7c, kTextEnd = 0x304fc;  // the story's text, up to the counters
 constexpr size_t kCounters = 0x304fc, kFish = 0x3050c, kMoney = 0x3056c;
+constexpr size_t kUndressed = 0x30504, kRidden = 0x30508;  // seconds and metres, both counted as floats
+constexpr size_t kPodLevels = 0x38728, kEndings = 0x39514;
+constexpr size_t kPart = 0x395f0, kScene = 0x395f4, kSceneSize = 0x20;  // where in the story: "70_AB_..." of part 0x100
+constexpr uint32_t kOtherEndings = 0x7ffffc;                             // those that are not of the story, F to Z
 constexpr uint32_t kQuests = 66, kReported = 2;
 constexpr size_t kPrograms = 17;  // all that there are
 
@@ -22,6 +28,36 @@ uint32_t word(const uint8_t* save, size_t at) {
     uint32_t v;
     std::memcpy(&v, save + at, 4);
     return v;
+}
+
+float number(const uint8_t* save, size_t at) {
+    float v;
+    std::memcpy(&v, save + at, 4);
+    return v == v && v < 1e9f ? v : 0;
+}
+
+// The scenes of a part are numbered in the order of the story. Part 0x100 ends with the crater, 0x200 with the first ending,
+// and 0x300 is what comes after the second.
+uint64_t before_scene(const uint8_t* save) {
+    const char* const from = reinterpret_cast<const char*>(save) + kScene;
+    const std::string scene(from, strnlen(from, kSceneSize));
+    if (scene.size() < 4 || !std::isdigit(uint8_t(scene[0]))) return 0;
+    const int n = std::atoi(scene.c_str());
+    const auto of = [&](const char* route) { return scene.find(route) != std::string::npos; };
+    const bool first = of("_A_") || of("_AB_");
+    int known = 0;  // all below this one
+    switch (word(save, kPart)) {
+        case 0x100:
+            if (first) known = n >= 79 ? 4 : n >= 70 ? 3 : 0;
+            break;
+        case 0x200:
+            if (first) known = n >= 160 ? 9 : n >= 140 ? 8 : n >= 100 ? 7 : n >= 80 ? 6 : n >= 20 ? 5 : 4;
+            break;
+        case 0x300:
+            if (of("_CD_")) known = n >= 290 ? 16 : n >= 80 ? 13 : 0;
+            break;
+    }
+    return bit(known) - 1;
 }
 
 }  // namespace
@@ -70,6 +106,9 @@ uint64_t proven(const uint8_t* save, size_t size, uint32_t pods) {
     for (const auto& w : gear.weapons)
         if (w.level >= 4) is |= bit(27);
     if ((pods & 7) == 7) is |= bit(36);
+    if (word(save, kPodLevels) == 4 && word(save, kPodLevels + 4) == 4 && word(save, kPodLevels + 8) == 4) is |= bit(29);
+    if (number(save, kUndressed) > 3600) is |= bit(42);
+    if (number(save, kRidden) >= 5000) is |= bit(38);
 
     const auto marks = story_marks(save, size);
     const auto has = [&](const char* mark) { return std::binary_search(marks.begin(), marks.end(), mark); };
@@ -81,6 +120,17 @@ uint64_t proven(const uint8_t* save, size_t size, uint32_t pods) {
     const bool third = has("SceneState/Route/C") || has("SceneState/Route/D");
     if (third || has("SceneState/Route/B")) is |= bit(10) - 1;
     if (third) is |= bit(10);
+    is |= before_scene(save);
+    // The game notes the endings right where it unlocks theirs. The last two of the story can come in either order.
+    const bool a = has("SceneState/ending_A"), b = has("SceneState/ending_B"), last = has("SceneState/ending_CD");
+    const bool c = has("SceneState/ending_C"), d = has("SceneState/ending_D");
+    if (a) is |= bit(10) - 1;
+    if (b) is |= bit(11) - 1;
+    if (c || d) is |= bit(16) - 1;
+    if (c) is |= bit(16);
+    if (d) is |= bit(17);
+    if (last) is |= bit(19) - 1;
+    if (a && b && last && (word(save, kEndings) & kOtherEndings) == kOtherEndings) is |= bit(45);
     return is;
 }
 

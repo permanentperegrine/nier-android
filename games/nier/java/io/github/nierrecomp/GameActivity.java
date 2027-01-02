@@ -119,6 +119,10 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         started = true;
         if (good < RUNS) clock.postDelayed(watch, 1000);
         clock.postDelayed(listen, 1000);
+        AchievementPictures.load(this, new Runnable() {
+            @Override
+            public void run() { if (list != null) list.again(); }
+        });
         power = new PowerSampler(this);
         saves = new SaveBackups.Watcher(new SaveBackups(new File(Launcher.dataDir(), "user")), new SaveBackups.Told() {
             @Override
@@ -328,7 +332,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         final Object[] s = sayings.poll();
         if (s == null || !started) return;
         View game = getWindow().getDecorView();
-        AchievementPopup v = new AchievementPopup(this, game.getWidth(), game.getHeight(), (String) s[0], (String) s[1]);
+        AchievementPopup v = new AchievementPopup(this, game.getWidth(), game.getHeight(), (String) s[0], (String) s[1],
+                (Integer) s[2] < 0 ? null : AchievementPictures.of(Achievements.get((Integer) s[2]), true));
         v.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View x) {

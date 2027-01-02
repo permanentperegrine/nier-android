@@ -482,6 +482,27 @@ std::vector<uint8_t> read_cpk(const std::string& path, const std::string& name, 
     return {};
 }
 
+std::vector<std::pair<std::string, std::vector<uint8_t>>> read_cpk_files(const std::string& path, const std::function<bool(const std::string&)>& wanted,
+                                                                         std::string& error) {
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> out;
+    try {
+        File cpk(path);
+        for (const CpkFile& f : cpk_files(cpk)) {
+            std::string low = f.path;
+            for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+            if (!wanted(low) || f.size > (16u << 20)) continue;
+            std::vector<uint8_t> raw(size_t(f.size));
+            cpk.read(f.offset, raw.data(), raw.size());
+            out.emplace_back(low, f.extract != f.size ? crilayla(raw) : std::move(raw));
+        }
+    } catch (const Fail& e) {
+        error = e.what();
+    } catch (const std::bad_alloc&) {
+        error = "out of memory";
+    }
+    return out;
+}
+
 std::vector<std::pair<std::string, std::vector<uint8_t>>> read_dat(const std::vector<uint8_t>& data) {
     std::vector<std::pair<std::string, std::vector<uint8_t>>> out;
     for (const Member& m : dat_members(data)) out.emplace_back(m.name, std::vector<uint8_t>(m.data, m.data + m.size));

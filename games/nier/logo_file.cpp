@@ -8,6 +8,9 @@
 #include "import/nier_shaders.h"
 #include "nvn/nvn_astc.h"
 #include "nvn/nvn_tiling.h"
+#if defined(__ANDROID__)
+#include "nvn/nvn_vk.h"
+#endif
 
 namespace nier::live {
 
@@ -19,7 +22,7 @@ struct Format {
     Kind kind;
     uint32_t block_w, block_h, bytes;
 };
-// Most of the game's 2D pictures are the first; BC7 is not here (nothing decodes it on the CPU).
+// Most of the game's 2D pictures are the first; BC7 is not among them.
 constexpr Format kFormats[] = {
     {"ASTC 6x6", kAstc, 6, 6, 16}, {"ASTC 4x4", kAstc, 4, 4, 16}, {"ASTC 5x5", kAstc, 5, 5, 16}, {"ASTC 8x8", kAstc, 8, 8, 16},
     {"BC3", kBc3, 4, 4, 16},       {"BC1", kBc1, 4, 4, 8},        {"BC4", kBc4, 4, 4, 8},        {"RGBA8", kRgba, 1, 1, 4},
@@ -136,6 +139,33 @@ std::vector<Way> ways(uint64_t size, const std::vector<uint32_t>& numbers) {
 }
 
 }  // namespace
+
+std::vector<uint32_t> texture_texels(const uint8_t* data, uint64_t size, uint32_t nvn_format, uint32_t width, uint32_t height) {
+    constexpr uint8_t kSides[14][2] = {{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6}, {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}};
+    Format f{};
+    if (nvn_format >= 0x79 && nvn_format <= 0x94) {
+        const uint8_t* s = kSides[(nvn_format - 0x79) % 14];
+        f = {"ASTC", kAstc, s[0], s[1], 16};
+    } else {
+        switch (nvn_format) {
+            case 0x41: case 0x42: case 0x45: case 0x46: f = {"BC1", kBc1, 4, 4, 8}; break;
+            case 0x44: case 0x48: f = {"BC3", kBc3, 4, 4, 16}; break;
+            case 0x49: f = {"BC4", kBc4, 4, 4, 8}; break;
+            case 0x25: case 0x37: case 0x38: f = {"RGBA8", kRgba, 1, 1, 4}; break;
+#if defined(__ANDROID__)  // with the runtime's own, which the tests here are built without
+            case 0x4d: case 0x4e: {
+                std::vector<uint8_t> linear;
+                if (nx::nvn::deswizzle_texture(data, size, width, height, 1, 1, 4, 4, 16, linear).empty()) return {};
+                std::vector<uint32_t> out(size_t(width) * height);
+                nx::nvn::bc_decode(nvn_format, linear.data(), width, height, 1, reinterpret_cast<uint8_t*>(out.data()));
+                return out;
+            }
+#endif
+            default: return {};
+        }
+    }
+    return decode(data, size, f, width, height, 0);
+}
 
 LogoPicture logo_in_textures(const std::vector<uint8_t>& wta, const std::vector<uint8_t>& wtp, const Say& say) {
     say("list of " + std::to_string(wta.size()) + " bytes, textures of " + std::to_string(wtp.size()) + ":" + hex(wta, 0, 16));

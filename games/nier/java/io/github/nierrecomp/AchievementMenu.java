@@ -117,7 +117,7 @@ final class AchievementMenu extends FrameLayout {
         if (!on) return;
         LinearLayout more = new LinearLayout(getContext());
         more.setGravity(Gravity.CENTER_VERTICAL);
-        more.addView(new MenuLook.Medal(getContext(), has), new LinearLayout.LayoutParams(px(48), px(48)));
+        more.addView(new MenuLook.Medal(getContext(), has, AchievementPictures.of(a, has)), new LinearLayout.LayoutParams(px(48), px(48)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         p.leftMargin = px(12);
         more.addView(MenuLook.text(getContext(), a.text(), 13, INK), p);
