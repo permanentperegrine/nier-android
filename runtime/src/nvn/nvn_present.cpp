@@ -13,6 +13,7 @@
 #include <cstring>
 #include <vector>
 
+#include "nvn_even_pacing.h"
 #include "nvn_live_settings.h"
 #include "nvn_vk.h"
 #include "platform.h"
@@ -456,6 +457,12 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
         const uint64_t took = plat::monotonic_ns() - t0;
         frames[made_up]++;
         if (took >= 1'000'000'000ull) {
+            // NX_FRAME_GEN: what the screen has shown, where the system says so. What is handed over need not get there.
+            static uint64_t before[2] = {};
+            const uint64_t* shown = screen_shown();
+            if (live(Live::FrameGen) && shown[0] != before[0])
+                for (int k = 0; k < 2; k++) frames[k] = shown[k] - before[k];
+            for (int k = 0; k < 2; k++) before[k] = shown[k];
             for (int k = 0; k < 2; k++) fps[k] = uint32_t((frames[k] * 1'000'000'000ull + took / 2) / took), frames[k] = 0;
             t0 += took;
         }

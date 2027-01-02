@@ -52,6 +52,8 @@ int64_t even_pacing_take_shift();
 uint64_t even_pacing_take_blocked();    // the game's thread: how much later its next frame is to be
 
 // What the screen did with the pictures, as the system tells it: a line for every 600 of them.
-void screen_told(uint32_t id, uint64_t queued, uint64_t at, uint64_t refresh);
+void screen_told(uint32_t id, uint64_t queued, uint64_t at, uint64_t refresh, bool made_up = false);
+// How many it has shown so far, for the FPS counter: [0] the game's own, [1] the made-up ones (NX_FRAME_GEN). The presenting thread's.
+const uint64_t* screen_shown();
 
 }  // namespace nx::nvn

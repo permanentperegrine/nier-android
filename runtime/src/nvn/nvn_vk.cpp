@@ -80,7 +80,7 @@ LatePresent& g_late = *new LatePresent;  // never destroyed, its thread waits in
 VkResult g_late_result = VK_SUCCESS;  // of the last of those, after g_late.join()
 VkFence g_made_done = VK_NULL_HANDLE;  // the GPU has finished the made-up one
 uint32_t g_present_id = 0;
-struct PresentOrigin { uint32_t id = 0; uint64_t origin = 0, queued = 0, meant = 0; };
+struct PresentOrigin { uint32_t id = 0; uint64_t origin = 0, queued = 0, meant = 0; bool made_up = false; };
 PresentOrigin g_present_origins[64];
 std::atomic<uint64_t> g_picture_latency{0};  // ns, smoothed
 bool g_dynamic_rendering = true;  // vkCmdBeginRendering (core 1.3); else render pass objects
@@ -883,8 +883,9 @@ void twice_watch(uint64_t blocked_ns) {
 }
 
 // Whether the game holds its rate with the made-up pictures.
-bool twice_affordable() {
+bool twice_affordable(bool scene) {
     FramegenBudget::Load load;
+    load.made = scene;
     gpu_frame_ms(load.gpu, load.replay);
     load.extra = framegen_gpu_ms(), load.calls = g_twice.calls;
     g_twice.gpu += load.gpu, g_twice.replay += load.replay;
@@ -943,7 +944,7 @@ bool acquire_image(uint32_t* index, VkSemaphore* acquired) {
 }
 
 // Under queue_lock: the drawn image `index` to the screen, once `rendered` is signaled. NX_FRAME_GEN: not before that time, and meant for that refresh.
-VkResult queue_picture(uint32_t index, VkSemaphore rendered, uint64_t origin_ns, uint64_t not_before, uint64_t meant) {
+VkResult queue_picture(uint32_t index, VkSemaphore rendered, uint64_t origin_ns, uint64_t not_before, uint64_t meant, bool made_up = false) {
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
     pi.pWaitSemaphores = &rendered;
@@ -958,7 +959,7 @@ VkResult queue_picture(uint32_t index, VkSemaphore rendered, uint64_t origin_ns,
         const uint64_t now = plat::monotonic_ns();
         if (g_sc_twice) when.desiredPresentTime = not_before;
         else if (g_sc_even) when.desiredPresentTime = g_slots.next(now, even_pacing_period(), 10'000'000);
-        g_present_origins[when.presentID % 64] = {when.presentID, origin_ns, now, meant};
+        g_present_origins[when.presentID % 64] = {when.presentID, origin_ns, now, meant, made_up};
         times.swapchainCount = 1, times.pTimes = &when;
         pi.pNext = &times;
     }
@@ -973,7 +974,7 @@ VkResult queue_picture(uint32_t index, VkSemaphore rendered, uint64_t origin_ns,
                 g_slots.shown(past[k].actualPresentTime);
                 g_pairs.shown(past[k].actualPresentTime, o.meant);
                 if (o.meant) g_twice.told++, g_twice.late += past[k].actualPresentTime > o.meant + g_refresh * 3 / 4;
-                screen_told(o.id, o.queued, past[k].actualPresentTime, g_refresh);
+                screen_told(o.id, o.queued, past[k].actualPresentTime, g_refresh, o.made_up);
                 if (!o.origin || past[k].actualPresentTime <= o.origin) continue;
                 const uint64_t l = past[k].actualPresentTime - o.origin;
                 if (l > 2'000'000'000ull) continue;
@@ -1042,7 +1043,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         ask_refresh();
         uint64_t before = 0;
         const bool scene = src && framegen_ready(*src, &before), room = g_pairs.refreshes(even_pacing_period()) >= 2;
-        const bool affordable = twice_affordable();
+        const bool affordable = twice_affordable(scene && room && !g_twice.rest);
         g_twice.paused += !affordable || g_twice.rest;
         if (affordable && !g_twice.rest) g_twice.no_scene += !scene, g_twice.slow_screen += scene && !room;
         GpuImage* old = scene && room && affordable && !g_twice.rest ? image_of(before) : nullptr;
@@ -1064,10 +1065,12 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
             VkSemaphore rendered = async_gpu() ? frame_rendered_semaphore(index) : g_rendered;
             if (async_gpu()) frame_submit(acquired, rendered, {}, false);
             else end_and_wait(acquired, rendered);
+            // Not with the handing over: that may wait for the GPU, and while it is paused nothing would correct it.
+            const uint64_t took = plat::monotonic_ns() - started;
             VkResult r = VK_SUCCESS;
             {
                 std::lock_guard queue(g_queue_lock);
-                r = queue_picture(index, rendered, 0, pair.between, pair.between_at);
+                r = queue_picture(index, rendered, 0, pair.between, pair.between_at, true);
                 if (!g_made_done) {
                     VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
                     if (p_vkCreateFence(g_device, &fci, nullptr, &g_made_done) != VK_SUCCESS) g_made_done = VK_NULL_HANDLE;
@@ -1080,7 +1083,6 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
                 make_swapchain();
                 return;
             }
-            const uint64_t took = plat::monotonic_ns() - started;
             g_twice.calls_ns += took;
             g_twice.calls = g_twice.calls ? 0.95 * g_twice.calls + 0.05 * double(took) / 1e6 : double(took) / 1e6;
         }

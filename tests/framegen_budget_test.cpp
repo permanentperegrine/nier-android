@@ -4,6 +4,7 @@
 #include <random>
 
 #include "nvn_framegen_budget.h"
+#include "nvn_hold_rate.h"
 
 using namespace nx::nvn;
 
@@ -76,6 +77,38 @@ int main() {
         check(!w.budget.on(), "and a slow game is seen there");
         w.play(8, 12.5, 2.2);
         check(w.budget.on(), "and the room after it");
+    }
+    {
+        World w;
+        w.play(3, 15, 5);
+        check(!w.budget.on(), "paused");
+        w.play(20, 10, 2.2, 0.9);
+        check(w.budget.on(), "two long frames in every two seconds do not keep it away");
+    }
+    {
+        World w;  // a minute of loading and menus: 40 fps, nothing to make a picture from
+        for (int k = 0; k < 2400; k++) w.now += 25e6, w.budget.frame(uint64_t(w.now), 16'666'667, {10, 8, 0, 0, false});
+        check(w.budget.on(), "where there is nothing to make it is not judged");
+    }
+    for (const double pixels : {0.0, 5.4}) {  // with the resolution that follows the GPU's time, from 70% up
+        FramegenBudget budget;
+        HoldRate hold;
+        std::mt19937 rng{7};
+        std::normal_distribution<double> noise(0, 0.4);
+        double now = 1e9, scale = 1, gpu = 0, frame = 16.7, on = 0, time = 0;
+        const int frames = 7200;
+        for (int k = 0; k < frames; k++) {
+            // 9 ms and the pixels' (without: 12.5 at the lowest resolution), 3 more for 12 of every 60 frames.
+            const double g = (pixels ? 9 + pixels * scale * scale : 12.5) + noise(rng) + (k % 60 < 12 ? 1.5 : 0), made = budget.on() ? 2.2 : 0;
+            const double took = std::max(16.96, g + made + 0.8);
+            gpu = gpu ? 0.6 * gpu + 0.4 * g : g, frame = 0.9 * frame + 0.1 * took, now += took * 1e6;
+            const double told = hold.told(gpu, 8, frame, 1000.0 / 60, 4.2);
+            scale = std::clamp(scale + (told > 32.01 ? -0.01 : told < 30 ? 0.01 : 0), 0.7, 1.0);
+            budget.frame(uint64_t(now), 16'666'667, {gpu, 8, 2.2, 0.5});
+            on += made > 0, time += took;
+        }
+        std::printf("   resolution %.2f, %.1f fps, there for %.1f%% of the time\n", scale, 1000 * frames / time, 100 * on / frames);
+        check(on / frames > 0.95 && 1000 * frames / time > 57, pixels ? "with the dynamic resolution" : "a busy place at the lowest resolution");
     }
     {
         World w;  // the clock follows the load, so the room never shows

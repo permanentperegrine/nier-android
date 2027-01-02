@@ -252,6 +252,14 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         if (padOpen && started) pad.word(word);
     }
 
+    private ScreenRate rate;
+
+    /** From the runtime: how many refreshes a second the game wants of the screen, with every new window and when that changes. */
+    void onScreenRate(int hz) {
+        if (rate == null) rate = new ScreenRate(this, clock);
+        rate.want(hz);
+    }
+
     /** From the runtime, as onEdgeSwipe: a finger came in from the top edge. */
     void onTopSwipe() {
         if (started && strip == null && panel == null) openStrip();
