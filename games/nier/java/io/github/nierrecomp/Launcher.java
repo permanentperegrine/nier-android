@@ -493,16 +493,18 @@ public class Launcher extends Activity {
         // Not a setting of its own: sets those of PerformanceModes, and shows which of them they are.
         options.add(new Option(PerformanceModes.KEY, "Modo de rendimiento", "Performance mode",
                 new String[] {PerformanceModes.OWN, PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BALANCED,
-                        PerformanceModes.SMOOTH, PerformanceModes.PICTURE},
+                        PerformanceModes.SMOOTH, PerformanceModes.FULL, PerformanceModes.PICTURE},
                 new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (30 fps a 720p; lo más seguro en cualquier dispositivo)",
                         "Ahorro de batería (40 fps; en una AYN Thor, casi un tercio menos de consumo que a 60)",
                         "Equilibrado (60 fps, 3D al 70 % de 1080p; recomendado para AYN Thor y similares)",
                         "Máxima fluidez (60 fps, 3D al 50 %; imagen más suave y menos bajadas)",
+                        "1080p completos (60 fps, 3D siempre al 100 %; más nítido, con más consumo y más bajadas)",
                         "Mejor imagen (30 fps, 3D hasta 1080p completos)"},
                 new String[] {"Your own settings (changed one by one)", "Standard (30 fps at 720p; the safest on any device)",
                         "Battery saver (40 fps; on an AYN Thor nearly a third less power than at 60)",
                         "Balanced (60 fps, 3D at 70% of 1080p; recommended for AYN Thor and similar)",
                         "Smoothest (60 fps, 3D at 50%; softer picture, fewer dips)",
+                        "Full 1080p (60 fps, 3D always at 100%; sharper, more power and more dips)",
                         "Best picture (30 fps, 3D at up to full 1080p)"}, 1));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
@@ -512,9 +514,9 @@ public class Launcher extends Activity {
                 new String[] {"Completa (la del juego)", "1/2 de los volúmenes de luz", "1/4", "1/8 (más rápida)"},
                 new String[] {"Full (the game's)", "1/2 of the light volumes", "1/4", "1/8 (fastest)"}, 0));
         options.add(new Option("NX_NIER_MIN_SCALE", "Resolución dinámica mínima", "Minimum dynamic resolution",
-                new String[] {"0.5", "0.6", "0.7", "0.8333"},
-                new String[] {"50 % (más fluido)", "60 %", "70 %", "83 % (la del juego)"},
-                new String[] {"50% (smoother)", "60%", "70%", "83% (the game's)"}, 1));
+                new String[] {"0.5", "0.6", "0.7", "0.8333", "1"},
+                new String[] {"50 % (más fluido)", "60 %", "70 %", "83 % (la del juego)", "100 % (siempre completa)"},
+                new String[] {"50% (smoother)", "60%", "70%", "83% (the game's)", "100% (always full)"}, 1));
         options.add(new Option("NX_UPSCALE", "Escalado de la imagen 3D", "3D upscaling",
                 new String[] {"0", "1", "2", "3"},
                 new String[] {"El del juego (más suave)", "FSR 1 (más nítido; algo más de trabajo para la GPU)",

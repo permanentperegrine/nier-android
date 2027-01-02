@@ -30,6 +30,11 @@ inline double stretch_for(double gpu, double replay, double frame, double wanted
 // Every frame is told to take twice what makes the engine go down, whatever the GPU took.
 inline double stretch_to_floor(double gpu) { return std::clamp(64.0 / std::max(gpu, 0.1), 1.0, 20.0); }
 
+// With a floor of 100% (NX_NIER_MIN_SCALE=1): the full resolution all the time. NieR takes a floor only below its own 83%, so it is told
+// this for every frame, whatever the GPU took, and climbs to 100% and stays.
+constexpr int kFullScale = 10000;
+constexpr double kFullTold = 8.0;
+
 // The ms that the engine is told, once for each replayed frame. To climb, the heaviest moments of the last second or two must leave
 // room as well: running through the city ruins, the GPU takes 3 ms longer for 12 frames about every second (NX_SKIP_HIDDEN), and a
 // resolution that fits only between those costs frames in each.

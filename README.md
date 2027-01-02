@@ -142,6 +142,7 @@ up brings the camera closer, down moves it further away, and right keeps the pod
 | Battery saver | 40 | 60% of 1080p |
 | Balanced (from the start on an AYN Thor) | 60 | 70% of 1080p |
 | Smoothest | 60 | 50% of 1080p |
+| Full 1080p | 60 | 1080p, never lowered |
 | Best picture | 30 | 1080p, lowered to 83% when the GPU is behind |
 
 Each of these settings is also there by itself, under **Performance → Advanced performance**, and the resolution under **Picture**. With another mixture the mode says "Your own settings".
