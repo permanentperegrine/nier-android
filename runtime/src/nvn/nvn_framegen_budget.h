@@ -39,20 +39,24 @@ public:
 
 private:
     static constexpr uint64_t kSecond = 1'000'000'000;
-    static constexpr uint64_t kTrial = 12 * kSecond;
-    static constexpr double kMargin = 0.5;  // ms; on the Thor 15.5 to 16 ms of GPU work in all still gave every frame
+    static constexpr uint64_t kTrial = 12 * kSecond, kWait = 3 * kSecond;
+    static constexpr double kMargin = 1.2;  // ms; on the Thor the GPU is full from 15.2 ms in all: 13.1 of the game with 2.1 for this
+    static constexpr double kLighter = 0.84;  // there: 13.7 ms after 16.1 failed again, 12.6 after 15.6 held
     bool on_ = true;
     Why why_ = Why::None;
-    uint64_t last_ = 0, took_ = 0, frames_ = 0, longest_[4] = {}, since_ = 0, trial_after_ = kTrial;
-    double gpu_ = 0, gpu_sum_ = 0, replay_ = 0, rate_ = 0, margin_ = kMargin;
+    uint64_t last_ = 0, took_ = 0, frames_ = 0, longest_[4] = {}, since_ = 0, trial_after_ = kTrial, wait_ = kWait;
+    double gpu_ = 0, gpu_sum_ = 0, replay_ = 0, rate_ = 0;
+    double failed_ = 0;  // the game's GPU work that was too much with it, on average
+    double base_ = 0;    // ns: how long the game's frames took without it, where it does not hold its rate anyway; 0: it does
     int strikes_ = 0;
 
     void forget_window() { std::fill(std::begin(longest_), std::end(longest_), 0), took_ = frames_ = 0, gpu_ = gpu_sum_ = replay_ = 0; }
     // Whether the frames took no more than `percent` of the period, but for the longest `aside` (loading something, a shader).
-    bool within(uint64_t period, uint64_t percent, int aside) const {
+    double gpu_mean() const { return frames_ ? gpu_sum_ / double(frames_) : 0; }
+    bool within(double period, uint64_t percent, int aside) const {
         uint64_t took = took_;
         for (int k = 0; k < aside; k++) took -= longest_[k];
-        return took <= (frames_ - aside) * period * percent / 100;
+        return double(took) <= double(frames_ - aside) * period * double(percent) / 100;
     }
     bool turn(bool on, uint64_t now, Why why) {
         rate_ = frames_ ? 1e9 * double(frames_) / double(took_) : 0;
@@ -65,32 +69,36 @@ private:
     bool while_on(uint64_t now, uint64_t period) {
         if (!since_) since_ = now;
         if (frames_ < 20) return false;
-        const bool slow = !within(period, 110, 2);
+        const bool slow = !within(std::max(double(period), base_), 110, 2);
+        if (within(period, 104, 2)) base_ = 0;
         strikes_ = slow ? strikes_ + 1 : 0;
         if (strikes_ >= 3) {
-            // It came back too soon: more room is asked for the next time, and longer waited for a trial.
+            // It came back too soon: longer waited for the next time.
             const bool soon = now - since_ < 6 * kSecond;
-            if (soon && why_ == Why::Room) margin_ = std::min(margin_ + 1.0, 3.5);
-            else if (!soon) margin_ = std::max(margin_ - 0.5, kMargin);
+            wait_ = soon ? std::min(wait_ * 2, 4 * kWait) : kWait;
             trial_after_ = soon ? std::min(trial_after_ * 2, 40 * kSecond) : kTrial;
+            failed_ = gpu_mean();
             return turn(false, now, Why::Slow);
         }
         forget_window();
         return false;
     }
-    // Room: for two seconds the game was at its rate and its frames had room for the extra work, the GPU's taken
-    // halfway between the usual and the heaviest one (two frames are under way, so one may take longer). The GPU takes longer
-    // for the same work when it saves power, so that room may never show: now and then it is tried.
+    // Room: for two seconds the game was at its rate, there is time for the extra work, and the GPU has clearly less to do than when it
+    // was too much: a fight is over. (Until 1.2-test6 two quick pauses in a row asked for 1 to 2 ms more of spare time instead, and a
+    // fight on the Thor left it off for 25 s, 20 of them at a steady 59 fps.) The GPU takes longer for the same work when it saves power,
+    // so that room may never show: now and then it is tried. Also where the game is slow without it: then it is not to make that
+    // a tenth worse.
     bool while_off(uint64_t now, uint64_t period, const Load& load) {
         if (took_ < 2 * kSecond) return false;
         const double ms = double(period) / 1e6;
         const bool steady = within(period, 104, 3);
         const bool known = gpu_ > 0 && load.extra > 0;
-        const double gpu = (gpu_ + gpu_sum_ / double(frames_)) / 2;
-        const bool room = known && gpu + load.extra + margin_ <= ms && replay_ + load.calls + 1.0 <= ms;
-        const bool waited = now - since_ >= 3 * kSecond;
+        const double gpu = gpu_mean();
+        const bool room = known && gpu + load.extra + kMargin <= ms && (!failed_ || gpu <= kLighter * failed_) && replay_ + load.calls + 1.0 <= ms;
+        const bool waited = now - since_ >= wait_;
         if (steady && waited && room) return turn(true, now, Why::Room);
-        if (steady && now - since_ >= trial_after_) return turn(true, now, Why::Trial);
+        const double each = double(took_) / double(frames_);
+        if ((steady || each < 1.3 * double(period)) && now - since_ >= trial_after_) return base_ = steady ? 0 : each, turn(true, now, Why::Trial);
         forget_window();
         return false;
     }
