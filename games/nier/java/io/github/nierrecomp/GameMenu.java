@@ -34,7 +34,7 @@ final class GameMenu extends FrameLayout {
     private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
-    private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", PerformanceModes.KEY, "NX_FRAME_GEN",
+    private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", PerformanceModes.KEY, "NX_FPS_CAP", "NX_FRAME_GEN",
             "NX_UPSCALE", "NX_SHADOWS", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
     private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, Launcher.PERFORMANCE, Launcher.CONTROLS,
             Launcher.SECOND_SCREEN, Launcher.GAME};
@@ -196,7 +196,8 @@ final class GameMenu extends FrameLayout {
         if (c == Launcher.PERFORMANCE)
             for (Launcher.Option o : mine) {
                 setting(o);
-                list.addView(MenuLook.text(getContext(), o.key.equals(Launcher.FRAME_GEN) ? Launcher.frameNote() : Launcher.modeNote(), 12, INK), across(0, 2, 0, 6));
+                String note = o.key.equals(Launcher.FRAME_GEN) ? Launcher.frameNote() : o.key.equals(PerformanceModes.KEY) ? Launcher.modeNote() : null;
+                if (note != null) list.addView(MenuLook.text(getContext(), note, 12, INK), across(0, 2, 0, 6));
             }
         else settings(mine);
         if (c == QUICK && developer) {

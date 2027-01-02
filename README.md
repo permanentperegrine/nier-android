@@ -57,7 +57,7 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
 4. Press **Prepare the game** and keep the app open: it writes the game with its update to
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
-5. On an AYN Thor with the Snapdragon 8 Gen 2, the right performance mode is turned on by itself (from 1.0.1 on). On a similar device, set **Performance → Performance mode** to "Balanced" (up to 1.1: **Speed settings** to "AYN Thor and similar").
+5. On an AYN Thor with the Snapdragon 8 Gen 2, the right performance mode is turned on by itself (from 1.0.1 on). On a similar device, set **Performance → Performance mode** to "Balanced" and the **Frame rate** to 60 (up to 1.1: **Speed settings** to "AYN Thor and similar").
 6. Optional, on an Adreno or Mali GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
    app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
    On a Mali GPU it takes [MaliSX2](https://github.com/bmdhacks/malisx2/releases) (experimental, not tested with the game yet). On a Pixel use 0.7.3 or newer: older ones make the phone restart.
@@ -134,20 +134,21 @@ two swipes still work.
 **D-pad while you play** (in **Controls**, off by default) gives the d-pad other uses, for those who have its shortcuts on the second screen:
 up and down switch the camera between three distances, near, normal and far, and right keeps the pod firing until you press it again. The distance stays as it is where the game shows the action from the side or from above. In menus the d-pad works as always.
 
-**Performance mode** sets the resolution, the frame rate and what makes the port faster together:
+**Performance mode** sets the resolution and what makes the port faster together:
 
-| Mode | Frame rate | 3D picture |
-|---|---|---|
-| Standard (from the start; the safest on any device) | 30 | 720p, lowered to 60% when the GPU is behind |
-| Battery saver | 40 | always 60% of 1080p |
-| Balanced (from the start on an AYN Thor) | 60 | 70 to 100% of 1080p, as high as the GPU can hold |
-| Smoothest | 60 | 50% of 1080p |
-| Full 1080p | 60 | 1080p, never lowered |
-| Best picture | 30 | 1080p, lowered to 83% when the GPU is behind |
+| Mode | 3D picture |
+|---|---|
+| Standard (from the start; the safest on any device) | 720p, lowered to 60% when the GPU is behind |
+| Battery saver | always 70% of 1080p, for less power |
+| Balanced (from the start on an AYN Thor) | 70 to 100% of 1080p, as high as the GPU can hold |
+| Smoothest | always 50% of 1080p |
+| Full 1080p | 1080p, never lowered |
 
-**Frame generation** (experimental, off by default), right below it, makes motion look smoother: it draws an extra picture between every two of the game's, so that 60 fps looks like 120. It needs the screen at 120 Hz and uses more battery, controls react slightly later, and it pauses by itself in the most demanding places. No mode turns it on or off.
+**Frame rate**, right below it, is a choice of its own that no mode changes: 30 (from the start), 40, or 60 (from the start on an AYN Thor). On a Thor 40 fps takes nearly a third less power than 60.
 
-Each of these settings is also there by itself, under **Performance → Advanced performance**, and the resolution under **Picture**. With another mixture the mode says "Your own settings".
+**Frame generation** (experimental, off by default), below that, makes motion look smoother: it draws an extra picture between every two of the game's, so that 60 fps looks like 120, and 30 like 60. It needs the screen at 120 Hz and uses more battery, controls react slightly later, and it pauses by itself in the most demanding places. No mode turns it on or off.
+
+What a mode sets is also there by itself, under **Performance → Advanced performance**, and the resolution under **Picture**. With another mixture the mode says "Your own settings".
 
 The performance tests and the settings that are not needed to play are hidden. **Developer options**, under **Game and app** in the launcher and in the settings during play, shows them; during play the tests and **Export logs** are then in the tab **Quick**. Hidden again, all of them go back to normal. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,
 when something looks wrong. That marks the moment in the log, with the camera's place, the settings in use and the

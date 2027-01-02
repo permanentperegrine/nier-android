@@ -146,42 +146,69 @@ final class Lang {
                 "직접 설정 (하나씩 변경)",
                 "自定义（逐项更改）",
                 "自訂（逐項更改）");
-        put("Standard (30 fps at 720p; the safest on any device)",
-                "Standard (30 fps en 720p ; le plus sûr sur tout appareil)",
-                "Standard (30 fps bei 720p; auf jedem Gerät am sichersten)",
-                "Standard (30 fps a 720p; la più sicura su ogni dispositivo)",
-                "Padrão (30 fps em 720p; o mais seguro em qualquer aparelho)",
-                "標準（720pで30 fps、どの端末でも最も安全）",
-                "표준 (720p에서 30 fps, 모든 기기에서 가장 안전)",
-                "标准（720p、30 fps；在任何设备上最稳妥）",
-                "標準（720p、30 fps；在任何裝置上最穩妥）");
-        put("Battery saver (40 fps; on an AYN Thor nearly a third less power than at 60)",
-                "Économie de batterie (40 fps ; sur une AYN Thor, près d'un tiers de consommation en moins qu'à 60)",
-                "Akku sparen (40 fps; auf einem AYN Thor fast ein Drittel weniger Verbrauch als bei 60)",
-                "Risparmio batteria (40 fps; su AYN Thor quasi un terzo di consumo in meno che a 60)",
-                "Economia de bateria (40 fps; no AYN Thor, quase um terço menos de consumo que a 60)",
-                "バッテリー節約（40 fps、AYN Thorでは60 fpsより消費電力が約3割減）",
-                "배터리 절약 (40 fps, AYN Thor에서 60 fps보다 전력 약 30% 감소)",
-                "省电（40 fps；在 AYN Thor 上比 60 fps 省电近三分之一）",
-                "省電（40 fps；在 AYN Thor 上比 60 fps 省電近三分之一）");
-        put("Balanced (60 fps, 3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
-                "Équilibré (60 fps, 3D de 70 à 100 % de 1080p ; recommandé pour AYN Thor et similaires)",
-                "Ausgewogen (60 fps, 3D mit 70 bis 100 % von 1080p; empfohlen für AYN Thor und ähnliche)",
-                "Bilanciata (60 fps, 3D dal 70 al 100% di 1080p; consigliata per AYN Thor e simili)",
-                "Equilibrado (60 fps, 3D de 70 a 100% de 1080p; recomendado para AYN Thor e similares)",
-                "バランス（60 fps、3Dは1080pの70～100%、AYN Thorと同等の端末におすすめ）",
-                "균형 (60 fps, 3D는 1080p의 70~100%, AYN Thor 및 유사 기기에 권장)",
-                "均衡（60 fps，3D 为 1080p 的 70% 至 100%；推荐用于 AYN Thor 及同类设备）",
-                "均衡（60 fps，3D 為 1080p 的 70% 至 100%；建議用於 AYN Thor 及同類裝置）");
-        put("Smoothest (60 fps, 3D at 50%; softer picture, fewer dips)",
-                "Le plus fluide (60 fps, 3D à 50 % ; image plus douce, moins de chutes)",
-                "Am flüssigsten (60 fps, 3D mit 50 %; weicheres Bild, weniger Einbrüche)",
-                "Massima fluidità (60 fps, 3D al 50%; immagine più morbida, meno cali)",
-                "Mais fluido (60 fps, 3D a 50%; imagem mais suave, menos quedas)",
-                "最もなめらか（60 fps、3Dは50%、画像は柔らかめで落ち込みが少ない）",
-                "가장 부드럽게 (60 fps, 3D 50%, 화면은 흐릿하지만 프레임 저하 감소)",
-                "最流畅（60 fps，3D 为 50%；画面较柔和，掉帧更少）",
-                "最流暢（60 fps，3D 為 50%；畫面較柔和，掉幀更少）");
+        put("30 fps (the safest on any device)",
+                "30 fps (le plus sûr sur tout appareil)",
+                "30 fps (auf jedem Gerät am sichersten)",
+                "30 fps (la scelta più sicura su ogni dispositivo)",
+                "30 fps (o mais seguro em qualquer aparelho)",
+                "30 fps（どの端末でも最も安全）",
+                "30 fps (모든 기기에서 가장 안전)",
+                "30 fps（在任何设备上最稳妥）",
+                "30 fps（在任何裝置上最穩妥）");
+        put("40 fps (on an AYN Thor nearly a third less power than at 60)",
+                "40 fps (sur une AYN Thor, près d'un tiers de consommation en moins qu'à 60)",
+                "40 fps (auf einem AYN Thor fast ein Drittel weniger Verbrauch als bei 60)",
+                "40 fps (su AYN Thor quasi un terzo di consumo in meno che a 60)",
+                "40 fps (no AYN Thor, quase um terço menos de consumo que a 60)",
+                "40 fps（AYN Thorでは60 fpsより消費電力が約3割減）",
+                "40 fps (AYN Thor에서 60 fps보다 전력 약 30% 감소)",
+                "40 fps（在 AYN Thor 上比 60 fps 省电近三分之一）",
+                "40 fps（在 AYN Thor 上比 60 fps 省電近三分之一）");
+        put("60 fps (recommended for AYN Thor and similar)",
+                "60 fps (recommandé pour AYN Thor et similaires)",
+                "60 fps (empfohlen für AYN Thor und ähnliche)",
+                "60 fps (consigliato per AYN Thor e simili)",
+                "60 fps (recomendado para AYN Thor e similares)",
+                "60 fps（AYN Thorと同等の端末におすすめ）",
+                "60 fps (AYN Thor 및 유사 기기에 권장)",
+                "60 fps（推荐用于 AYN Thor 及同类设备）",
+                "60 fps（建議用於 AYN Thor 及同類裝置）");
+        put("Standard (720p; the safest on any device)",
+                "Standard (720p ; le plus sûr sur tout appareil)",
+                "Standard (720p; auf jedem Gerät am sichersten)",
+                "Standard (720p; la più sicura su ogni dispositivo)",
+                "Padrão (720p; o mais seguro em qualquer aparelho)",
+                "標準（720p、どの端末でも最も安全）",
+                "표준 (720p, 모든 기기에서 가장 안전)",
+                "标准（720p；在任何设备上最稳妥）",
+                "標準（720p；在任何裝置上最穩妥）");
+        put("Battery saver (3D always at 70% of 1080p; less power than \"Balanced\")",
+                "Économie de batterie (3D toujours à 70 % de 1080p ; moins de consommation que « Équilibré »)",
+                "Akku sparen (3D immer mit 70 % von 1080p; weniger Verbrauch als „Ausgewogen“)",
+                "Risparmio batteria (3D sempre al 70% di 1080p; meno consumo di «Bilanciata»)",
+                "Economia de bateria (3D sempre a 70% de 1080p; menos consumo que \"Equilibrado\")",
+                "バッテリー節約（3Dは常に1080pの70%、「バランス」より省電力）",
+                "배터리 절약 (3D는 항상 1080p의 70%, \"균형\"보다 전력 절약)",
+                "省电（3D 始终为 1080p 的 70%；比“均衡”更省电）",
+                "省電（3D 一律為 1080p 的 70%；比「均衡」更省電）");
+        put("Balanced (3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
+                "Équilibré (3D de 70 à 100 % de 1080p ; recommandé pour AYN Thor et similaires)",
+                "Ausgewogen (3D mit 70 bis 100 % von 1080p; empfohlen für AYN Thor und ähnliche)",
+                "Bilanciata (3D dal 70 al 100% di 1080p; consigliata per AYN Thor e simili)",
+                "Equilibrado (3D de 70 a 100% de 1080p; recomendado para AYN Thor e similares)",
+                "バランス（3Dは1080pの70～100%、AYN Thorと同等の端末におすすめ）",
+                "균형 (3D는 1080p의 70~100%, AYN Thor 및 유사 기기에 권장)",
+                "均衡（3D 为 1080p 的 70% 至 100%；推荐用于 AYN Thor 及同类设备）",
+                "均衡（3D 為 1080p 的 70% 至 100%；建議用於 AYN Thor 及同類裝置）");
+        put("Smoothest (3D at 50%; softer picture, fewer dips)",
+                "Le plus fluide (3D à 50 % ; image plus douce, moins de chutes)",
+                "Am flüssigsten (3D mit 50 %; weicheres Bild, weniger Einbrüche)",
+                "Massima fluidità (3D al 50%; immagine più morbida, meno cali)",
+                "Mais fluido (3D a 50%; imagem mais suave, menos quedas)",
+                "最もなめらか（3Dは50%、画像は柔らかめで落ち込みが少ない）",
+                "가장 부드럽게 (3D 50%, 화면은 흐릿하지만 프레임 저하 감소)",
+                "最流畅（3D 为 50%；画面较柔和，掉帧更少）",
+                "最流暢（3D 為 50%；畫面較柔和，掉幀更少）");
         put("Frame generation (experimental)",
                 "Génération d'images (expérimental)",
                 "Bildgenerierung (experimentell)",
@@ -191,15 +218,15 @@ final class Lang {
                 "프레임 생성 (실험적)",
                 "帧生成（实验性）",
                 "影格生成（實驗性）");
-        put("On (60 fps looks like 120; controls react slightly later, and it pauses in the most demanding places)",
-                "Activée (60 fps paraissent 120 ; les commandes réagissent un peu plus tard, et elle se met en pause aux endroits les plus exigeants)",
-                "Ein (60 fps wirken wie 120; die Steuerung reagiert etwas später, und an den anspruchsvollsten Stellen pausiert es)",
-                "Attiva (60 fps sembrano 120; i comandi rispondono un po' più tardi e si sospende nei punti più impegnativi)",
-                "Ativada (60 fps parecem 120; os controles respondem um pouco mais tarde, e ela pausa nos lugares mais exigentes)",
-                "オン（60 fpsが120 fpsのように見える。操作の反応がわずかに遅れ、負荷が特に高い場所では一時停止）",
-                "켜기 (60 fps가 120처럼 보임, 조작 반응이 약간 늦어지고 부하가 가장 큰 곳에서는 일시 중지)",
-                "开启（60 fps 看起来像 120；操作反应稍慢，在负载最高的地方会暂停）",
-                "開啟（60 fps 看起來像 120；操作反應稍慢，在負載最高的地方會暫停）");
+        put("On (60 fps looks like 120, and 30 like 60; controls react slightly later, and it pauses in the most demanding places)",
+                "Activée (60 fps paraissent 120, et 30 paraissent 60 ; les commandes réagissent un peu plus tard, et elle se met en pause aux endroits les plus exigeants)",
+                "Ein (60 fps wirken wie 120 und 30 wie 60; die Steuerung reagiert etwas später, und an den anspruchsvollsten Stellen pausiert es)",
+                "Attiva (60 fps sembrano 120 e 30 sembrano 60; i comandi rispondono un po' più tardi e si sospende nei punti più impegnativi)",
+                "Ativada (60 fps parecem 120, e 30 parecem 60; os controles respondem um pouco mais tarde, e ela pausa nos lugares mais exigentes)",
+                "オン（60 fpsが120 fps、30 fpsが60 fpsのように見える。操作の反応がわずかに遅れ、負荷が特に高い場所では一時停止）",
+                "켜기 (60 fps가 120처럼, 30 fps가 60처럼 보임, 조작 반응이 약간 늦어지고 부하가 가장 큰 곳에서는 일시 중지)",
+                "开启（60 fps 看起来像 120，30 像 60；操作反应稍慢，在负载最高的地方会暂停）",
+                "開啟（60 fps 看起來像 120，30 像 60；操作反應稍慢，在負載最高的地方會暫停）");
         put("Makes motion look smoother. Needs the screen at 120 Hz and uses more battery.",
                 "Rend les mouvements plus fluides. Nécessite l'écran à 120 Hz et consomme plus de batterie.",
                 "Lässt Bewegungen flüssiger wirken. Braucht den Bildschirm auf 120 Hz und verbraucht mehr Akku.",
@@ -209,24 +236,15 @@ final class Lang {
                 "움직임이 더 부드러워 보입니다. 화면이 120 Hz여야 하며 배터리를 더 사용합니다.",
                 "让动作看起来更流畅。需要屏幕为 120 Hz，耗电更多。",
                 "讓動作看起來更流暢。需要螢幕為 120 Hz，耗電更多。");
-        put("Full 1080p (60 fps, 3D always at 100%; sharper, more power and more dips)",
-                "1080p complet (60 fps, 3D toujours à 100 % ; plus net, plus de consommation et de chutes)",
-                "Volles 1080p (60 fps, 3D immer mit 100 %; schärfer, mehr Verbrauch und mehr Einbrüche)",
-                "1080p pieno (60 fps, 3D sempre al 100%; più nitido, più consumo e più cali)",
-                "1080p completo (60 fps, 3D sempre a 100%; mais nítido, mais consumo e mais quedas)",
-                "フル1080p（60 fps、3Dは常に100%、より鮮明だが消費電力と落ち込みが増える）",
-                "풀 1080p (60 fps, 3D 항상 100%, 더 선명하지만 전력 소모와 프레임 저하 증가)",
-                "完整 1080p（60 fps，3D 始终为 100%；更清晰，但更耗电、掉帧更多）",
-                "完整 1080p（60 fps，3D 一律為 100%；更清晰，但更耗電、掉幀更多）");
-        put("Best picture (30 fps, 3D at up to full 1080p)",
-                "Meilleure image (30 fps, 3D jusqu'au 1080p complet)",
-                "Bestes Bild (30 fps, 3D bis zu vollem 1080p)",
-                "Immagine migliore (30 fps, 3D fino a 1080p pieno)",
-                "Melhor imagem (30 fps, 3D até 1080p completo)",
-                "最高画質（30 fps、3Dは最大でフル1080p）",
-                "최고 화질 (30 fps, 3D 최대 1080p)",
-                "最佳画质（30 fps，3D 最高为完整 1080p）",
-                "最佳畫質（30 fps，3D 最高為完整 1080p）");
+        put("Full 1080p (3D always at 100%; sharper, more power and more dips)",
+                "1080p complet (3D toujours à 100 % ; plus net, plus de consommation et de chutes)",
+                "Volles 1080p (3D immer mit 100 %; schärfer, mehr Verbrauch und mehr Einbrüche)",
+                "1080p pieno (3D sempre al 100%; più nitido, più consumo e più cali)",
+                "1080p completo (3D sempre a 100%; mais nítido, mais consumo e mais quedas)",
+                "フル1080p（3Dは常に100%、より鮮明だが消費電力と落ち込みが増える）",
+                "풀 1080p (3D 항상 100%, 더 선명하지만 전력 소모와 프레임 저하 증가)",
+                "完整 1080p（3D 始终为 100%；更清晰，但更耗电、掉帧更多）",
+                "完整 1080p（3D 一律為 100%；更清晰，但更耗電、掉幀更多）");
         put("Each mode sets the resolution and several settings under \"Advanced performance\" together.",
                 "Chaque mode règle ensemble la résolution et plusieurs réglages de « Performances avancées ».",
                 "Jeder Modus stellt die Auflösung und mehrere Einstellungen unter „Erweiterte Leistung“ zusammen ein.",
@@ -293,8 +311,6 @@ final class Lang {
         put("High", "Élevés", "Hoch", "Alta", "Alto", "高", "높음", "高", "高");
         put("Frame rate", "Images par seconde", "Bildrate", "Fotogrammi al secondo", "Quadros por segundo",
                 "フレームレート", "프레임 레이트", "帧率", "影格率");
-        put("60 fps (experimental)", "60 fps (expérimental)", "60 fps (experimentell)", "60 fps (sperimentale)",
-                "60 fps (experimental)", "60 fps（実験的）", "60 fps (실험적)", "60 fps（实验性）", "60 fps（實驗性）");
         put("Shadows", "Ombres", "Schatten", "Ombre", "Sombras", "影", "그림자", "阴影", "陰影");
         put("Off", "Désactivé", "Aus", "Disattivato", "Desativado", "オフ", "끔", "关", "關");
         put("Fullscreen (stretch)", "Plein écran (étirer)", "Vollbild (strecken)", "Schermo intero (allarga)", "Tela cheia (esticar)", "全画面（引き伸ばし）", "전체 화면 (늘이기)", "全屏（拉伸）", "全螢幕（拉伸）");
@@ -692,7 +708,6 @@ final class Lang {
         put("256 MB (12 GB+ RAM)", "256 Mo (12 Go de RAM ou plus)", "256 MB (ab 12 GB RAM)", "256 MB (12 GB di RAM o più)", "256 MB (12 GB de RAM ou mais)", "256 MB（RAM 12 GB以上）", "256 MB (RAM 12 GB 이상)", "256 MB（12 GB 以上内存）", "256 MB（12 GB 以上記憶體）");
         put("30 times a second (less battery)", "30 fois par seconde (moins de batterie)", "30-mal pro Sekunde (weniger Akkuverbrauch)", "30 volte al secondo (meno batteria)", "30 vezes por segundo (menos bateria)", "1秒に30回（省電力）", "초당 30회 (배터리 절약)", "每秒 30 次（更省电）", "每秒 30 次（更省電）");
         put("3D upscaling", "Mise à l'échelle 3D", "3D-Hochskalierung", "Upscaling 3D", "Upscaling 3D", "3Dアップスケーリング", "3D 업스케일링", "3D 放大", "3D 放大");
-        put("40 fps (experimental)", "40 fps (expérimental)", "40 fps (experimentell)", "40 fps (sperimentale)", "40 fps (experimental)", "40 fps（実験的）", "40 fps (실험적)", "40 fps（实验性）", "40 fps（實驗性）");
         put("50% (smoother)", "50 % (plus fluide)", "50 % (flüssiger)", "50% (più fluido)", "50% (mais fluido)", "50%（より滑らか）", "50% (더 부드러움)", "50%（更流畅）", "50%（更流暢）");
         put("64 MB (4-6 GB devices)", "64 Mo (appareils de 4 à 6 Go)", "64 MB (Geräte mit 4-6 GB)", "64 MB (dispositivi da 4-6 GB)", "64 MB (aparelhos de 4 a 6 GB)", "64 MB（4～6 GBの端末）", "64 MB (4~6 GB 기기)", "64 MB（4-6 GB 设备）", "64 MB（4-6 GB 裝置）");
         put("100% (always full)", "100 % (toujours complète)", "100 % (immer voll)", "100% (sempre piena)", "100% (sempre completa)", "100%（常にフル）", "100% (항상 최대)", "100%（始终完整）", "100%（一律完整）");

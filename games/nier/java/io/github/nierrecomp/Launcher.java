@@ -166,11 +166,11 @@ public class Launcher extends Activity {
     static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP, "NX_AWAY_PAUSE", "DEBUG_TOOLS"),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_SHADOWS", "NX_DISABLE_BLOOM",
                     "NX_SHOW_FPS"),
-            PERFORMANCE = new Category("Rendimiento", "Performance", PerformanceModes.KEY, FRAME_GEN),  // what any player is to see
+            PERFORMANCE = new Category("Rendimiento", "Performance", PerformanceModes.KEY, "NX_FPS_CAP", FRAME_GEN),  // what any player is to see
             CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_DPAD", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_HIDE_MINIMAP"),
-            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_FPS_CAP", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS",
+            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS",
                     "NX_EVEN_PACING", "NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS",
                     "NX_PASS_BARRIER_NARROW"),
             // Shown only with DEBUG_TOOLS: what finds faults (the tests, the hang diagnosis), what gives the same picture either way or
@@ -488,24 +488,22 @@ public class Launcher extends Activity {
         options.add(new Option("GRAPHICS", "Gráficos", "Graphics", new String[] {"low", "medium", "high"},
                 new String[] {"Bajos", "Medios", "Altos"}, new String[] {"Low", "Medium", "High"}, 0));
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
-                new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"},
-                new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"}, 0));
+                new String[] {"30 fps (lo más seguro en cualquier dispositivo)", "40 fps (en una AYN Thor, casi un tercio menos de consumo que a 60)", "60 fps (recomendado para AYN Thor y similares)"},
+                new String[] {"30 fps (the safest on any device)", "40 fps (on an AYN Thor nearly a third less power than at 60)", "60 fps (recommended for AYN Thor and similar)"}, 0));
         // Not a setting of its own: sets those of PerformanceModes, and shows which of them they are.
         options.add(new Option(PerformanceModes.KEY, "Modo de rendimiento", "Performance mode",
                 new String[] {PerformanceModes.OWN, PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BALANCED,
-                        PerformanceModes.SMOOTH, PerformanceModes.FULL, PerformanceModes.PICTURE},
-                new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (30 fps a 720p; lo más seguro en cualquier dispositivo)",
-                        "Ahorro de batería (40 fps; en una AYN Thor, casi un tercio menos de consumo que a 60)",
-                        "Equilibrado (60 fps, 3D del 70 al 100 % de 1080p; recomendado para AYN Thor y similares)",
-                        "Máxima fluidez (60 fps, 3D al 50 %; imagen más suave y menos bajadas)",
-                        "1080p completos (60 fps, 3D siempre al 100 %; más nítido, con más consumo y más bajadas)",
-                        "Mejor imagen (30 fps, 3D hasta 1080p completos)"},
-                new String[] {"Your own settings (changed one by one)", "Standard (30 fps at 720p; the safest on any device)",
-                        "Battery saver (40 fps; on an AYN Thor nearly a third less power than at 60)",
-                        "Balanced (60 fps, 3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
-                        "Smoothest (60 fps, 3D at 50%; softer picture, fewer dips)",
-                        "Full 1080p (60 fps, 3D always at 100%; sharper, more power and more dips)",
-                        "Best picture (30 fps, 3D at up to full 1080p)"}, 1));
+                        PerformanceModes.SMOOTH, PerformanceModes.FULL},
+                new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (720p; lo más seguro en cualquier dispositivo)",
+                        "Ahorro de batería (3D siempre al 70 % de 1080p; menos consumo que «Equilibrado»)",
+                        "Equilibrado (3D del 70 al 100 % de 1080p; recomendado para AYN Thor y similares)",
+                        "Máxima fluidez (3D al 50 %; imagen más suave y menos bajadas)",
+                        "1080p completos (3D siempre al 100 %; más nítido, con más consumo y más bajadas)"},
+                new String[] {"Your own settings (changed one by one)", "Standard (720p; the safest on any device)",
+                        "Battery saver (3D always at 70% of 1080p; less power than \"Balanced\")",
+                        "Balanced (3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
+                        "Smoothest (3D at 50%; softer picture, fewer dips)",
+                        "Full 1080p (3D always at 100%; sharper, more power and more dips)"}, 1));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
@@ -623,8 +621,8 @@ public class Launcher extends Activity {
                 new String[] {"Off (each frame as soon as it is ready)", "On (more even motion; slightly more input delay)"}, 0));
         options.add(new Option(FRAME_GEN, "Generación de fotogramas (experimental)",
                 "Frame generation (experimental)", new String[] {"0", "1"},
-                new String[] {"Desactivada", "Activada (60 fps se ven como 120; los controles responden un poco más tarde, y se pausa en los sitios más exigentes)"},
-                new String[] {"Off", "On (60 fps looks like 120; controls react slightly later, and it pauses in the most demanding places)"}, 0));
+                new String[] {"Desactivada", "Activada (60 fps se ven como 120, y 30 como 60; los controles responden un poco más tarde, y se pausa en los sitios más exigentes)"},
+                new String[] {"Off", "On (60 fps looks like 120, and 30 like 60; controls react slightly later, and it pauses in the most demanding places)"}, 0));
         options.add(new Option("NX_PASS_BARRIER_NARROW", "Menos esperas en la GPU (experimental)",
                 "Less waiting on the GPU (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (puede dar más fotogramas; si ves parpadeos o bandas negras, desactívalo)"},
@@ -1683,9 +1681,11 @@ public class Launcher extends Activity {
         File file = new File(dataDir(), "config.txt");
         Map<String, String> now = readConfig(file);
         boolean pacing = now.containsKey(ThorSettings.ADDITION_DECIDED);
-        if (now.isEmpty() || pacing && now.containsKey(PerformanceModes.SHOW_LESS_DECIDED) && now.containsKey(PerformanceModes.HOLD_DECIDED)) return;
+        Map<String, String> moved = PerformanceModes.moved(now);
+        if (now.isEmpty() || moved.isEmpty() && pacing && now.containsKey(PerformanceModes.SHOW_LESS_DECIDED) && now.containsKey(PerformanceModes.HOLD_DECIDED)) return;
         if (!pacing && ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
         now.putAll(PerformanceModes.additions(now));
+        now.putAll(moved);
         for (String decided : new String[] {ThorSettings.ADDITION_DECIDED, PerformanceModes.SHOW_LESS_DECIDED, PerformanceModes.HOLD_DECIDED}) now.put(decided, "1");
         writeConfig(file, now);
     }

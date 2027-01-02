@@ -14,7 +14,7 @@ final class PerformanceModesTest {
     }
 
     public static void main(String[] args) {
-        String[] modes = {PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BALANCED, PerformanceModes.SMOOTH, PerformanceModes.FULL, PerformanceModes.PICTURE};
+        String[] modes = {PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BALANCED, PerformanceModes.SMOOTH, PerformanceModes.FULL};
         Map<String, String> now = new HashMap<>();
         for (String from : modes)
             for (String to : modes) {
@@ -29,8 +29,11 @@ final class PerformanceModesTest {
 
         // What a Thor gets by itself is the balanced mode.
         now.clear();
-        now.putAll(PerformanceModes.settings(PerformanceModes.STANDARD));
-        now.putAll(ThorSettings.changes(now, PerformanceModes.settings(PerformanceModes.STANDARD)));
+        Map<String, String> normal = new HashMap<>(PerformanceModes.settings(PerformanceModes.STANDARD));
+        normal.put("NX_FPS_CAP", "30");
+        now.putAll(normal);
+        now.putAll(ThorSettings.changes(now, normal));
+        check("60".equals(now.get("NX_FPS_CAP")), "a Thor starts at 60 fps");
         check(PerformanceModes.of(now).equals(PerformanceModes.BALANCED), "a Thor starts in the balanced mode");
         // Who was on one of the two before they changed in 1.2.
         for (String m : modes) {
@@ -40,8 +43,9 @@ final class PerformanceModesTest {
             check(PerformanceModes.additions(now).isEmpty(), m + " as it is: nothing to add");
             now.put(PerformanceModes.SHOW_LESS, "0");
             if (both) now.put(PerformanceModes.HOLD, "2");
-            check(PerformanceModes.additions(now).size() == (both ? 2 : less ? 1 : 0), m + " as it was");
-            now.put("NX_FPS_CAP", "50");
+            // BATTERY without NX_SHOW_LESS is what BALANCED was up to 1.1.
+            check(PerformanceModes.additions(now).size() == (both || m.equals(PerformanceModes.BATTERY) ? 2 : less ? 1 : 0), m + " as it was");
+            now.put("NX_KEEP_UPLOADS", "1");
             check(PerformanceModes.additions(now).isEmpty(), m + ", changed: left alone");
         }
         now.clear();
@@ -54,6 +58,27 @@ final class PerformanceModesTest {
         now.put(PerformanceModes.SHOW_LESS, "1");
         now.put(PerformanceModes.HOLD_DECIDED, "1");
         check(PerformanceModes.additions(now).isEmpty(), "decided: always at the minimum stays");
+        // The modes of the test builds, which set the frame rate.
+        for (String old : new String[] {"battery", "picture"}) {
+            boolean battery = old.equals("battery");
+            now.clear();
+            now.putAll(PerformanceModes.settings(PerformanceModes.BALANCED));
+            check(PerformanceModes.moved(now).isEmpty(), "balanced: nothing moved");
+            now.put(PerformanceModes.KEY, old);
+            now.put("NX_FPS_CAP", battery ? "40" : "30");
+            now.put("NX_NIER_MIN_SCALE", battery ? "0.6" : "0.8333");
+            now.put(PerformanceModes.HOLD, battery ? "2" : "0");
+            now.put(PerformanceModes.SHOW_LESS, "0");
+            Map<String, String> changed = new HashMap<>(now);
+            changed.put("NX_FPS_CAP", "60");
+            check(PerformanceModes.moved(changed).isEmpty(), old + ", changed: left alone");
+            now.putAll(PerformanceModes.moved(now));
+            check(PerformanceModes.of(now).equals(battery ? PerformanceModes.BATTERY : PerformanceModes.FULL), old + " goes on");
+            check(now.get("NX_FPS_CAP").equals(battery ? "60" : "30"), old + ": its frame rate");
+            check(PerformanceModes.moved(now).isEmpty(), old + ": once");
+        }
+        now.put("NX_FPS_CAP", "40");
+        check(PerformanceModes.of(now).equals(PerformanceModes.FULL), "another frame rate is still the same mode");
         System.exit(failed == 0 ? 0 : 1);
     }
 }
