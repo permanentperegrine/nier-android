@@ -922,8 +922,8 @@ void take_quads(const nvn::UiFrame& frame) {
     }
     if ((g_own.live() != was_live || g_own.turns() != did_turn) && logged < 100) {
         logged++;
-        log("live: own map at frame %llu: %s, %zu quads, camera %s, %s", (unsigned long long)g_frame.load(),
-            g_own.live() ? "the game draws it" : "kept", quads.size(), frame.has_view ? "seen" : "not seen",
+        log("live: own map at frame %llu: %s, %zu quads, %zu icons, the game's last at %.3f of their strength, camera %s, %s", (unsigned long long)g_frame.load(),
+            g_own.live() ? "the game draws it" : "kept", quads.size(), g_own.icons().told(), double(g_own.icons().faded()), frame.has_view ? "seen" : "not seen",
             g_own.turns() ? "turns with it" : "does not turn");
     }
     was_live = g_own.live(), did_turn = g_own.turns();

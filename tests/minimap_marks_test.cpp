@@ -105,6 +105,22 @@ int main(int argc, char** argv) {
     check(o.size() == 2 && std::hypot(o[0].x - o[1].x - (goal_x - area_x), o[0].y - o[1].y - (goal_y - area_y)) < 1 && o[0].quest == 0 && o[1].quest == 120 &&
               std::fabs(o[1].radius - 40) < 0.1, "and known with their quests for a tap");
 
+    // The player stands still: the game's icons fade before its minimap goes, and for a while nothing is drawn.
+    for (const float last : {0.03f, 0.0f}) {
+        bool strong = true;
+        for (int k = 0; k < 40; k++) {
+            std::vector<MapQuad> quads = {piece(1, 500, 500), drawn(5, 30, 40), drawn(6, -50, 20)};
+            for (size_t n = 1; n < 3; n++) quads[n].told = true, quads[n].alpha = (n == 2 ? 0.5f : 1.0f) * std::max(last, 1 - float(k) / 20);
+            if (k >= 30) quads.clear();
+            map.take(quads, view, uint64_t(400 + k) * 16'000'000, k < 30, 2);
+            now = map.now();
+            for (const MapQuad& q : now)
+                if (q.icon) strong &= std::fabs(q.alpha - (q.picture == 6 ? 0.5f : 1.0f)) < 0.001f;
+            strong &= count(5) == 1 && count(6) == 1;
+        }
+        check(strong, "the icons stay as they were while the minimap is away");
+    }
+
     // The player's marker: the map has its looks and leaves its place to others, who ask where it is, also for a finger.
     bool there = true, back = true, gone = true;
     for (int k = 0; k < 100; k++) {

@@ -82,6 +82,8 @@ public:
     const MapQuad& marker_look() const { return marker_look_; }
     // Where something that far from the window's middle in the last frame is on the plane.
     void on_plane(double x, double y, double& to_x, double& to_y) const;
+    float faded() const { return faded_; }  // how strong the game drew its icons last, 1: as they should be
+    size_t told() const { return told_.size(); }
     void clear();
     // The pieces of this map that are not among `maps`, where they are around the player now: the nearest ones.
     std::vector<MapQuad> rest(const std::vector<MapQuad>& maps) const;
@@ -147,6 +149,7 @@ private:
     std::vector<std::pair<double, double>> told_at_;  // on the plane, of told_
     std::vector<MapQuad> told_;  // the last ones it drew
     bool is_told_ = false;
+    float faded_ = 1;
     MapQuad marker_look_;
     struct Place { double x = 0, y = 0; };
     struct Sight { Place from, way; };  // where the player was, and the direction, of length 1

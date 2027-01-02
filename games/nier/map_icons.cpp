@@ -459,7 +459,19 @@ void MapIcons::place_told(const std::vector<MapQuad>& maps, std::vector<MapQuad>
         const double x = double(q.m[2]) - kMapX, y = double(q.m[5]) - kMapY;
         return std::pair{player_.x + (d * x - b * y) / det, player_.y + (a * y - c * x) / det};
     };
-    const bool any = std::any_of(marks.begin(), marks.end(), [](const MapQuad& q) { return q.told; });
+    // The game fades its icons ahead of the map when its minimap goes, as when the player stands still. The last ones are
+    // what stays on the map until it is back, so they are as strong as the strongest of them should be.
+    bool any = false;
+    float strongest = 0;
+    for (const MapQuad& q : marks)
+        if (q.told) any = true, strongest = std::max(strongest, q.alpha);
+    if (any) faded_ = strongest;
+    if (any && strongest < 0.004f) {  // nothing of them to be seen: those from before
+        any = false;
+    } else if (any) {
+        for (MapQuad& q : marks)
+            if (q.told) q.alpha = std::min(1.0f, q.alpha / strongest);
+    }
     std::erase_if(marks, [&](const MapQuad& q) {
         if (q.marker && q.picture) marker_look_ = q, marker_look_.m[2] = marker_look_.m[5] = 0, marker_look_.alpha = 1;
         return q.marker;
