@@ -145,6 +145,8 @@ up and down switch the camera between three distances, near, normal and far, and
 | Full 1080p | 60 | 1080p, never lowered |
 | Best picture | 30 | 1080p, lowered to 83% when the GPU is behind |
 
+**Frame generation** (experimental, off by default), right below it, makes motion look smoother: it draws an extra picture between every two of the game's, so that 60 fps looks like 120. It needs the screen at 120 Hz and uses more battery, controls react slightly later, and it pauses by itself in the most demanding places. No mode turns it on or off.
+
 Each of these settings is also there by itself, under **Performance → Advanced performance**, and the resolution under **Picture**. With another mixture the mode says "Your own settings".
 
 The performance tests and the settings that are not needed to play are hidden. **Developer options**, under **Game and app** in the launcher and in the settings during play, shows them; during play the tests and **Export logs** are then in the tab **Quick**. Hidden again, all of them go back to normal. With a second screen, while **Performance test** is on: hold a finger still on it for a second and a half, on any tab,

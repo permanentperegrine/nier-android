@@ -193,15 +193,17 @@ final class GameMenu extends FrameLayout {
         List<Launcher.Option> mine = c.of(options);
         if (c == QUICK && !secondScreen())
             for (Launcher.Option o : c.of(options)) if (o.key.equals("NX_HIDE_MINIMAP")) mine.remove(o);
-        settings(mine);
+        if (c == Launcher.PERFORMANCE)
+            for (Launcher.Option o : mine) {
+                setting(o);
+                list.addView(MenuLook.text(getContext(), o.key.equals(Launcher.FRAME_GEN) ? Launcher.frameNote() : Launcher.modeNote(), 12, INK), across(0, 2, 0, 6));
+            }
+        else settings(mine);
         if (c == QUICK && developer) {
             tests();
             export();
         }
-        if (c == Launcher.PERFORMANCE) {
-            list.addView(MenuLook.text(getContext(), Launcher.modeNote(), 12, INK), across(0, 2, 0, 6));
-            fold(Launcher.ADVANCED, options);
-        }
+        if (c == Launcher.PERFORMANCE) fold(Launcher.ADVANCED, options);
         if (c == Launcher.GAME) {
             if (developer) fold(Launcher.DEVELOPERS, options);
             else export();
