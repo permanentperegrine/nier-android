@@ -162,15 +162,15 @@ public class Launcher extends Activity {
         }
     }
 
-    static final String SKIP = SkipLauncher.KEY;
+    static final String SKIP = SkipLauncher.KEY, FRAME_GEN = "NX_FRAME_GEN";
     static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP, "NX_AWAY_PAUSE", "DEBUG_TOOLS"),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_SHADOWS", "NX_DISABLE_BLOOM",
                     "NX_SHOW_FPS"),
-            PERFORMANCE = new Category("Rendimiento", "Performance", PerformanceModes.KEY),
+            PERFORMANCE = new Category("Rendimiento", "Performance", PerformanceModes.KEY, FRAME_GEN),  // what any player is to see
             CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_DPAD", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_HIDE_MINIMAP"),
-            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_FPS_CAP", "NX_FRAME_GEN", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS",
+            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_FPS_CAP", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS",
                     "NX_EVEN_PACING", "NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS",
                     "NX_PASS_BARRIER_NARROW"),
             // Shown only with DEBUG_TOOLS: what finds faults (the tests, the hang diagnosis), what gives the same picture either way or
@@ -621,10 +621,10 @@ public class Launcher extends Activity {
                 "Show frames in step with the screen (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado (cada fotograma en cuanto está listo)", "Activado (movimiento más uniforme; algo más de retardo en los controles)"},
                 new String[] {"Off (each frame as soon as it is ready)", "On (more even motion; slightly more input delay)"}, 0));
-        options.add(new Option("NX_FRAME_GEN", "Generación de fotogramas (experimental)",
+        options.add(new Option(FRAME_GEN, "Generación de fotogramas (experimental)",
                 "Frame generation (experimental)", new String[] {"0", "1"},
-                new String[] {"Desactivada", "Activada (de 60 a 120 imágenes por segundo en una pantalla de 120 Hz; algo más de retardo en los controles y de consumo)"},
-                new String[] {"Off", "On (60 to 120 pictures a second on a 120 Hz screen; slightly more input delay and power use)"}, 0));
+                new String[] {"Desactivada", "Activada (60 fps se ven como 120; los controles responden un poco más tarde, y se pausa en los sitios más exigentes)"},
+                new String[] {"Off", "On (60 fps looks like 120; controls react slightly later, and it pauses in the most demanding places)"}, 0));
         options.add(new Option("NX_PASS_BARRIER_NARROW", "Menos esperas en la GPU (experimental)",
                 "Less waiting on the GPU (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (puede dar más fotogramas; si ves parpadeos o bandas negras, desactívalo)"},
@@ -910,6 +910,7 @@ public class Launcher extends Activity {
                 b.setSelected(k == o.pick);
             }
             if (o.key.equals(PerformanceModes.KEY)) note(modeNote());
+            if (o.key.equals(FRAME_GEN)) note(frameNote());
         }
     }
 
@@ -1775,6 +1776,11 @@ public class Launcher extends Activity {
         Map<String, String> now = new LinkedHashMap<>();
         for (Option o : options) now.put(o.key, o.values[o.pick]);
         for (Option o : options) if (o.key.equals(PerformanceModes.KEY)) o.pick(PerformanceModes.of(now));
+    }
+
+    static String frameNote() {
+        return Lang.t("Hace que el movimiento se vea más fluido. Necesita la pantalla a 120 Hz y consume más batería.",
+                "Makes motion look smoother. Needs the screen at 120 Hz and uses more battery.");
     }
 
     static String modeNote() {
