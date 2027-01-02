@@ -245,6 +245,15 @@ final class Lang {
                 "움직임이 더 부드러워 보입니다. 화면이 120 Hz여야 하며 배터리를 더 사용합니다.",
                 "让动作看起来更流畅。需要屏幕为 120 Hz，耗电更多。",
                 "讓動作看起來更流暢。需要螢幕為 120 Hz，耗電更多。");
+        put("Makes motion look smoother and uses more battery. On this screen, without 120 Hz, it only works at 30 fps.",
+                "Rend les mouvements plus fluides et consomme plus de batterie. Sur cet écran, sans 120 Hz, cela ne fonctionne qu'à 30 fps.",
+                "Lässt Bewegungen flüssiger wirken und verbraucht mehr Akku. Auf diesem Bildschirm ohne 120 Hz geht das nur bei 30 fps.",
+                "Rende i movimenti più fluidi e consuma più batteria. Su questo schermo, senza 120 Hz, funziona solo a 30 fps.",
+                "Deixa os movimentos mais fluidos e gasta mais bateria. Nesta tela, sem 120 Hz, só funciona a 30 fps.",
+                "動きがよりなめらかに見えますが、バッテリーの消費が増えます。120 Hzに対応しないこの画面では、30 fpsでのみ機能します。",
+                "움직임이 더 부드러워 보이지만 배터리를 더 사용합니다. 120 Hz를 지원하지 않는 이 화면에서는 30 fps에서만 작동합니다.",
+                "让动作看起来更流畅，但耗电更多。此屏幕不支持 120 Hz，仅在 30 fps 时有效。",
+                "讓動作看起來更流暢，但耗電更多。此螢幕不支援 120 Hz，僅在 30 fps 時有效。");
         put("Full 1080p (3D always at 100%; sharper, more power and more dips)",
                 "1080p complet (3D toujours à 100 % ; plus net, plus de consommation et de chutes)",
                 "Volles 1080p (3D immer mit 100 %; schärfer, mehr Verbrauch und mehr Einbrüche)",

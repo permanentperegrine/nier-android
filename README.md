@@ -116,7 +116,7 @@ Resolution (360p to 1080p), fullscreen (stretch), graphics (texture detail; star
 resolution, bloom, FPS counter, touch controls (size, opacity, a layout editor with L3/R3), touch stick
 and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle language, mods (install a `.zip` with a
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip for Adreno, MaliSX2 for Mali), save import/export, log export, and
-a home screen shortcut with a picture of your own.
+a home screen shortcut with a picture of your own. Settings that your device has no use for are not shown, such as those of the second screen on a phone with one.
 
 **Automatic backups** (in **Saves and mods**): each time you save in the game, the app makes a copy of your saves, and keeps the last 10. Choose
 one there to restore it. They are ZIP files in `Internal storage/NieR Automata/user/save_backups`, which **Import** takes too.

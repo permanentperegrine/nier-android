@@ -20,7 +20,7 @@ bool framegen_on();  // the setting, unless the device cannot (its pipelines fai
 
 // All under the GPU lock, outside passes.
 // After a copy into `dst`: is it the scene's into the window texture, the interface still to come?
-bool framegen_is_scene(uint32_t from_format, const GpuImage& dst, const int32_t to[4]);
+bool framegen_is_scene(const GpuImage& src, const GpuImage& dst, const int32_t to[4]);
 void framegen_scene(VkCommandBuffer cb, GpuImage& dst);
 // A finished picture is about to be shown (its texture, as image_of takes it). True: there is one before it to go with it, whose
 // texture is in *before.

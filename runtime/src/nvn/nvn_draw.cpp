@@ -769,7 +769,7 @@ SkipDraw skip_info(const Targets& t, const Cmd& c) {
     const int32_t w = g_state.viewport[2], h = g_state.viewport[3];
     const GpuImage* img = t.color_count && t.colors[0] ? image_of(t.colors[0]) : nullptr;
     if (w > h && h >= 330 && img && img->format == VK_FORMAT_R32_SFLOAT && g_state.depth.depth_write) d.pass = SkipPass::Depth;
-    else if (w > h && h >= 330 && img && img->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) d.pass = SkipPass::Scene;
+    else if (w > h && h >= 330 && img && is_r11g11b10(*img)) d.pass = SkipPass::Scene;
     else if (const GpuImage* map = skip_shadows_on() && g_state.depth.depth_write ? image_of(t.depth) : nullptr;
              map && map->width == map->height && map->width >= 1024 && !(map->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) d.pass = SkipPass::Shadow;
     else return d;

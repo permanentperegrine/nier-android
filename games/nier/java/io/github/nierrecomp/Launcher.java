@@ -870,6 +870,7 @@ public class Launcher extends Activity {
     private String state = "";    // what there is to do, or where the game is
     private boolean building;     // focus that moves meanwhile was not moved by the player
     private MenuLook.Tabs tabs;
+    private Device device;       // as it was when the list was made
     private MenuLook.Title title;
     private MenuLook.Bar play;
     private LinearLayout list, side;
@@ -911,7 +912,7 @@ public class Launcher extends Activity {
             heading(name());
             for (int k = 0; k < o.values.length; k++) {
                 final int which = k;
-                if (!o.offers(k)) continue;
+                if (!device.offers(o, k)) continue;
                 String[] says = split(t(o.labelsEs[k], o.labelsEn[k]));
                 MenuLook.Bar b = offer(MenuLook.Bar.CHOICE, says[0], says[1], new Runnable() {
                     @Override
@@ -920,7 +921,7 @@ public class Launcher extends Activity {
                 b.setSelected(k == o.pick);
             }
             if (o.key.equals(PerformanceModes.KEY)) note(modeNote());
-            if (o.key.equals(FRAME_GEN)) note(frameNote());
+            if (o.key.equals(FRAME_GEN)) note(frameNote(device));
         }
     }
 
@@ -1114,7 +1115,7 @@ public class Launcher extends Activity {
         } else if (tab == TABS.length - 1) {
             addSavesAndMods();
         } else {
-            for (Option o : TABS[tab].of(options)) items.add(new Setting(o));
+            for (Option o : TABS[tab].of(options)) if (device.uses(o.key)) items.add(new Setting(o));
         }
         if (TABS[tab] == GAME) {
             items.add(new Action(t("Icono", "Icon"), t("Elegir imagen", "Choose a picture"), new Runnable() {
@@ -1148,7 +1149,7 @@ public class Launcher extends Activity {
                 @Override
                 boolean shown() { return advancedOpen; }
             });
-        } else if (TABS[tab] == CONTROLS) {
+        } else if (TABS[tab] == CONTROLS && device.touch) {
             items.add(new Action(t("Posición de los controles", "Controls position"), t("Mover", "Move"), withAccess(new Runnable() {
                 @Override
                 public void run() {
@@ -1163,6 +1164,7 @@ public class Launcher extends Activity {
     private void fold(final Fold head) {
         items.add(head);
         for (Option o : head.c.of(options)) {
+            if (!device.uses(o.key)) continue;
             final Setting s = new Setting(o);
             items.add(new Item() {
                 @Override
@@ -1190,9 +1192,16 @@ public class Launcher extends Activity {
         };
     }
 
+    private void lookAtDevice() {
+        device = Device.of(this);
+        for (int k = 0; k < TABS.length; k++) tabs.show(k, TABS[k] == null || device.uses(TABS[k]));
+    }
+
     void openTab(int which) {
         boolean inList = list.hasFocus() || side.hasFocus();
         building = true;
+        lookAtDevice();
+        if (!tabs.shows(which)) which = 1;
         tab = which;
         tabs.open(which);
         title.set(tabName(which));
@@ -1363,7 +1372,9 @@ public class Launcher extends Activity {
         int by = e.getKeyCode() == android.view.KeyEvent.KEYCODE_BUTTON_L1 ? -1 : e.getKeyCode() == android.view.KeyEvent.KEYCODE_BUTTON_R1 ? 1 : 0;
         if (by == 0 || tab < 0) return super.dispatchKeyEvent(e);
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            openTab((tab + by + TABS.length) % TABS.length);
+            int to = tab;
+            do to = (to + by + TABS.length) % TABS.length; while (!tabs.shows(to));
+            openTab(to);
             if (tabs.hasFocus()) tabs.getChildAt(tab).requestFocus();
         }
         return true;
@@ -1798,7 +1809,10 @@ public class Launcher extends Activity {
         for (Option o : options) if (o.key.equals(PerformanceModes.KEY)) o.pick(PerformanceModes.of(now));
     }
 
-    static String frameNote() {
+    static String frameNote(Device d) {
+        // Two refreshes for each of the game's frames (nvn_vk.cpp, screen_twice).
+        if (!d.fast) return Lang.t("Hace que el movimiento se vea más fluido y consume más batería. En esta pantalla, sin 120 Hz, solo funciona a 30 fps.",
+                "Makes motion look smoother and uses more battery. On this screen, without 120 Hz, it only works at 30 fps.");
         return Lang.t("Hace que el movimiento se vea más fluido. Necesita la pantalla a 120 Hz y consume más batería.",
                 "Makes motion look smoother. Needs the screen at 120 Hz and uses more battery.");
     }

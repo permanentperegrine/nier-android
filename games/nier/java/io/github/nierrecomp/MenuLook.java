@@ -168,6 +168,14 @@ final class MenuLook {
             for (int k = 0; k < getChildCount(); k++) getChildAt(k).setSelected(k == which);
         }
 
+        void show(int which, boolean on) {
+            if (on == shows(which)) return;
+            getChildAt(which).setVisibility(on ? VISIBLE : GONE);
+            fitted = -1;
+        }
+
+        boolean shows(int which) { return getChildAt(which).getVisibility() == VISIBLE; }
+
         /** The open one, else the first. */
         View marked() {
             for (int k = 0; k < getChildCount(); k++) if (getChildAt(k).isSelected()) return getChildAt(k);
@@ -185,14 +193,17 @@ final class MenuLook {
         }
 
         private void fit(int wide) {
-            int n = getChildCount();
+            int n = 0;
+            for (int k = 0; k < getChildCount(); k++) if (shows(k)) n++;
             float u = unit(getContext()), gap = 5 * u, room = wide - n * (Tab.LEFT + Tab.RIGHT + 1) * u - (n - 1) * gap, sum = 0;
-            for (int k = 0; k < n; k++) {
+            for (int k = 0; k < getChildCount(); k++) {
+                if (!shows(k)) continue;
                 size((TextView) getChildAt(k), SIZE);
                 sum += width(k);
             }
             float by = Math.max(SMALLEST / SIZE, Math.min(1, room / sum)), over = Math.max(0, room - sum * by) / n;
-            for (int k = 0; k < n; k++) {
+            for (int k = 0; k < getChildCount(); k++) {
+                if (!shows(k)) continue;
                 size((TextView) getChildAt(k), SIZE * by);
                 LayoutParams p = (LayoutParams) getChildAt(k).getLayoutParams();
                 p.width = 0;

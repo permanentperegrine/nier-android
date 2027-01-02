@@ -51,6 +51,9 @@ struct GpuImage {
     bool hud = false;         // NX_HUD_1080: a 1280x720 render target made at 1920x1080 or 1600x900 (hud_1080_texture)
     bool cube_compat = false; // Square 2D_ARRAY with 6n layers may be sampled as a cube map
 };
+// The game's R11G11B10F, which NieR draws its scene in. By its own format and not by the image's: that is RGBA16F on Mali and Xclipse
+// (native_r11g11b10).
+inline bool is_r11g11b10(const GpuImage& img) { return img.nvn_format == 0x3f; }
 
 // NX_HUD_1080 (nvn_image.cpp): render targets of the handheld screen's size, 1280x720, are made at 3/2 of it,
 // 1920x1080, so the 2D layers drawn into them (a game's HUD, menus and the window) reach the screen at the size their

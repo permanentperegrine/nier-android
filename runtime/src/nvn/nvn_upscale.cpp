@@ -203,14 +203,14 @@ bool upscale_wanted(const UpscaleCopy& c) {
     const bool whole = c.to[0] == 0 && c.to[1] == 0 && c.to[2] == int32_t(c.to_width) && c.to[3] == int32_t(c.to_height);
     const bool within = c.from[0] >= 0 && c.from[1] >= 0 && c.from[0] + c.from[2] <= int32_t(c.from_width) &&
                         c.from[1] + c.from[3] <= int32_t(c.from_height);
-    return c.from_format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && c.to_format == VK_FORMAT_R8G8B8A8_UNORM && whole && within &&
+    return c.from_scene && c.to_format == VK_FORMAT_R8G8B8A8_UNORM && whole && within &&
            c.to[2] >= 960 && c.from[2] <= c.to[2] && c.from[3] <= c.to[3] && 4 * c.from[2] >= c.to[2] && 4 * c.from[3] >= c.to[3];
 }
 
 bool upscale_copy(VkCommandBuffer cb, GpuImage& src, const int32_t from[4], GpuImage& dst, const int32_t to[4], uint32_t flags) {
     const int mode = live(Live::Upscale);
     if (!mode || &src == &dst || !plain(src) || !plain(dst)) return false;
-    UpscaleCopy c{src.format, dst.format, src.width, src.height, dst.width, dst.height, {}, {}};
+    UpscaleCopy c{is_r11g11b10(src), dst.format, src.width, src.height, dst.width, dst.height, {}, {}};
     std::copy_n(from, 4, c.from), std::copy_n(to, 4, c.to);
     if (!upscale_wanted(c)) return false;
     // At full resolution there is nothing to enlarge. It is sharpened all the same, or the picture would change its look

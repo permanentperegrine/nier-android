@@ -195,7 +195,7 @@ void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
     note_scaled(c, *src, from, *dst, to, info.flags);
     if (upscale_copy(cb, *src, from, *dst, to, info.flags)) {  // NX_UPSCALE
         dst->rendered = true;
-        if (framegen_is_scene(src->format, *dst, to) && framegen_on()) framegen_scene(cb, *dst);  // NX_FRAME_GEN
+        if (framegen_is_scene(*src, *dst, to) && framegen_on()) framegen_scene(cb, *dst);  // NX_FRAME_GEN
         return;
     }
     VkImageLayout sly = same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -233,7 +233,7 @@ void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
     }
     if (same) general_barrier(cb, *dst);
     dst->rendered = true;  // GPU-written from now on
-    if (!same && framegen_is_scene(src->format, *dst, to) && framegen_on()) framegen_scene(cb, *dst);
+    if (!same && framegen_is_scene(*src, *dst, to) && framegen_on()) framegen_scene(cb, *dst);
 }
 
 void replay_buffer_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {

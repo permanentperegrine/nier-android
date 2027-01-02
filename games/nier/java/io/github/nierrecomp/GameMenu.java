@@ -39,11 +39,13 @@ final class GameMenu extends FrameLayout {
     // Here with those of the picture that cost speed and show it; the launcher has them under Picture.
     private static final Launcher.Category PERFORMANCE = new Launcher.Category(Launcher.PERFORMANCE.es, Launcher.PERFORMANCE.en,
             PerformanceModes.KEY, "NX_FPS_CAP", Launcher.FRAME_GEN, "NX_UPSCALE", "NX_SHADOWS", "NX_SHOW_FPS");
-    private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, PERFORMANCE, Launcher.CONTROLS,
+    private static final Launcher.Category[] ALL = {QUICK, Launcher.PICTURE, PERFORMANCE, Launcher.CONTROLS,
             Launcher.SECOND_SCREEN, Launcher.GAME};
     static final float WIDE = 372;
     private static final float LOW = 450;  // dp: WIDE is the panel, LOW a screen that has less room than others
 
+    private final Launcher.Category[] categories;  // the tabs: those of ALL that have something for this device
+    private final Device device;
     private final Runnable close, launcher, sample;
     private final MenuLook.TabRows tabs;
     private final MenuLook.Title title;
@@ -68,6 +70,10 @@ final class GameMenu extends FrameLayout {
         this.close = close;
         this.launcher = launcher;
         this.sample = sample;
+        device = Device.of(c);
+        List<Launcher.Category> some = new ArrayList<>();
+        for (Launcher.Category one : ALL) if (device.uses(one)) some.add(one);
+        categories = some.toArray(new Launcher.Category[0]);
         c = getContext();
         setClickable(true);  // nothing behind it gets a touch
         boolean low = height < px(LOW);
@@ -75,9 +81,9 @@ final class GameMenu extends FrameLayout {
         all.setOrientation(LinearLayout.VERTICAL);
 
         tabs = new MenuLook.TabRows(c, low ? 27 : 30);
-        for (int k = 0; k < TABS.length; k++) {
+        for (int k = 0; k < categories.length; k++) {
             final int which = k;
-            tabs.add(t(TABS[k].es, TABS[k].en)).setOnClickListener(new OnClickListener() {
+            tabs.add(t(categories[k].es, categories[k].en)).setOnClickListener(new OnClickListener() {
                 @Override
                 public void onClick(View v) { openTab(which); }
             });
@@ -132,7 +138,7 @@ final class GameMenu extends FrameLayout {
 
     /** To the category before or after the open one. */
     void turn(int by) {
-        if (tab + by >= 0 && tab + by < TABS.length) openTab(tab + by);
+        if (tab + by >= 0 && tab + by < categories.length) openTab(tab + by);
     }
 
     /** How wide the panel wants to be, in pixels. */
@@ -163,7 +169,7 @@ final class GameMenu extends FrameLayout {
         tab = which;
         open = fold = null;
         tabs.open(which);
-        title.set(t(TABS[which].es, TABS[which].en));
+        title.set(t(categories[which].es, categories[which].en));
         leaving(false);
         fill();
         scroll.scrollTo(0, 0);
@@ -192,12 +198,13 @@ final class GameMenu extends FrameLayout {
         }
         Launcher.showMode(options);
         options.remove(test);  // it has a place of its own here
-        Launcher.Category c = TABS[tab];
+        for (int k = options.size() - 1; k >= 0; k--) if (!device.uses(options.get(k).key)) options.remove(k);
+        Launcher.Category c = categories[tab];
         List<Launcher.Option> mine = c.of(options);
         if (c == QUICK || c == PERFORMANCE)
             for (Launcher.Option o : mine) {
                 setting(o);
-                String note = o.key.equals(Launcher.FRAME_GEN) ? Launcher.frameNote() : o.key.equals(PerformanceModes.KEY) ? Launcher.modeNote() : null;
+                String note = o.key.equals(Launcher.FRAME_GEN) ? Launcher.frameNote(device) : o.key.equals(PerformanceModes.KEY) ? Launcher.modeNote() : null;
                 if (note != null) list.addView(MenuLook.text(getContext(), note, 12, INK), across(0, 2, 0, 6));
             }
         else settings(mine);
@@ -423,7 +430,7 @@ final class GameMenu extends FrameLayout {
         if (!on) return;
         for (int k = 0; k < o.values.length; k++) {
             final int which = k;
-            if (!o.offers(k)) continue;
+            if (!device.offers(o, k)) continue;
             String[] says = Launcher.split(t(o.labelsEs[k], o.labelsEn[k]));
             MenuLook.Bar c = new MenuLook.Bar(getContext(), MenuLook.Bar.CHOICE, 13.5f, 34);
             c.set(says[0], says[1]);

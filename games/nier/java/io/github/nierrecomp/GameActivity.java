@@ -103,6 +103,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             android.system.Os.setenv("NX_EDGE_MENU", "1", true);  // and tells a swipe from the right edge (onEdgeSwipe)
             // Its default goes by the GPU; a line in config.txt counts more. Without one: started past the launcher after an update.
             if (!config.containsKey("NX_UPSCALE")) android.system.Os.setenv("NX_UPSCALE", Launcher.adreno() ? "3" : "0", true);
+            // Saved on another device, and not shown on this one (Device): as if it had never been chosen.
+            if (!Launcher.adreno()) android.system.Os.setenv("NX_IMAGE_STORAGE", "1", true);
         } catch (android.system.ErrnoException e) {
             Log.w(TAG, "environment", e);
         }

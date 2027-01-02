@@ -287,8 +287,8 @@ bool framegen_on() {
     return live(Live::FrameGen) != 0 && !failed && !(failed = !pipelines().ok);
 }
 
-bool framegen_is_scene(uint32_t from_format, const GpuImage& dst, const int32_t to[4]) {
-    return from_format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && dst.format == VK_FORMAT_R8G8B8A8_UNORM && plain(dst) &&
+bool framegen_is_scene(const GpuImage& src, const GpuImage& dst, const int32_t to[4]) {
+    return is_r11g11b10(src) && dst.format == VK_FORMAT_R8G8B8A8_UNORM && plain(dst) &&
            dst.width >= 960 && to[0] == 0 && to[1] == 0 && to[2] == int32_t(dst.width) && to[3] == int32_t(dst.height);
 }
 
