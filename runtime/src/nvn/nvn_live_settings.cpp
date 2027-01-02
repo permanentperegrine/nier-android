@@ -51,6 +51,8 @@ constexpr Switch kSwitches[] = {
     {"NX_EVEN_PACING", 0, one},
     {"NX_DPAD", 0, one},
     {"NX_FRAME_GEN", 0, one},
+    {"NX_PASS_BARRIER_NARROW", 0, one},
+    {"NX_AWAY_PAUSE", 1, [](const char* s) { return int(s[0] != '0'); }},
 };
 static_assert(std::size(kSwitches) == size_t(kCount));
 

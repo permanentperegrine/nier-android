@@ -155,6 +155,9 @@ bool descriptor_layout_counts(VkDescriptorSetLayout layout, uint32_t (&by_type)[
 
 // A lost device or a submit running past 2 s: the process ends at once (docs/nvn/DEBUG.md #22).
 [[noreturn]] void gpu_hung(const char* why);
+// Waits for all of them. Two seconds are a hung shader, and the end of the process, but not while the app has no window or got it
+// back less than ten seconds ago: a submit that waits for an image of the screen's then waits for the system.
+VkResult wait_gpu(uint32_t n, const VkFence* fences);
 
 // A later submit's region made from a write-back's GPU result before it was applied (nvn_written.cpp, written_adopt):
 // applying the write-back gives `before` the GPU's bytes (that region's initial content) and copies the words it

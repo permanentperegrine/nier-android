@@ -53,16 +53,20 @@ bool g_vertex_pending = false;  // a narrow pass-end barrier since the last one 
 uint64_t g_pass_serial = 0, g_vertex_visible_at = 0;  // pass ends so far; the serial a full barrier covered
 uint64_t g_vertex_barriers = 0;
 
-// Off by default (NX_PASS_BARRIER_NARROW=1 turns it on): the first S23 run with it showed a black band over the course
-// background in 2 of 28 frames (phone_n6def, 15000 and 16200), a timing-dependent hazard of the DEBUG-2 #71 class.
+uint64_t g_memory_passes = 0;       // passes that ended with the whole barrier all the same, as their shaders wrote memory
+bool g_pass_writes_memory = false;  // a draw of the open pass may write a storage buffer or image
+
+// Off by default (NX_PASS_BARRIER_NARROW=1 turns it on, also during play: a submit has one value throughout): the first
+// S23 run with it showed a black band over the course background in 2 of 28 frames (phone_n6def, 15000 and 16200), a
+// timing-dependent hazard of the DEBUG-2 #71 class.
 bool narrow_pass_barrier() {
-    static const bool on = std::getenv("NX_PASS_BARRIER_NARROW") != nullptr;
-    return on;
+    return perf_less_waiting();
 }
 
 // A vertex shader sampling a rendered image after a narrow pass-end barrier: the pass ends (it cannot take a barrier
 // inside) and the writes so far are made visible to the vertex stages.
-void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs);  // the open pass is a render pass object (nvn_renderpass.cpp), not dynamic rendering
+void vertex_read_barrier(VkCommandBuffer cb);
+// The open pass is a render pass object (nvn_renderpass.cpp), not dynamic rendering
 Targets g_pass;           // what the open pass renders to
 GpuImage* g_pass_images[9];  // their images (8: depth), resolved once per pass for gather_textures
 uint32_t g_pass_written = 0;  // targets the open pass's draws wrote: bit c colour c, bit 8 depth
@@ -455,11 +459,11 @@ void dispatch(VkCommandBuffer cb, const Cmd& c) {
     g_stats.dispatches++;
 }
 
-void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
-    if (!g_vertex_pending || !vs) return;
+void vertex_read_barrier(VkCommandBuffer cb) {
+    if (!g_vertex_pending) return;
     bool reads = false;
     for (size_t k = 0; k < g_textures.bindings.size() && !reads; k++)
-        if (g_textures.bindings[k].first == vs && k < g_textures.resolved.size() && g_textures.resolved[k].texture)
+        if (g_textures.bindings[k].first->stage != ShaderStage::Fragment && k < g_textures.resolved.size() && g_textures.resolved[k].texture)
             if (GpuImage* img = image_of(g_textures.resolved[k].texture))
                 reads = img->rendered && img->rendered_at > g_vertex_visible_at;
     if (!reads) return;
@@ -468,7 +472,7 @@ void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
     mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                        VK_ACCESS_SHADER_WRITE_BIT;
     mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, 1, &mb, 0,
+    p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, 0, 1, &mb, 0,
                            nullptr, 0, nullptr);
     g_vertex_pending = false, g_vertex_barriers++, g_vertex_visible_at = g_pass_serial;
 }
@@ -920,7 +924,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             }
         return t;
     }();
-    vertex_read_barrier(cb, vs);  // G4
+    vertex_read_barrier(cb);  // G4
     g_uw_wide = false;  // NX_ULTRAWIDE: is this draw's target a widened one (viewport, scissor, clears, vs scale)
     if (uw_on()) {
         GpuImage* wi = t.color_count && t.colors[0] ? image_of(t.colors[0]) : (t.depth ? image_of(t.depth) : nullptr);
@@ -1202,6 +1206,10 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                     uint8_t(!indexed ? 0 : in.index_type == VK_INDEX_TYPE_UINT32 ? 4 : in.index_type == VK_INDEX_TYPE_UINT16 ? 2 : 1),
                     uint8_t(key.restart), uint8_t(key.color.blend_enable[0] ? 1 : 0)});
     g_stats.done++;
+    if (!g_pass_writes_memory && narrow_pass_barrier()) {
+        g_pass_writes_memory = (gathered & kStorageImage) != 0;
+        for (const ShaderInfo* s : *shaders) g_pass_writes_memory |= written_storage_bindings(s) != 0;
+    }
     if (g_pass_draws++ == 0 && (exp_render_pass() & 4)) pass_end_only(cb, 9);  // NX_EXP_RP split: one more store and load
     if (gpu_profile_on())
         gpu_profile_count(0, uint64_t(uint32_t(indexed ? c.i[0] : c.i[1])) * uint64_t(std::max(1, c.i[3])));
@@ -1399,7 +1407,9 @@ void draw_begin_submit() {
 uint64_t recorded_draws();
 
 void draw_log_stats() {
-    if (g_vertex_barriers) log("nvn passes: %llu vertex-read barriers (G4)", (unsigned long long)g_vertex_barriers);
+    if (g_vertex_barriers || g_memory_passes || narrow_pass_barrier())
+        log("nvn passes: less waiting %s: %llu waits for a picture that vertices read, %llu for memory that shaders wrote", narrow_pass_barrier() ? "on" : "off",
+            (unsigned long long)g_vertex_barriers, (unsigned long long)g_memory_passes);
     dedup_log();
     cache_log(), kept_log();
     render_pass_log();
@@ -1453,15 +1463,19 @@ void pass_end_only(VkCommandBuffer cb, int reason) {
         mb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                            VK_ACCESS_SHADER_WRITE_BIT;
         mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-        VkPipelineStageFlags dst = narrow_pass_barrier()
+        // What shaders wrote to memory may be read as vertices, indices or arguments, which nothing looks for: whole.
+        const bool narrow = narrow_pass_barrier() && !g_pass_writes_memory;
+        g_memory_passes += narrow_pass_barrier() && g_pass_writes_memory;
+        VkPipelineStageFlags dst = narrow
                                        ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                                              VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
                                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT |
                                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
                                        : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
         p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, dst, 0, 1, &mb, 0, nullptr, 0, nullptr);
-        g_vertex_pending |= narrow_pass_barrier();
+        g_vertex_pending |= narrow;
     }
+    g_pass_writes_memory = false;
     g_pass_serial++;
     for (uint32_t k = 0; k < 9; k++)  // this pass's targets only (the other slots may name freed images)
         if ((k < g_pass.color_count || (k == 8 && g_pass.depth)) && g_pass_images[k])

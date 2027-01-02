@@ -163,7 +163,7 @@ public class Launcher extends Activity {
     }
 
     static final String SKIP = SkipLauncher.KEY;
-    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP, "DEBUG_TOOLS"),
+    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP, "NX_AWAY_PAUSE", "DEBUG_TOOLS"),
             PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_SHADOWS", "NX_DISABLE_BLOOM",
                     "NX_SHOW_FPS"),
             PERFORMANCE = new Category("Rendimiento", "Performance", PerformanceModes.KEY),
@@ -171,7 +171,8 @@ public class Launcher extends Activity {
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
             SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_HIDE_MINIMAP"),
             ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_FPS_CAP", "NX_FRAME_GEN", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS",
-                    "NX_EVEN_PACING", "NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS"),
+                    "NX_EVEN_PACING", "NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS",
+                    "NX_PASS_BARRIER_NARROW"),
             // Shown only with DEBUG_TOOLS: what finds faults (the tests, the hang diagnosis), what gives the same picture either way or
             // a worse one, and what was not worth it when it was measured (docs/nvn/android-perf/THOR-2612.md).
             DEVELOPERS = new Category("Opciones de desarrollo", "Developer options", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS", "NX_GPU_TURBO",
@@ -616,6 +617,14 @@ public class Launcher extends Activity {
                 "Frame generation (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivada", "Activada (de 60 a 120 imágenes por segundo en una pantalla de 120 Hz; algo más de retardo en los controles y de consumo)"},
                 new String[] {"Off", "On (60 to 120 pictures a second on a 120 Hz screen; slightly more input delay and power use)"}, 0));
+        options.add(new Option("NX_PASS_BARRIER_NARROW", "Menos esperas en la GPU (experimental)",
+                "Less waiting on the GPU (experimental)", new String[] {"0", "1"},
+                new String[] {"Desactivado", "Activado (puede dar más fotogramas; si ves parpadeos o bandas negras, desactívalo)"},
+                new String[] {"Off", "On (may raise the frame rate; turn it off if you see flicker or black bands)"}, 0));
+        options.add(new Option("NX_AWAY_PAUSE", "Pausar el juego con la pantalla apagada o en otra app",
+                "Pause the game while the screen is off or another app is open", new String[] {"1", "0"},
+                new String[] {"Activado (vuelve con menos tirones)", "Desactivado (el juego sigue en segundo plano)"},
+                new String[] {"On (smoother when you come back)", "Off (the game goes on in the background)"}, 0));
         options.add(new Option("NX_CLEARS_V2", "Borrar superficies al dibujar (experimental)",
                 "Clear targets as part of drawing (experimental)", new String[] {"0", "1"},
                 new String[] {"Desactivado", "Activado (menos trabajo de memoria para la GPU)"},
@@ -2106,19 +2115,20 @@ public class Launcher extends Activity {
     }
 
     // Why Android says the app's processes last ended (a crash, its memory killer, an ANR...), with the text of a native
-    // crash's trace: logcat has often dropped it by the time the log is exported.
+    // crash's trace, or of one where the app did not answer: logcat has often dropped it by the time the log is exported.
     @android.annotation.TargetApi(30)
     static void exitReasons(Context c, StringBuilder sb) {
         sb.append("\n=== last exits ===\n");
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(ACTIVITY_SERVICE);
             int traces = 0;
-            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 8)) {
+            for (android.app.ApplicationExitInfo x : am.getHistoricalProcessExitReasons(null, 0, 16)) {
                 sb.append(new java.util.Date(x.getTimestamp())).append(' ').append(x.getProcessName()).append(": reason ")
                         .append(x.getReason()).append(" status ").append(x.getStatus()).append(" importance ")
                         .append(x.getImportance()).append(" pss ").append(x.getPss() >> 10).append(" MB rss ")
                         .append(x.getRss() >> 10).append(" MB ").append(x.getDescription()).append('\n');
-                if (x.getReason() != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || traces >= 2) continue;
+                if (x.getReason() != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE && x.getReason() != android.app.ApplicationExitInfo.REASON_ANR
+                        || traces >= 2) continue;
                 try (InputStream in = x.getTraceInputStream()) {  // a protobuf: its strings say enough
                     if (in == null) continue;
                     traces++;

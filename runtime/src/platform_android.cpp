@@ -72,6 +72,7 @@ android_app* g_app = nullptr;
 std::string g_root;
 std::string g_internal_dir;  // ANativeActivity::internalDataPath (the imported GPU driver lives under it)
 std::atomic<ANativeWindow*> g_window{nullptr};
+std::atomic<bool> g_away{false};         // between APP_CMD_PAUSE and APP_CMD_RESUME
 std::atomic<uint64_t> g_window_gen{0};  // bumped for every new window
 std::atomic<bool> g_visible{false};
 }  // namespace
@@ -612,6 +613,8 @@ uint64_t window_generation() { return g_window_gen; }
 
 ANativeWindow* android_window() { return g_window.load(); }  // platform_android.h
 
+bool app_away() { return g_away.load(); }
+
 bool window_minimized() { return !g_visible || !g_window; }
 
 void screen_size(uint32_t& w, uint32_t& h) {
@@ -850,7 +853,33 @@ void request_frame_rate(ANativeWindow* w) {
     nx::log("android: window frame rate %.0f Hz requested (%d%s)", double(hz), int(r), set_always ? ", even if not seamless" : "");
 }
 
+void on_cmd_now(android_app* app, int32_t cmd);
+
+// The system waits for the app in each of these (the glue holds its UI thread until they are done), and ends it after 5 s: the log
+// says when they came and which took long.
 void on_cmd(android_app* app, int32_t cmd) {
+    const char* what = cmd == APP_CMD_INIT_WINDOW    ? "the window is there"
+                       : cmd == APP_CMD_TERM_WINDOW  ? "the window goes"
+                       : cmd == APP_CMD_GAINED_FOCUS ? "the window has the input"
+                       : cmd == APP_CMD_LOST_FOCUS   ? "the window lost the input"
+                       : cmd == APP_CMD_PAUSE        ? "paused"
+                       : cmd == APP_CMD_RESUME       ? "resumed"
+                       : cmd == APP_CMD_STOP         ? "stopped"
+                       : cmd == APP_CMD_START        ? "started"
+                                                     : nullptr;
+    if (what) {
+        const time_t t = time(nullptr);
+        struct tm at{};
+        localtime_r(&t, &at);
+        nx::log("android: %s (%02d:%02d:%02d)", what, at.tm_hour, at.tm_min, at.tm_sec);
+    }
+    const uint64_t from = nx::plat::monotonic_ns();
+    on_cmd_now(app, cmd);
+    const uint64_t took = nx::plat::monotonic_ns() - from;
+    if (took > 300'000'000) nx::log("android: that took %.1f s (%d)", double(took) / 1e9, int(cmd));
+}
+
+void on_cmd_now(android_app* app, int32_t cmd) {
     using namespace nx::plat;
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
@@ -872,9 +901,11 @@ void on_cmd(android_app* app, int32_t cmd) {
         case APP_CMD_LOST_FOCUS:
             break;
         case APP_CMD_PAUSE:  // home, app switcher, screen off: the game holds (no window), so does its sound
+            g_away = true;
             audio_pause(true);
             break;
         case APP_CMD_RESUME:
+            g_away = false;
             audio_pause(false);
             break;
     }

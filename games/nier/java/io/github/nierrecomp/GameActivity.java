@@ -84,6 +84,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 
+    private StuckWatch stuck;
+
     @Override
     protected void onCreate(Bundle state) {
         romfs = GameStorage.romfs(this);
@@ -108,6 +110,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         java.util.Arrays.fill(told, 4, told.length, -1);
         if (card) registerReceiver(cardGone, GameStorage.changes());
         Live.load();
+        stuck = new StuckWatch();
+        stuck.start();
         keepRightEdge();
         if ("0".equals(config.get("NX_SECOND_SCREEN"))) return;
         displays = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
@@ -153,6 +157,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     @Override
     protected void onDestroy() {
         alive = false;
+        if (stuck != null) stuck.end();
         if (!romfs.equals(GameStorage.internal())) unregisterReceiver(cardGone);
         close();
         super.onDestroy();

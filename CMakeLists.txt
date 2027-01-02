@@ -104,6 +104,11 @@ if(NX_TESTS AND NOT ANDROID)
     add_executable(live_settings_test tests/live_settings_test.cpp runtime/src/nvn/nvn_live_settings.cpp)
     target_include_directories(live_settings_test PRIVATE runtime/src)
     add_test(NAME live_settings COMMAND live_settings_test)
+    find_package(Threads REQUIRED)
+    add_executable(memory_wake_test tests/memory_wake_test.cpp runtime/src/memory_wake.cpp)
+    target_include_directories(memory_wake_test PRIVATE runtime/include runtime/src)
+    target_link_libraries(memory_wake_test PRIVATE Threads::Threads)
+    add_test(NAME memory_wake COMMAND memory_wake_test)
     add_executable(address_map_test tests/address_map_test.cpp)
     target_include_directories(address_map_test PRIVATE runtime/src/nvn)
     add_test(NAME address_map COMMAND address_map_test)
@@ -238,6 +243,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/sampler.cpp
     runtime/src/loader.cpp
     runtime/src/memory.cpp
+    runtime/src/memory_wake.cpp
     runtime/src/kernel.cpp
     runtime/src/kernel_watch.cpp
     runtime/src/guest_profile.cpp

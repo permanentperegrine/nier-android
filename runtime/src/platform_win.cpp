@@ -222,6 +222,7 @@ void* create_window() {
     return g_window;
 }
 
+bool app_away() { return false; }
 bool window_minimized() { return g_window && IsIconic(g_window); }
 
 void window_size(uint32_t& w, uint32_t& h) {

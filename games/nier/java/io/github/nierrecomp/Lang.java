@@ -494,6 +494,21 @@ final class Lang {
         put("On (more even motion; slightly more input delay)", "Activé (mouvement plus régulier ; commandes un peu moins réactives)", "An (gleichmäßigere Bewegung; etwas mehr Eingabeverzögerung)",
                 "Attivato (movimento più regolare; comandi leggermente meno pronti)", "Ativado (movimento mais uniforme; um pouco mais de atraso nos controles)", "オン（動きがより均一。操作の遅延が少し増える）",
                 "켬 (더 고른 움직임, 입력 지연이 조금 늘어남)", "开（动作更均匀；操作延迟略增）", "開（動作更均勻；操作延遲略增）");
+        put("Less waiting on the GPU (experimental)", "Moins d'attente sur le GPU (expérimental)", "Weniger Warten auf der GPU (experimentell)",
+                "Meno attese sulla GPU (sperimentale)", "Menos espera na GPU (experimental)", "GPUの待ち時間を減らす（実験的）",
+                "GPU 대기 줄이기 (실험적)", "减少 GPU 等待（实验性）", "減少 GPU 等待（實驗性）");
+        put("On (may raise the frame rate; turn it off if you see flicker or black bands)", "Activé (peut donner plus d'images par seconde ; à désactiver en cas de scintillement ou de bandes noires)", "An (kann die Bildrate erhöhen; bei Flackern oder schwarzen Streifen ausschalten)",
+                "Attivato (può aumentare i fotogrammi al secondo; disattivalo se vedi sfarfallii o bande nere)", "Ativado (pode aumentar os quadros por segundo; desative se vir cintilação ou faixas pretas)", "オン（フレームレートが上がることがあります。ちらつきや黒い帯が出たらオフに）",
+                "켬 (프레임이 오를 수 있음, 깜빡임이나 검은 띠가 보이면 끄세요)", "开（可能提高帧率；若出现闪烁或黑带请关闭）", "開（可能提高影格率；若出現閃爍或黑帶請關閉）");
+        put("Pause the game while the screen is off or another app is open", "Mettre le jeu en pause quand l'écran est éteint ou qu'une autre appli est ouverte", "Spiel anhalten, wenn der Bildschirm aus oder eine andere App offen ist",
+                "Metti in pausa il gioco a schermo spento o con un'altra app aperta", "Pausar o jogo com a tela desligada ou outro app aberto", "画面オフ中や他のアプリの使用中はゲームを一時停止",
+                "화면이 꺼지거나 다른 앱을 열면 게임 일시 정지", "屏幕关闭或打开其他应用时暂停游戏", "螢幕關閉或開啟其他應用程式時暫停遊戲");
+        put("On (smoother when you come back)", "Activé (reprise plus fluide)", "An (läuft nach der Rückkehr flüssiger)",
+                "Attivato (più fluido al ritorno)", "Ativado (mais fluido ao voltar)", "オン（戻ったときの動きがなめらか）",
+                "켬 (돌아왔을 때 더 부드러움)", "开（返回后更流畅）", "開（返回後更流暢）");
+        put("Off (the game goes on in the background)", "Désactivé (le jeu continue en arrière-plan)", "Aus (das Spiel läuft im Hintergrund weiter)",
+                "Disattivato (il gioco continua in background)", "Desativado (o jogo continua em segundo plano)", "オフ（バックグラウンドでも進む）",
+                "끔 (백그라운드에서 계속 실행)", "关（游戏在后台继续运行）", "關（遊戲在背景繼續執行）");
         put("Draw less when hidden objects appear (experimental)", "Dessiner moins quand des objets cachés apparaissent (expérimental)", "Weniger zeichnen, wenn verdeckte Objekte auftauchen (experimentell)",
                 "Disegna meno quando appaiono oggetti nascosti (sperimentale)", "Desenhar menos quando objetos ocultos aparecem (experimental)", "隠れた物が現れたときの描画を減らす（実験的）",
                 "가려진 물체가 나타날 때 덜 그리기 (실험적)", "隐藏物体出现时减少绘制（实验性）", "隱藏物體出現時減少繪製（實驗性）");

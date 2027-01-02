@@ -65,6 +65,7 @@ std::string system_language();
 void* create_window();       // native window handle for the Vulkan surface (HWND / ANativeWindow*), kept alive
 void release_window(void* w);  // done with a handle from create_window
 uint64_t window_generation();  // changes when the OS replaced the window (Android: app back from the background)
+bool app_away();             // the app is not in front: screen off, home, another app (Android; never elsewhere)
 bool window_minimized();     // no surface to draw to (minimized / app in background)
 void window_size(uint32_t& w, uint32_t& h);  // client size in pixels
 void screen_size(uint32_t& w, uint32_t& h);  // the display's own size, landscape (Android; the window on PC)

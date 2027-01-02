@@ -516,6 +516,7 @@ int perf_map_rate();             // NX_MAP_RATE: how often a second screen's map
 bool perf_keep_uploads();        // NX_KEEP_UPLOADS (nvn_kept_uploads.cpp)
 bool perf_show_less();           // NX_SHOW_LESS (nvn_skip_hidden.cpp)
 int perf_skip_hidden();          // NX_SKIP_HIDDEN: 0, 1, or 2 with the shadow maps
+bool perf_less_waiting();        // NX_PASS_BARRIER_NARROW (nvn_draw.cpp)
 bool perf_clears_v2();           // NX_CLEARS_V2 (nvn_clears.cpp)
 bool perf_trail_off();           // no hang diagnosis for now (nvn_gpu_trail.cpp)
 bool perf_keep_trusted();        // NX_KEEP_UPLOADS=2

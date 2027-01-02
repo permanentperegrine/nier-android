@@ -205,11 +205,34 @@ ReuseKey reuse_key(const Texture& t) {
 std::map<ReuseKey, std::pair<uint64_t, std::shared_ptr<GpuImage>>> g_reusable;  // key -> (kept at, image)
 uint64_t g_reuse_clock = 0, g_reused = 0;
 
+}  // namespace
+
+VkResult wait_gpu(uint32_t n, const VkFence* fences) {
+    static std::atomic<uint64_t> away_at{0}, seen{0};  // when the window was last known to be gone; its generation
+    uint64_t told = 0;
+    for (;;) {
+        const VkResult r = p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout);
+        const uint64_t window = plat::window_generation();
+        const bool other = seen.exchange(window, std::memory_order_relaxed) != window;
+        if (other) away_at.store(plat::monotonic_ns(), std::memory_order_relaxed);
+        if (r != VK_TIMEOUT) {
+            if (told) log("nvn/vk: the submit that waited for the screen is done after %.1f s", double(plat::monotonic_ns() - told) / 1e9 + 2);
+            return r;
+        }
+        const uint64_t now = plat::monotonic_ns();
+        if (plat::window_minimized()) away_at.store(now, std::memory_order_relaxed);
+        const uint64_t away = away_at.load(std::memory_order_relaxed);
+        if (!away || now - away > 10'000'000'000ull) gpu_hung("a submit did not finish in 2 s");
+        if (!told) told = now, log("nvn/vk: a submit takes over 2 s while the app is in the background: waiting on");
+    }
+}
+
+namespace {
+
 void wait_fences(const VkFence* fences, uint32_t n) {
     if (!n) return;
     uint64_t t0 = plat::monotonic_ns();
-    VkResult r = p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout);
-    if (r == VK_TIMEOUT) gpu_hung("a submit did not finish in 2 s");
+    VkResult r = wait_gpu(n, fences);
     if (r == VK_ERROR_DEVICE_LOST) gpu_hung("vkWaitForFences");
     if (r != VK_SUCCESS) log("nvn/vk: vkWaitForFences failed (%d)", int(r));
     g_times.fence_ns += plat::monotonic_ns() - t0;
@@ -982,8 +1005,7 @@ static bool wait_beside_replay(uint64_t serial) {
             n = queued_fences(*s, s->wb_upto, fences);
         }
         // Without the guard: the replay goes on.
-        const VkResult r = n ? p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout) : VK_SUCCESS;
-        if (r == VK_TIMEOUT) gpu_hung("a submit did not finish in 2 s");
+        const VkResult r = n ? wait_gpu(n, fences) : VK_SUCCESS;
         if (r == VK_ERROR_DEVICE_LOST) gpu_hung("vkWaitForFences");
         {
             WriteBackGuard guard;
