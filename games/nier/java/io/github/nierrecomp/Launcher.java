@@ -496,13 +496,13 @@ public class Launcher extends Activity {
                         PerformanceModes.SMOOTH, PerformanceModes.FULL, PerformanceModes.PICTURE},
                 new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (30 fps a 720p; lo más seguro en cualquier dispositivo)",
                         "Ahorro de batería (40 fps; en una AYN Thor, casi un tercio menos de consumo que a 60)",
-                        "Equilibrado (60 fps, 3D al 70 % de 1080p; recomendado para AYN Thor y similares)",
+                        "Equilibrado (60 fps, 3D del 70 al 100 % de 1080p; recomendado para AYN Thor y similares)",
                         "Máxima fluidez (60 fps, 3D al 50 %; imagen más suave y menos bajadas)",
                         "1080p completos (60 fps, 3D siempre al 100 %; más nítido, con más consumo y más bajadas)",
                         "Mejor imagen (30 fps, 3D hasta 1080p completos)"},
                 new String[] {"Your own settings (changed one by one)", "Standard (30 fps at 720p; the safest on any device)",
                         "Battery saver (40 fps; on an AYN Thor nearly a third less power than at 60)",
-                        "Balanced (60 fps, 3D at 70% of 1080p; recommended for AYN Thor and similar)",
+                        "Balanced (60 fps, 3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
                         "Smoothest (60 fps, 3D at 50%; softer picture, fewer dips)",
                         "Full 1080p (60 fps, 3D always at 100%; sharper, more power and more dips)",
                         "Best picture (30 fps, 3D at up to full 1080p)"}, 1));
@@ -1676,17 +1676,16 @@ public class Launcher extends Activity {
         return true;
     }
 
-    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING) and with 1.2 (PerformanceModes.SHOW_LESS), once each, for a player who has them on. */
+    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING) and with 1.2 (PerformanceModes.additions), once each, for a player who has them on. */
     private void speedAddition() {
         if (!hasAccess()) return;
         File file = new File(dataDir(), "config.txt");
         Map<String, String> now = readConfig(file);
-        boolean pacing = now.containsKey(ThorSettings.ADDITION_DECIDED), less = now.containsKey(PerformanceModes.SHOW_LESS_DECIDED);
-        if (now.isEmpty() || pacing && less) return;
+        boolean pacing = now.containsKey(ThorSettings.ADDITION_DECIDED);
+        if (now.isEmpty() || pacing && now.containsKey(PerformanceModes.SHOW_LESS_DECIDED) && now.containsKey(PerformanceModes.HOLD_DECIDED)) return;
         if (!pacing && ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
-        if (!less && PerformanceModes.addition(now)) now.put(PerformanceModes.SHOW_LESS, "1");
-        now.put(ThorSettings.ADDITION_DECIDED, "1");
-        now.put(PerformanceModes.SHOW_LESS_DECIDED, "1");
+        now.putAll(PerformanceModes.additions(now));
+        for (String decided : new String[] {ThorSettings.ADDITION_DECIDED, PerformanceModes.SHOW_LESS_DECIDED, PerformanceModes.HOLD_DECIDED}) now.put(decided, "1");
         writeConfig(file, now);
     }
 

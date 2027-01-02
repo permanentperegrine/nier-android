@@ -32,16 +32,28 @@ final class PerformanceModesTest {
         now.putAll(PerformanceModes.settings(PerformanceModes.STANDARD));
         now.putAll(ThorSettings.changes(now, PerformanceModes.settings(PerformanceModes.STANDARD)));
         check(PerformanceModes.of(now).equals(PerformanceModes.BALANCED), "a Thor starts in the balanced mode");
-        // Who was on one of the two before NX_SHOW_LESS came to them.
+        // Who was on one of the two before they changed in 1.2.
         for (String m : modes) {
+            boolean both = m.equals(PerformanceModes.BALANCED), less = both || m.equals(PerformanceModes.FULL);
             now.clear();
             now.putAll(PerformanceModes.settings(m));
-            check(!PerformanceModes.addition(now), m + " as it is: nothing to add");
+            check(PerformanceModes.additions(now).isEmpty(), m + " as it is: nothing to add");
             now.put(PerformanceModes.SHOW_LESS, "0");
-            check(PerformanceModes.addition(now) == (m.equals(PerformanceModes.BALANCED) || m.equals(PerformanceModes.FULL)), m + " without it");
+            if (both) now.put(PerformanceModes.HOLD, "2");
+            check(PerformanceModes.additions(now).size() == (both ? 2 : less ? 1 : 0), m + " as it was");
             now.put("NX_FPS_CAP", "50");
-            check(!PerformanceModes.addition(now), m + ", changed: left alone");
+            check(PerformanceModes.additions(now).isEmpty(), m + ", changed: left alone");
         }
+        now.clear();
+        now.putAll(PerformanceModes.settings(PerformanceModes.BALANCED));
+        now.put(PerformanceModes.HOLD, "2");
+        now.put(PerformanceModes.SHOW_LESS_DECIDED, "1");
+        check("{NX_HOLD_FPS=1}".equals(PerformanceModes.additions(now).toString()), "balanced of test build 4: the resolution's");
+        now.put(PerformanceModes.SHOW_LESS, "0");
+        check(PerformanceModes.additions(now).isEmpty(), "one turned off since: the player's own, left alone");
+        now.put(PerformanceModes.SHOW_LESS, "1");
+        now.put(PerformanceModes.HOLD_DECIDED, "1");
+        check(PerformanceModes.additions(now).isEmpty(), "decided: always at the minimum stays");
         System.exit(failed == 0 ? 0 : 1);
     }
 }

@@ -139,8 +139,8 @@ up brings the camera closer, down moves it further away, and right keeps the pod
 | Mode | Frame rate | 3D picture |
 |---|---|---|
 | Standard (from the start; the safest on any device) | 30 | 720p, lowered to 60% when the GPU is behind |
-| Battery saver | 40 | 60% of 1080p |
-| Balanced (from the start on an AYN Thor) | 60 | 70% of 1080p |
+| Battery saver | 40 | always 60% of 1080p |
+| Balanced (from the start on an AYN Thor) | 60 | 70 to 100% of 1080p, as high as the GPU can hold |
 | Smoothest | 60 | 50% of 1080p |
 | Full 1080p | 60 | 1080p, never lowered |
 | Best picture | 30 | 1080p, lowered to 83% when the GPU is behind |
@@ -178,7 +178,7 @@ Measured on **one device**, an AYN Thor Max (Snapdragon 8 Gen 2), with "AYN Thor
 | This fork before the work on speed | 20 to 36 fps at 720p |
 | Now | 60 fps, short dips to 53 to 58 in heavy fights |
 
-"Now" draws the interface at 1080p and the 3D at 70% of it, enlarged by GSR 1. The whole device took 8.6 to 11.6 W in play,
+"Now" drew the interface at 1080p and the 3D always at 70% of it (since 1.2 "Balanced" goes higher where the GPU has time, which takes more power), enlarged by GSR 1. The whole device took 8.6 to 11.6 W in play,
 less in empty places. The original port was not measured. With the system's own GPU driver a short run in the City Ruins held 60 fps too, at 8 to 10.6 W. Other devices may do much worse.
 How it was done: [THOR-2612.md](docs/nvn/android-perf/THOR-2612.md).
 

@@ -16,8 +16,8 @@ final class ThorSettings {
     static final String EVEN_PACING = "NX_EVEN_PACING", ADDITION_DECIDED = "EVEN_PACING_DECIDED";
 
     // What an AYN Thor was played and measured with (docs/nvn/android-perf/THOR-2612.md): 60 fps, the interface at 1080p and
-    // the 3D always at 70% of it, enlarged by NX_UPSCALE. Off, each goes back to its normal value.
-    static final String[][] ALL = {{"RESOLUTION", "1080p"}, {"NX_FPS_CAP", "60"}, {"NX_NIER_MIN_SCALE", "0.7"}, {"NX_HOLD_FPS", "2"},
+    // the 3D at 70% of it or more, as the GPU has time (up to 1.1 always at 70%), enlarged by NX_UPSCALE. Off, each goes back to its normal value.
+    static final String[][] ALL = {{"RESOLUTION", "1080p"}, {"NX_FPS_CAP", "60"}, {"NX_NIER_MIN_SCALE", "0.7"}, {"NX_HOLD_FPS", "1"},
             {"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"}, {"NX_KEEP_UPLOADS", "2"},
             {"NX_SKIP_HIDDEN", "1"}, {EVEN_PACING, "1"}, {"NX_SHOW_LESS", "1"}};
 
@@ -42,7 +42,7 @@ final class ThorSettings {
     /** Whether the player has the experimental ones of ALL on, as they were before EVEN_PACING. Frame rate and resolution are a taste. */
     static boolean addition(Map<String, String> now) {
         for (String[] s : ALL)
-            if (EXPERIMENTAL.contains(s[0]) && !s[1].equals(now.get(s[0]))) return false;
+            if (EXPERIMENTAL.contains(s[0]) && !s[1].equals(now.get(s[0])) && !(s[0].equals("NX_HOLD_FPS") && "2".equals(now.get(s[0])))) return false;  // 2: up to 1.1
         return true;
     }
 

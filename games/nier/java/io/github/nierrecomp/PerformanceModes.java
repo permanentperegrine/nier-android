@@ -27,7 +27,8 @@ final class PerformanceModes {
         // 40 fps took 3.5 W of 11.6 less, and 60% instead of 70% another 0.5.
         ALL.put(BATTERY, mode("1080p", "40", "0.6", "2", "0", "2", "1", "1", "2", "1", "1"));
         // NX_SHOW_LESS: late frames while running went from 8% to 2%.
-        ALL.put(BALANCED, mode("1080p", "60", "0.7", "2", "1", "2", "1", "1", "2", "1", "1"));
+        // The 3D goes up from 70% where the GPU has the time.
+        ALL.put(BALANCED, mode("1080p", "60", "0.7", "1", "1", "2", "1", "1", "2", "1", "1"));
         // Half the pixels: 1.7 ms of the GPU's time at the same clock.
         ALL.put(SMOOTH, mode("1080p", "60", "0.5", "2", "1", "2", "1", "1", "2", "1", "1"));
         // As BALANCED, with every pixel: a minimum of 100% is the full resolution all the time (nvn_gpu_busy.cpp), so nothing is left to hold.
@@ -51,16 +52,20 @@ final class PerformanceModes {
         return m == null ? new LinkedHashMap<String, String>() : m;
     }
 
-    /** NX_SHOW_LESS came to BALANCED and FULL in 1.2. This line in config.txt says that it was decided for who had one of them on before. */
-    static final String SHOW_LESS = "NX_SHOW_LESS", SHOW_LESS_DECIDED = "SHOW_LESS_DECIDED";
+    /**
+     * What changed in BALANCED and FULL with 1.2: NX_SHOW_LESS came to both, and NX_HOLD_FPS went from 2, always at the minimum, to 1 in
+     * BALANCED. These lines in config.txt say that it was decided for who had one of them on before.
+     */
+    static final String SHOW_LESS = "NX_SHOW_LESS", SHOW_LESS_DECIDED = "SHOW_LESS_DECIDED", HOLD = "NX_HOLD_FPS", HOLD_DECIDED = "HOLD_FPS_DECIDED";
 
-    /** Whether these are BALANCED or FULL as they were without it. */
-    static boolean addition(Map<String, String> now) {
-        if ("1".equals(now.get(SHOW_LESS))) return false;
-        Map<String, String> with = new LinkedHashMap<>(now);
-        with.put(SHOW_LESS, "1");
+    /** What is to change in settings that are BALANCED or FULL as they were before; empty for any others. Only what was not decided yet counts. */
+    static Map<String, String> additions(Map<String, String> now) {
+        Map<String, String> with = new LinkedHashMap<>(now), out = new LinkedHashMap<>();
+        if (!now.containsKey(SHOW_LESS_DECIDED) && !"1".equals(now.get(SHOW_LESS))) out.put(SHOW_LESS, "1");
+        if (!now.containsKey(HOLD_DECIDED) && "2".equals(now.get(HOLD))) out.put(HOLD, "1");
+        with.putAll(out);
         String mode = of(with);
-        return mode.equals(BALANCED) || mode.equals(FULL);
+        return mode.equals(BALANCED) || mode.equals(FULL) ? out : new LinkedHashMap<String, String>();
     }
 
     /** The one that these settings are. */

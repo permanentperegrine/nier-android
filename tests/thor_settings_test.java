@@ -57,6 +57,8 @@ final class ThorSettingsTest {
         before.put(ThorSettings.EVEN_PACING, "0");
         before.put("RESOLUTION", "720p");
         check(ThorSettings.addition(before), "who had them on gets what came later, whatever the resolution");
+        before.put("NX_HOLD_FPS", "2");
+        check(ThorSettings.addition(before), "also with the 3D always at its minimum, as up to 1.1");
         check(!ThorSettings.addition(normal()) && !ThorSettings.addition(own), "nobody else does");
         boolean touched = false;
         for (String[] s : ThorSettings.ALL) touched |= s[0].equals("NX_HANG_DIAGNOSIS");
