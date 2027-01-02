@@ -73,6 +73,7 @@ PFN_vkGetRefreshCycleDurationGOOGLE g_refresh_cycle = nullptr;
 uint64_t g_refresh = 0;     // the screen's, ns; 0: not told
 bool g_sc_even = false;     // the swapchain is one for NX_EVEN_PACING (or the next)
 bool g_sc_twice = false;    // for NX_FRAME_GEN
+bool g_screen_twice = false;  // it has refreshes for two pictures a frame (screen_twice)
 ScreenSlots g_slots;
 PairSlots g_pairs;          // NX_FRAME_GEN
 std::mutex g_queue_lock;    // queue_lock
@@ -453,7 +454,7 @@ bool make_swapchain() {
     ci.surface = g_surface;
     ci.minImageCount = std::max(caps.minImageCount, 3u);
     // In line: one on the screen, one that takes its place, one being drawn, and one more so that the GPU never waits for it.
-    g_sc_twice = framegen_on() && g_refresh_cycle && present_pass_wanted() && !present_pass_failed();
+    g_sc_twice = framegen_on() && g_screen_twice && present_pass_wanted() && !present_pass_failed();
     g_sc_even = live(Live::EvenPacing) != 0 || g_sc_twice;
     if (g_sc_even) ci.minImageCount = std::max(caps.minImageCount, g_sc_twice ? 6u : 4u);  // two more, for the made-up ones
     if (caps.maxImageCount) ci.minImageCount = std::min(ci.minImageCount, caps.maxImageCount);
@@ -928,6 +929,24 @@ void ask_refresh() {
     g_slots.refresh(g_refresh), g_pairs.refresh(g_refresh);
 }
 
+// NX_FRAME_GEN: whether the screen has two refreshes for each of the game's frames. Not at 60 Hz, where the system's settings may hold it:
+// then all is as without it, or the game's own pictures would be given times that they miss. A change has to last, as it means a new
+// swapchain; the first answer counts at once.
+void screen_twice() {
+    static int other = 60;
+    if (!framegen_on() || !g_refresh_cycle || !g_swapchain) return framegen_has_room(false);
+    ask_refresh();
+    const int each = g_pairs.refreshes(even_pacing_period());
+    if (!g_refresh || !even_pacing_period()) return;
+    if ((each >= 2) == g_screen_twice && other != 60) other = 0;
+    else if (++other >= 60) {
+        other = 0, g_screen_twice = each >= 2;
+        log("frame generation: a screen refresh every %.2f ms: %s", double(g_refresh) / 1e6,
+            g_screen_twice ? "two pictures a frame fit" : "no place for a second picture, as without it");
+    }
+    framegen_has_room(g_screen_twice);
+}
+
 // The swapchain's next image. False: none (the swapchain is made again when it no longer fits).
 bool acquire_image(uint32_t* index, VkSemaphore* acquired) {
     *acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
@@ -1019,14 +1038,16 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         if (!make_surface()) return;
     }
     if (g_swapchain && swapchain_outdated(late_result)) make_swapchain();
-    const bool twice = framegen_on() && g_refresh_cycle && present_pass_wanted() && !present_pass_failed();  // NX_FRAME_GEN
+    screen_twice();
+    const bool twice = framegen_on() && g_screen_twice && present_pass_wanted() && !present_pass_failed();  // NX_FRAME_GEN
     if ((!g_swapchain || g_sc_even != (live(Live::EvenPacing) != 0 || twice) || g_sc_twice != twice) && !make_swapchain()) return;
+    if (!twice) framegen_pause(true);  // no copies of the scene either
     static bool was_twice = false;
     if (twice != was_twice) {
         if (async_gpu()) frame_two_presents(twice);
         framegen_forget();
         g_twice = {}, g_budget = {};
-        framegen_pause(false);
+        framegen_pause(!twice);
         was_twice = twice;
         log("frame generation: %s", twice ? "on" : "off");
     }
@@ -1040,7 +1061,6 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     PairSlots::Times pair;
     bool kept = false, late = false;  // late: g_made_done will be signaled
     if (twice) {
-        ask_refresh();
         uint64_t before = 0;
         const bool scene = src && framegen_ready(*src, &before), room = g_pairs.refreshes(even_pacing_period()) >= 2;
         const bool affordable = twice_affordable(scene && room && !g_twice.rest);
