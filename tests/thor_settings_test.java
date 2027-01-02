@@ -41,6 +41,12 @@ final class ThorSettingsTest {
         check(ThorSettings.adreno740("kalama", "") && ThorSettings.adreno740("", "SM8550"), "its GPU, in any device");
         check(!ThorSettings.adreno740("parrot", "SM7435") && !ThorSettings.adreno740(null, null), "not another GPU");
 
+        boolean strong = true;
+        for (String soc : new String[] {"SM8550", "QCS8550", "SM8550-AC", "SM8735", "SM8650", "SM8650-AC", "SM8845", "SM8750", "SM8750-AB", "SM8850"}) strong &= ThorSettings.strong("", soc);
+        check(strong && ThorSettings.strong("kalama", null), "medium graphics from a Snapdragon 8 Gen 2 on");
+        for (String soc : new String[] {"SM8635", "SM8475", "SM8250", "SM7675", "SM87501", "Tensor G4", "MT6989", "", null}) strong &= !ThorSettings.strong("pineapple", soc);
+        check(strong && !ThorSettings.strong(null, null), "low on slower and unknown ones");
+
         Map<String, String> all = after();
         boolean set = true;
         for (String[] s : ThorSettings.ALL) set &= s[1].equals(all.get(s[0]));

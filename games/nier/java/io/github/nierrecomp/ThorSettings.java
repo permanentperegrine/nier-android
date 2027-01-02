@@ -39,6 +39,13 @@ final class ThorSettings {
     /** The Snapdragon 8 Gen 2, and so an Adreno 740: the GPU that this was played with, on the driver PurpleVK. */
     static boolean adreno740(String board, String soc) { return lower(board).contains("kalama") || lower(soc).contains("8550"); }
 
+    // The Snapdragon 8 Gen 2, and those whose GPU is as fast by the published figures or faster: 8s Gen 4, 8 Gen 3, 8 Gen 5, 8 Elite, 8 Elite Gen 5.
+    // Not the 8s Gen 3 (SM8635). With a suffix, as SM8550-AC.
+    private static final java.util.regex.Pattern STRONG = java.util.regex.Pattern.compile("(sm8550|qcs8550|sm8735|sm8650|sm8845|sm8750|sm8850)([^0-9].*)?");
+
+    /** A chip that starts with medium graphics; any other, or one that does not say what it is, with low. */
+    static boolean strong(String board, String soc) { return adreno740(board, soc) || STRONG.matcher(lower(soc).trim()).matches(); }
+
     /** Whether the player has the experimental ones of ALL on, as they were before EVEN_PACING. Frame rate and resolution are a taste. */
     static boolean addition(Map<String, String> now) {
         for (String[] s : ALL)
