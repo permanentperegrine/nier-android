@@ -116,12 +116,13 @@ bool patch_clip_z(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
 // linearization read half the distance (issue #50, DEBUG-2.md #67). NX_CLIP_Z_PATCH=1: the extension is not used and
 // the vertex shaders map z themselves (nvn_spirv_clip.cpp). (Doing it with the viewport depth range instead clipped
 // every 2D pass with z below 0: black frames.)
+// Also where the driver does not have the extension (MaliSX2 on Mali GPUs): nothing else would map z there.
 bool depth_remap() {
-    static const bool on = [] {
+    static const bool asked = [] {
         const char* e = std::getenv("NX_CLIP_Z_PATCH");
         return e && e[0] == '1';
     }();
-    return on;
+    return asked || !vk_depth_clip_control();
 }
 
 void clip_z_module(const ShaderInfo* s, std::vector<uint32_t>& code) {
