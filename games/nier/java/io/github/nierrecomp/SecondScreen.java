@@ -1125,31 +1125,9 @@ final class SecondScreen extends Presentation {
             if (quads != null) {
                 fill.setColor(GROUND);
                 c.drawRect(place, fill);
-                c.save();
-                c.clipRect(place);
-                c.translate(place.centerX(), place.centerY());
-                float scale = mapScale(), midX = spot.x(), midY = spot.y();
-                c.scale(scale, scale);
-                c.translate(-midX, -midY);
-                for (Live.OwnMap.Quad q : quads) {
-                    boolean far = q.show == Live.OwnMap.FAR || q.show == Live.OwnMap.FAR_AREA;
-                    float in = far ? inside(q.x - midX, q.y - midY, q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
-                    if (q.show == Live.OwnMap.FAR_AREA && in == 1) continue;  // its circle is in view
-                    if (q.show == Live.OwnMap.PLAIN && Math.max(q.halfWidth, q.halfHeight) < 32
-                            && (Math.abs(q.x - midX) > place.width() / 2 / scale + 32 || Math.abs(q.y - midY) > place.height() / 2 / scale + 32)) continue;
-                    smooth.setAlpha(q.alpha);
-                    if (in < 1) {
-                        c.save();
-                        c.translate((q.x - midX) * (in - 1), (q.y - midY) * (in - 1));
-                    }
-                    // The large one has no smaller levels: only where the small one would be enlarged.
-                    if (q.sharp != null && q.grown * scale > 0.9f) c.drawBitmap(q.sharp, q.sharpPlace, smooth);
-                    else c.drawBitmap(q.picture, q.place, smooth);
-                    if (in < 1) c.restore();
-                }
-                smooth.setAlpha(255);
-                c.restore();
+                drawQuads(c, quads, false);
                 drawPins(c);
+                drawQuads(c, quads, true);  // the objectives are over everything else
             } else if (picture != null) {
                 float side = Math.min(place.width(), place.height()) / 2, x = place.centerX(), y = place.centerY();
                 c.drawBitmap(picture, null, new android.graphics.RectF(x - side, y - side, x + side, y + side), smooth);
@@ -1166,11 +1144,40 @@ final class SecondScreen extends Presentation {
             if (quads != null) note(c);
         }
 
+        private void drawQuads(Canvas c, Live.OwnMap.Quad[] quads, boolean objectives) {
+            c.save();
+            c.clipRect(place);
+            c.translate(place.centerX(), place.centerY());
+            float scale = mapScale(), midX = spot.x(), midY = spot.y();
+            c.scale(scale, scale);
+            c.translate(-midX, -midY);
+            for (Live.OwnMap.Quad q : quads) {
+                boolean far = q.show == Live.OwnMap.FAR || q.show == Live.OwnMap.FAR_AREA;
+                if (far != objectives) continue;
+                float in = far ? inside(q.x - midX, q.y - midY, q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
+                if (q.show == Live.OwnMap.FAR_AREA && in == 1) continue;  // its circle is in view
+                if (q.show == Live.OwnMap.PLAIN && Math.max(q.halfWidth, q.halfHeight) < 32
+                        && (Math.abs(q.x - midX) > place.width() / 2 / scale + 32 || Math.abs(q.y - midY) > place.height() / 2 / scale + 32)) continue;
+                smooth.setAlpha(q.alpha);
+                if (in < 1) {
+                    c.save();
+                    c.translate((q.x - midX) * (in - 1), (q.y - midY) * (in - 1));
+                }
+                // The large one has no smaller levels: only where the small one would be enlarged.
+                if (q.sharp != null && q.grown * scale > 0.9f) c.drawBitmap(q.sharp, q.sharpPlace, smooth);
+                else c.drawBitmap(q.picture, q.place, smooth);
+                if (in < 1) c.restore();
+            }
+            smooth.setAlpha(255);
+            c.restore();
+        }
+
         // ---- on the map: the quest of an objective that is tapped, and the player's own pins ----
 
         private final MapPins pins;
         private String noted;           // the quest that is told of ("0": the story), null: none
         private MapPins.Pin notedPin;   // or a pin
+        private boolean notedListed;    // the game's list has had it since
         private boolean notedBelow;     // at the bottom of the map, as what was tapped is in its upper half
         private String[] noteLines = {};
         private String noteText = "";   // of what they were made, and how wide
@@ -1208,23 +1215,22 @@ final class SecondScreen extends Presentation {
             invalidateMap();
         }
 
-        /** Tells of the pin or the objective there; of the next quest when one there has been told of; else of nothing. */
+        /** Tells of the objective there; of the next quest there when it has been told of, then of a pin there; else of nothing. */
         private void tapMap(float px, float py) {
             if (shown == null) return;
             float x = mapX(px), y = mapY(py), scale = mapScale(), reach = 5 * u() / scale;
             String before = noted;
-            MapPins.Pin pin = pins.at(x, y, reach);
-            boolean same = pin != null && pin == notedPin;
+            MapPins.Pin pin = pins.at(x, y, reach), told = notedPin;
             closeNote();
             notedBelow = py < place.centerY();
-            if (pin != null) {
-                if (!same) notedPin = pin;
-            } else {
-                java.util.List<Integer> quests = questsAt(x, y, scale, reach);
-                int next = 0;
-                for (int k = 0; k < quests.size(); k++) if (String.valueOf(quests.get(k)).equals(before)) next = k + 1;
-                if (next < quests.size()) noted = String.valueOf(quests.get(next));
-            }
+            // The objectives are on top; a pin below them is next.
+            java.util.List<Integer> quests = questsAt(x, y, scale, reach);
+            int next = 0;
+            for (int k = 0; k < quests.size(); k++) if (String.valueOf(quests.get(k)).equals(before)) next = k + 1;
+            if (pin != null && pin == told) next = quests.size();
+            else if (next == quests.size()) notedPin = pin;
+            if (next < quests.size()) noted = String.valueOf(quests.get(next));
+            notedListed = false;
             if (noted != null || notedPin != null) Live.soundConfirm();
         }
 
@@ -1285,14 +1291,18 @@ final class SecondScreen extends Presentation {
         /** The box with the name of what was tapped and what there is to do, on the half of the map away from it. */
         private void note(Canvas c) {
             if (notedPin != null && !notedPin.there) notedPin = null;
-            if (noted != null && !live.objectives.containsKey(noted)) noted = null;  // it is done
+            if (noted != null) {  // it is done once it is no longer on the list, which can come a moment after the map has it
+                boolean listed = live.objectives.containsKey(noted);
+                if (notedListed && !listed) noted = null;
+                notedListed |= listed;
+            }
             if (noted == null && notedPin == null) return;
             String name = "", words = "";
             if (notedPin != null) {
                 name = t("Tu marca", "Your pin");
                 words = t("Mantén el dedo sobre ella para quitarla.", "Hold a finger on it to remove it.");
             } else {
-                name = live.objectives.get(noted);
+                name = live.objectives.containsKey(noted) ? live.objectives.get(noted) : "";
                 for (String[] q : live.quests)
                     if (q[3].equals(noted)) {
                         name = q[0];

@@ -22,7 +22,8 @@ bool place_icon(MapQuad& q) {
     const float u = (q.left + q.right) / 2, v = (q.top + q.bottom) / 2;
     q.m[2] += q.m[0] * u + q.m[1] * v, q.m[5] += q.m[3] * u + q.m[4] * v;
     q.left -= u, q.right -= u, q.top -= v, q.bottom -= v;
-    return std::fabs(q.m[2] - kMapX) <= kMapSide / 2 + 12 && std::fabs(q.m[5] - kMapY) <= kMapSide / 2 + 12;
+    q.m[2] += q.move_x, q.m[5] += q.move_y;
+    return q.told || (std::fabs(q.m[2] - kMapX) <= kMapSide / 2 + 12 && std::fabs(q.m[5] - kMapY) <= kMapSide / 2 + 12);
 }
 
 // The player's mark is drawn 8 of its units ahead of where they are. It is the first mark, and wider than high.
@@ -71,7 +72,7 @@ void OwnMap::leave() {
     decided_ = anchored_ = false;
 }
 
-void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns, bool border) {
+void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns, bool border, int listed) {
     if (view) camera_ = camera_angle(view);
     const bool camera = view || has_camera_;
     has_camera_ = camera;
@@ -101,7 +102,8 @@ void OwnMap::take(const std::vector<MapQuad>& quads, const float* view, uint64_t
         for (MapQuad& q : marks)
             if (fade > 0.01f) q.alpha = std::min(1.0f, q.alpha * q.fade / fade);
         maps_ = std::move(maps), marks_ = std::move(marks);
-        icons_.place(maps_, marks_);
+        if (listed >= 0) icons_.place_told(maps_, marks_, size_t(listed));
+        else icons_.place(maps_, marks_);
         auto rest = icons_.rest(maps_);  // below the game's
         maps_.insert(maps_.begin(), rest.begin(), rest.end());
         if (!player_of(marks_, player_x_, player_y_)) player_x_ = kMapX, player_y_ = kMapY;

@@ -8,6 +8,7 @@
 #include <nx/runtime.h>
 
 #include "map_store.h"
+#include "minimap_marks.h"
 
 namespace nier::use {
 
@@ -36,6 +37,7 @@ void install_markers(uint64_t base, const std::function<uint32_t(uint64_t)>& wor
     const char* why = "the quest at the cursor";
     if (live::find_map_store(word, store, why) && marker_code_known(word)) g_base = base, g_lists = base + store.lists;
     log("live: the quests of the map's objectives: %s%s", g_base ? "known" : "not known, unexpected code at ", g_base ? "" : why);
+    if (g_base) live::install_minimap(base, word);
 }
 
 void watch_markers(CPU& c) {

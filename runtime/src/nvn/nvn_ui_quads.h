@@ -9,6 +9,7 @@
 // screen of 1600x900 units.
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -54,6 +55,9 @@ struct UiMove {
 struct UiQuadWatch {
     std::string vs, fs, icons_fs;  // the quads' shaders (ShaderInfo::hash)
     float icons_area[4] = {0, 0, 1600, 900};  // left, top, right, bottom: icons with their middle elsewhere are left out
+    // When set: whether the quads of a draw of icons_fs, with their middles there, are this element's wherever they are; icons_area
+    // is for the others.
+    std::function<bool(const std::vector<std::array<float, 2>>& middles)> own_icons;
     std::string view_vs, view_fs;  // a draw of every 3D frame whose vertex uniform block 0 starts with the view matrix
     std::function<bool()> wanted;  // false costs nothing
     // The element that the quads are in: its border, of nine quads and a mark at each corner, comes first. It is left out of

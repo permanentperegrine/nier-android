@@ -21,7 +21,8 @@ class OwnMap {
 public:
     // A frame of the game: the quads its minimap drew, in order (none while it is hidden), and the 3D camera's view
     // matrix (three rows of four; null when no 3D was drawn). `border`: the minimap's own was drawn (not so in a menu).
-    void take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns, bool border = true);
+    // `listed`: MapIcons::place_told(), -1: MapIcons::place().
+    void take(const std::vector<MapQuad>& quads, const float* view, uint64_t now_ns, bool border = true, int listed = -1);
 
     // What to draw, in order, around 0, 0. Empty until the game has shown a map, and in a place without one: the minimap
     // is there with nothing in it, or the camera goes on for some way (kAway) while there is none. A map that is hidden

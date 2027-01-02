@@ -35,6 +35,11 @@ struct MapQuad {
     float alpha = 1, fade = 1;
     int texture_width = 0, texture_height = 0;
     bool icon = false;  // the objective, a save point, ...: always upright
+    // An icon that the game's own code has told of (minimap_marks.h). `move`: from where it is drawn to where it is.
+    bool told = false, objective = false;
+    float move_x = 0, move_y = 0;
+    float radius = 0;   // of an objective that is an area, in the minimap's units
+    int quest = -1;
     enum Show { kPlain, kFar, kFarArea, kArea } show = kPlain;
 };
 
@@ -62,6 +67,15 @@ public:
     // circles and the icons that the game does not draw now. `maps`: the pieces of the same frame. An icon whose distance is not
     // known yet is put very far away in its direction.
     void place(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks);
+    // The same when the game's own code tells where its icons are: `marks` are those it drew, with what it told of them, and
+    // nothing has to be found out. `listed`: how many icons it had lately; when it drew none of them all the same, as the
+    // minimap is just coming or going, those from before stay.
+    void place_told(const std::vector<MapQuad>& maps, std::vector<MapQuad>& marks, size_t listed);
+    struct Objective {
+        double x, y, radius;  // on the plane; 0: no area
+        int quest;
+    };
+    const std::vector<Objective>& objectives() const { return objectives_; }  // of the last place_told()
     void clear();
     // The pieces of this map that are not among `maps`, where they are around the player now: the nearest ones.
     std::vector<MapQuad> rest(const std::vector<MapQuad>& maps) const;
@@ -122,6 +136,11 @@ public:
     int clears() const { return clears_; }  // how often all were forgotten: another map
 
 private:
+    bool find_player(const std::vector<MapQuad>& maps, const std::vector<MapQuad>& marks);
+    std::vector<Objective> objectives_;
+    std::vector<std::pair<double, double>> told_at_;  // on the plane, of told_
+    std::vector<MapQuad> told_;  // the last ones it drew
+    bool is_told_ = false;
     struct Place { double x = 0, y = 0; };
     struct Sight { Place from, way; };  // where the player was, and the direction, of length 1
     struct Icon {
