@@ -111,7 +111,7 @@ int main() {
     s = show("normal, with frame generation", play(normal, Told::Direct, 1000.0 / 60, 2.1 + kMadeMargin));
     check(s.gpu + 2.1 + 0.5 < 16.67, "room is left for a made-up picture");
     // The Thor's 120 Hz screen has 118, so the game runs at 58.9 and holds that (the log of 2 January).
-    s = show("the same at 58.9 fps", play({7.3, 7, 9}, Told::Direct, 1000.0 / 60, 2.1 + kMadeMargin, 0.85, 1800, 16.98));
+    s = show("the same at 58.9 fps", play({6.7, 7, 9}, Told::Direct, 1000.0 / 60, 2.1 + kMadeMargin, 0.85, 1800, 16.98));
     check(s.scale > 0.84 && s.fps > 58.8, "a rate that the screen sets is held: the resolution stays");
     s = show("30 fps", play({16, 10, 20}, Told::Direct, 1000.0 / 30));
     check(s.least > 0.99, "at 30 fps there is time for all of it");

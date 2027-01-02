@@ -14,8 +14,9 @@ constexpr unsigned long long ticks_to_ns(unsigned long long ticks) { return tick
 // at 19.7 ms. That is kept there: its own 32 would be half of 60 fps.
 constexpr double kStretchOff = 625.0 / 384.0;
 
-// Left free beside a made-up picture (NX_FRAME_GEN), in ms. FramegenBudget asks for 0.5 to bring it back: this keeps the resolution under that.
-constexpr double kMadeMargin = 1;
+// Left free beside a made-up picture (NX_FRAME_GEN), in ms. On the Thor the GPU was full at 15.2 ms for both together: the replay waited and the
+// game lost frames (log of 2 January). With 2 the resolution stays where it is up to 14.4, and climbs up to 12.5.
+constexpr double kMadeMargin = 2;
 
 // What the GPU's time is multiplied by with NX_HOLD_FPS, from the averages in ms: 32 (where it goes down) over what the GPU may
 // take. That is a frame of the wanted rate, less what a frame takes beside the replayed submit and less `reserve` (a made-up
