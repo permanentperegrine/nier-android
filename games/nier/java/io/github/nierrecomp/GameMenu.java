@@ -129,6 +129,11 @@ final class GameMenu extends FrameLayout {
         openTab(0);
     }
 
+    /** To the category before or after the open one. */
+    void turn(int by) {
+        if (tab + by >= 0 && tab + by < TABS.length) openTab(tab + by);
+    }
+
     /** How wide the panel wants to be, in pixels. */
     int wide() { return px(WIDE); }
 

@@ -29,7 +29,7 @@ final class TopMenu extends FrameLayout {
         all.setOrientation(LinearLayout.VERTICAL);
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        tabs = new MenuLook.Tabs(c);
+        tabs = new MenuLook.Tabs(c, true);
         String[] names = {Lang.t("Logros", "Achievements"), Lang.t("Ajustes", "Settings")};
         for (int k = 0; k < names.length; k++) {
             final int which = k;
@@ -56,7 +56,7 @@ final class TopMenu extends FrameLayout {
         p.leftMargin = p.rightMargin = px(14);
         all.addView(row, p);
         all.addView(new MenuLook.Ornament(c));
-        addView(MenuLook.page(c, all));
+        addView(MenuLook.page(c, all, Math.min(px(GameMenu.WIDE), height - high())));  // the grid as in the panels below it
     }
 
     /** In pixels. */
@@ -65,7 +65,11 @@ final class TopMenu extends FrameLayout {
     /** Which tab is marked, -1: none. */
     void mark(int tab) { tabs.open(tab); }
 
-    void earned(int n) { count.setText(Lang.f("%d de %d conseguidos", "%d of %d earned", n, Achievements.COUNT)); }
+    /** That tab's view, the first's when none is. */
+    View marked() { return tabs.marked(); }
+
+    /** For while the achievements are open; -1: nothing is said. */
+    void earned(int n) { count.setText(n < 0 ? "" : Lang.f("%d de %d conseguidos", "%d of %d earned", n, Achievements.COUNT)); }
 
     private int px(float dp) { return Math.round(dp * MenuLook.unit(getContext())); }
 }

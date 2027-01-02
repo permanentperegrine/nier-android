@@ -107,6 +107,18 @@ constexpr uint64_t kMenuSound = 0x8c5ca0, kSoundNames[kSounds] = {0xfb7cf8, 0xfc
 uint64_t g_sounds_base = 0;                // 0: not known, no sounds
 std::atomic<uint32_t> g_sounds_wanted{0};  // a bit for each
 std::atomic<int64_t> g_sounds_asked{0};    // when the last was, in ms
+
+constexpr uint64_t kSoundsWork = 0x8c7910, kEarnedName = 0xfc29cd;  // the work of the sounds' thread in each frame; a small healing item's sound
+uint64_t g_sounds_work = 0, g_earned_base = 0;
+std::atomic<bool> g_earned{false};
+
+void sounds_hook(CPU& c) {
+    call(c, g_sounds_work);
+    if (!g_earned.load(std::memory_order_relaxed) || !g_earned.exchange(false)) return;
+    c.x[0] = g_earned_base + kEarnedName, c.x[1] = 0;
+    call(c, g_earned_base + kMenuSound);
+}
+
 int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
@@ -174,7 +186,16 @@ void install_gear(uint64_t base, const std::function<uint32_t(uint64_t)>& word) 
     if (g_buttons_read && !g_pod_box) log("live: the game shows its own box for a pod taken from the panel");
     if (sounds_code_known(word)) g_sounds_base = base;
     else log("live: no menu sounds for the panel");
+    if (earned_code_known(word)) {
+        g_earned_base = base;
+        g_sounds_work = hook_function(base + kSoundsWork, sounds_hook);
+    }
+    log("live: achievements are shown %s", g_sounds_work ? "with a sound" : "without a sound: the code is not as expected");
     if (!g_heal) log("live: healing items are used from the panel without their light");
+}
+
+void request_earned_sound() {
+    if (g_sounds_work) g_earned = true;
 }
 
 void request_sound(Sound s) {

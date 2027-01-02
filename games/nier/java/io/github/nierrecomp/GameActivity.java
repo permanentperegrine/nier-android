@@ -49,6 +49,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     private android.app.Dialog strip, panel;  // the menu, and what is open at the right: from one of its tabs or by a swipe
     private TopMenu top;                      // in the strip
     private AchievementMenu list;             // in the panel, null: the settings are
+    private GameMenu set;                     // in the panel: the settings
+    private boolean padOpen;                  // the controller is for the menu (pad)
     private int shown;                        // the tab that the panel is of
     private Achievements achievements;
     private final int[] told = new int[13];   // Live.achievementsNow()
@@ -121,7 +123,10 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         clock.postDelayed(listen, 1000);
         AchievementPictures.load(this, new Runnable() {
             @Override
-            public void run() { if (list != null) list.again(); }
+            public void run() {
+                if (list != null) list.again();
+                if (padOpen) pad.renewed();
+            }
         });
         power = new PowerSampler(this);
         saves = new SaveBackups.Watcher(new SaveBackups(new File(Launcher.dataDir(), "user")), new SaveBackups.Told() {
@@ -164,8 +169,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
 
     /**
      * Back shows the menu (TopMenu) and hides it again, with what was opened from it. The runtime sees every key first and only leaves this one to us. The
-     * game goes on, and keeps the controller: the menu is for the fingers. On the game's screen, so that it is there on every
-     * device.
+     * game goes on, but the controller is for the menu then (MenuPad); a menu that a finger opened leaves it to the game. On the
+     * game's screen, so that it is there on every device.
      */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
@@ -202,7 +207,44 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     // Back: the menu, or away with all of it.
     private void toggleMenu() {
         if (strip != null || panel != null) closeMenu();
-        else openStrip();
+        else {
+            openStrip();
+            padOpen = true;
+            Live.takePad(true);
+            pad.toStrip();
+        }
+    }
+
+    private final MenuPad pad = new MenuPad(new MenuPad.Menu() {
+        @Override
+        public TopMenu strip() { return top; }
+        @Override
+        public android.view.ViewGroup panel() { return list != null ? list : set; }
+        @Override
+        public void away() {
+            if (panel == null || top == null) closeMenu();
+            else {
+                pad.toStrip();
+                closePanel();
+                top.mark(-1);
+            }
+        }
+        @Override
+        public void tab(int by) {
+            int to = panel == null ? (by < 0 ? TopMenu.ACHIEVEMENTS : TopMenu.SETTINGS) : shown + by;
+            if (to >= TopMenu.ACHIEVEMENTS && to <= TopMenu.SETTINGS) openTab(to, -1);
+        }
+        @Override
+        public void page(int by) {
+            if (set == null) return;
+            set.turn(by);
+            pad.toPanel();
+        }
+    });
+
+    /** From the runtime, while the menu has the controller: a word of menu_pad.h. */
+    void onPad(int word) {
+        if (padOpen && started) pad.word(word);
     }
 
     /** From the runtime, as onEdgeSwipe: a finger came in from the top edge. */
@@ -217,7 +259,6 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             public void open(int tab) { openTab(tab, -1); }
         }, closer);
         top.mark(-1);
-        top.earned(achievements.count());
         strip = window(top, WindowManager.LayoutParams.MATCH_PARENT, top.high(), Gravity.TOP | Gravity.START);
     }
 
@@ -227,27 +268,30 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         closePanel();
         top.mark(again ? -1 : tab);
         if (again) return;
+        top.earned(tab == TopMenu.ACHIEVEMENTS ? achievements.count() : -1);
         View game = getWindow().getDecorView();
         int width = game.getWidth(), height = game.getHeight() - top.high();
         shown = tab;
         if (tab == TopMenu.SETTINGS) {
             settings(width, height);
+            if (padOpen) pad.toPanel();
             return;
         }
         list = new AchievementMenu(this, width, height, achievements, java.util.Arrays.copyOfRange(told, 4, told.length));
         if (number >= 0) list.show(number);
         panel = window(list, list.wide(), height, Gravity.BOTTOM | Gravity.END);
+        if (padOpen) pad.toPanel();
     }
 
     private void settings(int width, int height) {
-        GameMenu content = new GameMenu(this, width, height, closer, new Runnable() {
+        set = new GameMenu(this, width, height, closer, new Runnable() {
             @Override
             public void run() { showLauncher(); }
         }, new Runnable() {
             @Override
             public void run() { say(Lang.t("Logro conseguido", "Achievement earned"), "Paper Lantern", -1); }
         });
-        panel = window(content, content.wide(), height, Gravity.BOTTOM | Gravity.END);
+        panel = window(set, set.wide(), height, Gravity.BOTTOM | Gravity.END);
     }
 
     private final Runnable closer = new Runnable() {
@@ -255,7 +299,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         public void run() { closeMenu(); }
     };
 
-    // Over the game, which keeps the controller and every touch beside it.
+    // Over the game, which keeps the focus and every touch beside it.
     private android.app.Dialog window(View content, int width, int height, int where) {
         android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
         d.setContentView(content);
@@ -282,9 +326,14 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         dismiss(panel);
         panel = null;
         list = null;
+        set = null;
+        if (top != null) top.earned(-1);
     }
 
     private void closeMenu() {
+        if (padOpen) Live.takePad(false);
+        padOpen = false;
+        pad.stop();
         closePanel();
         dismiss(strip);
         strip = null;
@@ -304,8 +353,10 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             if (earlier[0] > 0) say(Lang.t("Logros conseguidos antes", "Achievements earned earlier"), String.valueOf(earlier[0]), -1);
             for (Achievements.One a : fresh) say(Lang.t("Logro conseguido", "Achievement earned"), a.name, a.number);
             if (fresh.isEmpty() && earlier[0] == 0) return;
+            if (list == null) return;
             if (top != null) top.earned(achievements.count());
-            if (list != null) list.again();
+            list.again();
+            if (padOpen) pad.renewed();
         }
     };
 
@@ -349,6 +400,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         at.x = Math.round(20 * u);
         at.y = Math.round(24 * u);
         popup.getWindow().setAttributes(at);
+        Live.soundEarned();
         clock.postDelayed(sayNext, AchievementPopup.TIME);
     }
 

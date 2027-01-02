@@ -59,11 +59,14 @@ final class MenuLook {
     }
 
     /** Content on the paper, below the grid. It keeps clear of the system's bars and of a camera in the screen. */
-    static FrameLayout page(Context c, final View content) {
+    static FrameLayout page(Context c, View content) { return page(c, content, 0); }
+
+    /** @param like the grid is that of a page whose shorter side has so many pixels, 0: of this one */
+    static FrameLayout page(Context c, final View content, int like) {
         final FrameLayout page = new FrameLayout(c);
         page.addView(new Ground(c));
         page.addView(content);
-        page.addView(new SecondScreen.Grid(c));
+        page.addView(new SecondScreen.Grid(c, like));
         page.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets i) {
@@ -145,18 +148,32 @@ final class MenuLook {
     static final class Tabs extends LinearLayout {
         static final int TOP = 14, BOTTOM = 10;  // dp above a tab, and between one that is not open and the line
         private static final float SIZE = 13, SMALLEST = 8;
+        private final boolean framed;
         private int fitted = -1;
 
-        Tabs(Context c) { super(c); }
+        Tabs(Context c) { this(c, false); }
+
+        /** @param framed Tab.framed */
+        Tabs(Context c, boolean framed) {
+            super(c);
+            this.framed = framed;
+        }
 
         TextView add(String name) {
-            TextView v = new Tab(getContext(), name);
+            Tab v = new Tab(getContext(), name);
+            v.framed = framed;
             addView(v, new LayoutParams(0, Math.round(56 * unit(getContext()))));
             return v;
         }
 
         void open(int which) {
             for (int k = 0; k < getChildCount(); k++) getChildAt(k).setSelected(k == which);
+        }
+
+        /** The open one, else the first. */
+        View marked() {
+            for (int k = 0; k < getChildCount(); k++) if (getChildAt(k).isSelected()) return getChildAt(k);
+            return getChildAt(0);
         }
 
         @Override
@@ -219,6 +236,7 @@ final class MenuLook {
             }
             Tab v = new Tab(getContext(), name, 0, 0, 22, 2);
             v.setLetterSpacing(0);
+            v.framed = true;
             LayoutParams p = new LayoutParams(0, Math.round(high * u), 1);
             p.leftMargin = first ? 0 : Math.round(GAP * u);
             row.addView(v, p);
@@ -246,6 +264,7 @@ final class MenuLook {
         static final int LEFT = 27, RIGHT = 6;  // dp beside the name; the mark is on the left
         private final Paint fill = new Paint();
         private final float u, above, below, mark;  // the last three in dp
+        boolean framed;  // with the focus: a frame within it, instead of the line above it
 
         Tab(Context c, String name) { this(c, name, Tabs.TOP, Tabs.BOTTOM, LEFT, RIGHT); }
 
@@ -291,7 +310,14 @@ final class MenuLook {
             float top = above * u, bottom = getHeight() - below * u, mid = (top + bottom) / 2, half = Math.min(5, mark * 0.6f) * u;
             fill.setColor(on ? INK : isPressed() ? PICKED : BAR);
             c.drawRect(0, top, getWidth(), on ? getHeight() : bottom, fill);
-            if (isFocused()) {
+            if (isFocused() && framed) {
+                fill.setColor(on ? PAPER : INK);
+                fill.setStyle(Paint.Style.STROKE);
+                fill.setStrokeWidth(1.5f * u);
+                float in = 2.75f * u;
+                c.drawRect(in, top + in, getWidth() - in, bottom - in, fill);
+                fill.setStyle(Paint.Style.FILL);
+            } else if (isFocused()) {
                 fill.setColor(INK);
                 c.drawRect(0, top - 4.5f * u, getWidth(), top - 3 * u, fill);
             }

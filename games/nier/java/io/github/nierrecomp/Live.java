@@ -31,6 +31,10 @@ final class Live {
 
     private static native void sound(int sound);
 
+    private static native void earned();
+
+    private static native void menuTakesPad(boolean on);
+
     private static native boolean paused();
 
     private static native boolean scene();
@@ -162,6 +166,12 @@ final class Live {
 
     /** The same for choosing one. */
     static void soundConfirm() { if (loaded) sound(1); }
+
+    /** The sound for an achievement's popup. */
+    static void soundEarned() { if (loaded) earned(); }
+
+    /** Whether the controller is for the menu instead of the game: GameActivity.onPad then gets what is pressed. */
+    static void takePad(boolean on) { if (loaded) menuTakesPad(on); }
 
     /** Whether a held finger marks moments: only while one of the performance tests is on. */
     static boolean canMark() { return loaded && marking(); }

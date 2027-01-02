@@ -54,6 +54,10 @@ bool sounds_code_known(const std::function<uint32_t(uint64_t)>& word);  // the s
 enum Sound : uint32_t { kMove, kConfirm, kSounds };
 void request_sound(Sound s);    // from any thread
 void play_sounds(nx::CPU& c);   // those asked for, on the game's thread in each frame of play
+bool earned_code_known(const std::function<uint32_t(uint64_t)>& word);
+// For an achievement's popup: the sound of a healing item, as the game has none of its own for achievements. It is played from the
+// game's own thread for sounds, so that it is heard over a menu or a shop too. From any thread.
+void request_earned_sound();
 bool gear_ready();                        // whether changes can be made
 bool pods_ready();                        // whether another pod can be taken
 void release_pod_button();                // on the game's thread, once a frame

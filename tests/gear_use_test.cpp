@@ -42,7 +42,7 @@ int main() {
 
     g.chips = {{3338, 1, 2, {true, false, true}}, {3009, 1, 10, {true, true, true}}};
     check(has_os_chip(g, 0) && !has_os_chip(g, 1) && has_os_chip(g, 2) && !has_os_chip(g, 3), "no loadout without the OS chip");
-    check(!gear_code_known([](uint64_t) { return 0u; }) && !pod_code_known([](uint64_t) { return 0u; }) && !pod_box_known([](uint64_t) { return 0u; }) && !sounds_code_known([](uint64_t) { return 0u; }) && !heal_code_known([](uint64_t) { return 0u; }), "no unknown code");
+    check(!gear_code_known([](uint64_t) { return 0u; }) && !pod_code_known([](uint64_t) { return 0u; }) && !pod_box_known([](uint64_t) { return 0u; }) && !sounds_code_known([](uint64_t) { return 0u; }) && !heal_code_known([](uint64_t) { return 0u; }) && !earned_code_known([](uint64_t) { return 0u; }), "no unknown code");
 
     const uint32_t next = pod_button(7, 0, 1), before = pod_button(7, 0, 2);
     check(next && before && next != before, "the pods on both sides have a button each");

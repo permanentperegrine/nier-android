@@ -1553,6 +1553,12 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_change(JNIEnv*,
     nier::use::request_change({nier::use::Change::What(what), uint32_t(set), uint32_t(slot), uint32_t(id)});
 }
 
+// Whether the controller is for the port's menu (GameActivity.onPad) instead of the game.
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_menuTakesPad(JNIEnv*, jclass, jboolean on) { nx::plat::menu_takes_pad(on); }
+
+// The sound of an achievement's popup.
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_earned(JNIEnv*, jclass) { nier::use::request_earned_sound(); }
+
 // Has the game play a sound of its menu: Sound of gear_use.h.
 extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_sound(JNIEnv*, jclass, jint sound) {
     nier::use::request_sound(nier::use::Sound(sound));
