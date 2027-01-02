@@ -82,17 +82,13 @@ struct PowerStep {
     int far = -1;      // NX_FAR_DETAIL
     int split = -1;    // as NX_HANG_DIAGNOSIS=2
     bool top_clock = false;  // the GPU at its highest clock, as with NX_GPU_TURBO=1
+    int waiting = -1;  // 0: as NX_PASS_BARRIER_NARROW=1
 };
-// What the parts of a frame cost was measured with builds 80 and 86 (THOR-2612.md), what was made cheaper with later ones. Now: where
-// the GPU's time goes that neither pixels nor triangles nor shadows account for. At its top clock against its own choice tells whether it has more to
-// give, and whether a lower clock hides what is saved; whole passes what the ~50 cuts for the hang diagnosis cost. The passes are timed for each
-// step. The 3D resolution stays at its floor throughout, or the dynamic resolution would use up what is saved.
+// What the parts of a frame cost was measured before (THOR-2612.md). Now: whether the GPU gains when a pass need not wait with its
+// vertices for the one before. No marks between the passes: they would make it wait in either step.
 constexpr PowerStep kPower[] = {
-    {.name = "0: as set, passes cut for the hang diagnosis", .split = 1},
-    {.name = "1: 3D resolution at 50%", .scale = 5000, .split = 1},
-    {.name = "2: GPU at its top clock", .split = 1, .top_clock = true},
-    {.name = "3: GPU at its top clock, 3D resolution at 50%", .scale = 5000, .split = 1, .top_clock = true},
-    {.name = "4: passes whole (NX_HANG_DIAGNOSIS=1)", .split = 0},
+    {.name = "0: as set, each pass waits whole for the one before", .trail_off = true, .waiting = 1},
+    {.name = "1: its vertices do not wait (NX_PASS_BARRIER_NARROW=1)", .trail_off = true, .waiting = 0},
 };
 constexpr int kMost = int(std::max(std::size(kVariants), std::size(kPower)));
 bool power_test() {
@@ -313,6 +309,11 @@ int perf_skip_hidden() {
     const int test = live(Live::Test);
     if (own_queries || test == 3 || !skip_hidden_possible()) return 0;
     return test == 1 ? variant(g_variant).skip : live(Live::SkipHidden);
+}
+
+bool perf_less_waiting() {
+    if (const PowerStep* p = power(); p && p->waiting >= 0) return !p->waiting;
+    return live(Live::LessWaiting) != 0;
 }
 
 bool perf_clears_v2() {
