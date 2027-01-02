@@ -125,7 +125,7 @@ ItemKind item_kind(uint32_t id) {
     if (id < 500) return kSupport;  // speed salves, bait, luck, E-Drug
     if (id < 700) return kMaterial;
     if (id < 1000) return kKeyItem;
-    return id >= 8000 && id < 9000 ? kFish : kOtherItem;
+    return id >= kFirstFish && id < kFirstFish + 1000 ? kFish : kOtherItem;
 }
 
 int players_table(const std::vector<TableState>& tables) {
@@ -416,7 +416,23 @@ std::vector<TextTable> find_text_tables(const std::vector<Range>& ranges, size_t
     return out;
 }
 
-std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables) { return numbered_texts(tables, "CORE_ITEM_NAME_"); }
+std::map<uint32_t, std::string> item_titles(const std::vector<TextTable>& tables) {
+    auto out = numbered_texts(tables, "CORE_ITEM_NAME_");
+    for (auto& [n, text] : numbered_texts(tables, "CORE_FISH_"))
+        if (n < kFishes) out[kFirstFish + n] = std::move(text);
+    return out;
+}
+
+std::map<uint32_t, std::string> weapon_titles(const std::vector<TextTable>& tables) {
+    auto out = numbered_texts(tables, "CORE_WP_NAME_");
+    for (const TextTable& t : tables)
+        for (const auto& [key, text] : t.rows) {
+            if (text.empty()) continue;
+            if (key == "CORE_WP_NAME_00f0") out[1875] = text;
+            if (key == "CORE_WP_NAME_00f1") out[1876] = text;
+        }
+    return out;
+}
 
 std::map<uint32_t, std::string> numbered_texts(const std::vector<TextTable>& tables, const std::string& prefix) {
     std::map<uint32_t, std::string> out;
