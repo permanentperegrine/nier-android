@@ -745,6 +745,7 @@ public class Launcher extends Activity {
         if (state != null && state.getIntArray("rows") != null) selected = state.getIntArray("rows");
         build();
         if (state == null) skip();  // else Android brings us back, as when the game was left
+        else purpleOffered = true;
     }
 
     // ---- straight into the game ----
@@ -757,6 +758,7 @@ public class Launcher extends Activity {
         if (!hasAccess() || !SkipLauncher.on(readConfig(new File(dataDir(), "config.txt"))) || !dataReady()) return;
         if (prefs().getBoolean(SHOW, false)) {
             prefs().edit().remove(SHOW).apply();
+            purpleOffered = true;  // they came for something else, and were asked when the game was started
             return;
         }
         if (GameActivity.alive) {  // opened again by another app while the game is there: back to it
@@ -770,6 +772,12 @@ public class Launcher extends Activity {
                     "The last start did not get into the game, so the launcher is shown this time.")
                     : t("El juego se cerró por un error, así que esta vez se muestra el lanzador.",
                     "The game closed with an error, so the launcher is shown this time.");
+            if (ownDriver()) shownBecause += "\n" + t("Si pasa desde que instalaste un driver de GPU, quítalo en «Preparar el juego».",
+                    "If this began when you installed a GPU driver, remove it under \"Game setup\".");
+            return;
+        }
+        if (offersPurpleVk()) {  // onResume asks; the game starts from the answer
+            skipAfterOffer = true;
             return;
         }
         hideMinimap();
@@ -845,6 +853,10 @@ public class Launcher extends Activity {
                     "The SD card went away while you were playing, so the game was closed. What was not saved is lost.");
         }
         showState();
+        if (ready && !purpleOffered && !GameActivity.alive && offersPurpleVk()) {
+            purpleOffered = true;
+            offerPurpleVk();
+        }
     }
 
     // ---- the screen: a tab for each category, its list on the left, and on the right what belongs to the selected line ----
@@ -1366,7 +1378,10 @@ public class Launcher extends Activity {
         void side() {
             if (!ownDriver()) note(driverAdvice());
             if (!takesDriver()) return;
-            if (testedGpu() && !ownDriver()) offerPage(t("Descargar PurpleVK", "Get PurpleVK"), "PurpleVK", PURPLE_VK);
+            if (!ownDriver() && purpleVkFits()) offer(t("Descargar e instalar PurpleVK", "Download and install PurpleVK"), new Runnable() {
+                @Override
+                public void run() { getPurpleVk(); }
+            });
             if (!adreno() && !ownDriver()) offerPage(t("Descargar MaliSX2", "Get MaliSX2"), "MaliSX2", MALISX2);
             offer(t("Importar driver", "Import driver"), new Runnable() {
                 @Override
@@ -1381,14 +1396,16 @@ public class Launcher extends Activity {
         private void offerPage(String label, final String driver, final String page) {
             offer(label, new Runnable() {
                 @Override
-                public void run() {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page)));
-                    } catch (android.content.ActivityNotFoundException e) {
-                        tell(driver, page);
-                    }
-                }
+                public void run() { openPage(driver, page); }
             });
+        }
+    }
+
+    private void openPage(String title, String page) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page)));
+        } catch (android.content.ActivityNotFoundException e) {
+            tell(title, page);
         }
     }
 
@@ -1604,7 +1621,6 @@ public class Launcher extends Activity {
         registerReceiver(cardChanged, GameStorage.changes());
     }
 
-    private static final String PURPLE_VK = "https://github.com/MrPurple666/purple-turnip/releases";
     private static final String MALISX2 = "https://github.com/bmdhacks/malisx2/releases";
 
     /** Each option at what config.txt's lines say; without a line it stays as it is. */
@@ -2077,67 +2093,81 @@ public class Launcher extends Activity {
         }
     }
 
-    private boolean zip(Uri uri) throws java.io.IOException {
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
+    /** A file that can be read from its start more than once. */
+    private interface Source { InputStream open() throws java.io.IOException; }
+
+    private static boolean zip(Source file) throws java.io.IOException {
+        try (InputStream in = file.open()) {
             return in != null && in.read() == 'P' && in.read() == 'K';
         }
     }
 
-    void importDriver(Uri uri) {
-        try {
-            String picked = displayName(uri);
-            File dir = new File(getFilesDir(), "gpu_driver_new");  // the one in use stays until this one is found good
-            dir.mkdirs();
-            empty(dir);
-            String libName = null;
-            if (zip(uri)) {  // by what is in it: a driver package can have another ending (.adpkg)
-                String soEntry = null, wanted = null;
-                try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(uri))) {
-                    java.util.zip.ZipEntry e;
-                    while ((e = zin.getNextEntry()) != null) {
-                        String base = new File(e.getName()).getName();
-                        if (e.isDirectory()) continue;
-                        if (base.equals("meta.json")) {
-                            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                            byte[] buf = new byte[8192];
-                            int n;
-                            while ((n = zin.read(buf)) > 0) bo.write(buf, 0, n);
-                            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"libraryName\"\\s*:\\s*\"([^\"]+)\"")
-                                    .matcher(bo.toString("UTF-8"));
-                            if (m.find()) wanted = m.group(1);
-                        } else if (base.endsWith(".so")) {
-                            copyDriverStream(zin, new File(dir, base));
-                            if (soEntry == null) soEntry = base;
-                        }
+    /**
+     * Puts the driver in this file (a package, or the .so itself) in place of the one in use, which stays when this one is no good.
+     * Returns the name of its .so.
+     */
+    private String installDriver(Source file, String picked) throws java.io.IOException {
+        File dir = new File(getFilesDir(), "gpu_driver_new");  // the one in use stays until this one is found good
+        dir.mkdirs();
+        empty(dir);
+        String libName = null;
+        if (zip(file)) {  // by what is in it: a driver package can have another ending (.adpkg)
+            String soEntry = null, wanted = null;
+            try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(file.open())) {
+                java.util.zip.ZipEntry e;
+                while ((e = zin.getNextEntry()) != null) {
+                    String base = new File(e.getName()).getName();
+                    if (e.isDirectory()) continue;
+                    if (base.equals("meta.json")) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = zin.read(buf)) > 0) bo.write(buf, 0, n);
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"libraryName\"\\s*:\\s*\"([^\"]+)\"")
+                                .matcher(bo.toString("UTF-8"));
+                        if (m.find()) wanted = m.group(1);
+                    } else if (base.endsWith(".so")) {
+                        copyDriverStream(zin, new File(dir, base));
+                        if (soEntry == null) soEntry = base;
                     }
                 }
-                libName = wanted != null && new File(dir, wanted).exists() ? wanted : soEntry;
-            } else {
-                libName = picked.endsWith(".so") ? picked : picked + ".so";
-                try (InputStream in = getContentResolver().openInputStream(uri)) {
-                    if (in == null) throw new java.io.IOException("Cannot open selected file");
-                    copyDriverStream(in, new File(dir, libName));
-                }
             }
-            if (libName == null) throw new java.io.IOException(t("No hay ningun .so dentro", "No .so file inside"));
-            DriverFile driver;
-            try (InputStream in = new java.io.FileInputStream(new File(dir, libName))) {
-                driver = DriverFile.read(in);
+            libName = wanted != null && new File(dir, wanted).exists() ? wanted : soEntry;
+        } else {
+            libName = picked.endsWith(".so") ? picked : picked + ".so";
+            try (InputStream in = file.open()) {
+                if (in == null) throw new java.io.IOException("Cannot open selected file");
+                copyDriverStream(in, new File(dir, libName));
             }
-            String refused = driver.forAnotherGpu(!adreno()) ? t("Este driver es para otro tipo de GPU.", "This driver is for another kind of GPU.")
-                    : "Google".equals(Build.MANUFACTURER) && driver.restartsPixels()
-                    ? Lang.f("MaliSX2 %s hace que los Pixel se reinicien. Descarga la versión %s o una más nueva.",
-                    "MaliSX2 %s makes Pixel phones restart. Get version %s or a newer one.", driver.malisx2(), DriverFile.PIXEL_SAFE) : null;
-            if (refused != null) {
-                empty(dir);
-                throw new java.io.IOException(refused);
-            }
-            try (FileWriter w = new FileWriter(new File(dir, "active.txt"))) {
-                w.write(libName + "\n");
-            }
-            File used = driverDir();
-            empty(used);
-            if (!used.delete() || !dir.renameTo(used)) throw new java.io.IOException(t("No se pudo guardar", "Could not be saved"));
+        }
+        if (libName == null) throw new java.io.IOException(t("No hay ningun .so dentro", "No .so file inside"));
+        DriverFile driver;
+        try (InputStream in = new java.io.FileInputStream(new File(dir, libName))) {
+            driver = DriverFile.read(in);
+        }
+        String refused = driver.forAnotherGpu(!adreno()) ? t("Este driver es para otro tipo de GPU.", "This driver is for another kind of GPU.")
+                : "Google".equals(Build.MANUFACTURER) && driver.restartsPixels()
+                ? Lang.f("MaliSX2 %s hace que los Pixel se reinicien. Descarga la versión %s o una más nueva.",
+                "MaliSX2 %s makes Pixel phones restart. Get version %s or a newer one.", driver.malisx2(), DriverFile.PIXEL_SAFE) : null;
+        if (refused != null) {
+            empty(dir);
+            throw new java.io.IOException(refused);
+        }
+        try (FileWriter w = new FileWriter(new File(dir, "active.txt"))) {
+            w.write(libName + "\n");
+        }
+        File used = driverDir();
+        empty(used);
+        if (!used.delete() || !dir.renameTo(used)) throw new java.io.IOException(t("No se pudo guardar", "Could not be saved"));
+        return libName;
+    }
+
+    void importDriver(final Uri uri) {
+        try {
+            String libName = installDriver(new Source() {
+                @Override
+                public InputStream open() throws java.io.IOException { return getContentResolver().openInputStream(uri); }
+            }, displayName(uri));
             update();
             new AlertDialog.Builder(this)
                     .setTitle(t("Driver importado", "Driver imported"))
@@ -2155,6 +2185,155 @@ public class Launcher extends Activity {
                     .setPositiveButton("OK", null)
                     .show();
         }
+    }
+
+    // ---- PurpleVK, offered ----
+
+    private static final String PURPLE_NEVER = "purple_never";  // "Don't show again"
+    private boolean purpleOffered;   // at this start
+    private boolean skipAfterOffer;  // the launcher is only here to ask
+
+    private static boolean purpleVkFits() { return adreno() && PurpleVk.fits(PurpleVk.model(GpuName.get()), Build.VERSION.SDK_INT); }
+
+    /** At each start, until there is a driver of the player's own or they do not want to be asked. */
+    private boolean offersPurpleVk() { return !ownDriver() && !prefs().getBoolean(PURPLE_NEVER, false) && purpleVkFits(); }
+
+    private void offerPurpleVk() {
+        int model = PurpleVk.model(GpuName.get());
+        String why = model == 740 ? t("PurpleVK es un driver de GPU gratuito, y con él se ha probado más el juego en tu GPU (Adreno 740). Con el driver del sistema, los gráficos nuevos pueden dar tirones la primera vez que aparecen.",
+                "PurpleVK is a free GPU driver, and the one the game was tested with most on your GPU (Adreno 740). With the system's driver, new graphics can stutter the first time they appear.")
+                : Lang.f("PurpleVK es un driver de GPU gratuito, y con él se ha probado más el juego, pero en una Adreno 740. En tu GPU (Adreno %d) aún no se ha probado: puede ir mejor o peor.",
+                "PurpleVK is a free GPU driver, and the one the game was tested with most, but on an Adreno 740. It has not been tested on your GPU (Adreno %d) yet: the game may run better or worse.",
+                model);
+        new AlertDialog.Builder(this)
+                .setTitle(t("¿Instalar el driver PurpleVK?", "Install the PurpleVK driver?"))
+                .setMessage(why + "\n\n" + t("Se descarga de la página de su autor en GitHub. Solo lo usa esta app, y puedes quitarlo cuando quieras en «Preparar el juego».",
+                        "It is downloaded from its maker's page on GitHub. Only this app uses it, and you can remove it at any time under \"Game setup\"."))
+                .setCancelable(false)
+                .setPositiveButton(t("Descargar e instalar", "Download and install"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) { getPurpleVk(); }
+                })
+                .setNegativeButton(t("Ahora no", "Not now"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) { afterOffer(); }
+                })
+                .setNeutralButton(t("No volver a mostrar", "Don't show again"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        prefs().edit().putBoolean(PURPLE_NEVER, true).apply();
+                        afterOffer();
+                    }
+                }).show();
+    }
+
+    /** On into the game, when the launcher would have been skipped. */
+    private void afterOffer() {
+        if (!skipAfterOffer) return;
+        skipAfterOffer = false;
+        if (ready) startGame();
+    }
+
+    private void getPurpleVk() {
+        final java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        final AlertDialog wait = new AlertDialog.Builder(this).setTitle("PurpleVK")
+                .setMessage(t("Descargando…", "Downloading…")).setCancelable(false)
+                .setNegativeButton(t("Cancelar", "Cancel"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        stop.set(true);
+                        afterOffer();
+                    }
+                }).show();
+        new Thread(new Runnable() {
+            private long shown = -1;
+
+            @Override
+            public void run() {
+                final File file = new File(getCacheDir(), "purplevk.zip");
+                String error = null;
+                try {
+                    String about = PurpleVk.text(PurpleVk.ABOUT), url = PurpleVk.file(about);
+                    if (url == null) throw new java.io.IOException(PurpleVk.TAG);
+                    boolean whole = PurpleVk.download(url, file, PurpleVk.sha256(about), new PurpleVk.Progress() {
+                        @Override
+                        public boolean at(final long done, final long all) {
+                            if (done >> 20 != shown && all > 0) {
+                                shown = done >> 20;
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        wait.setMessage(Lang.f("Descargando (%d de %d MB)…", "Downloading (%d of %d MB)…", done >> 20, (all >> 20) + 1));
+                                    }
+                                });
+                            }
+                            return !stop.get();
+                        }
+                    });
+                    if (!whole || stop.get()) return;
+                    installDriver(new Source() {
+                        @Override
+                        public InputStream open() throws java.io.IOException { return new java.io.FileInputStream(file); }
+                    }, "purplevk");
+                } catch (java.io.IOException | RuntimeException e) {
+                    android.util.Log.w(GameActivity.TAG, "PurpleVK", e);
+                    error = e instanceof java.net.UnknownHostException ? t("No hay conexión a internet.", "There is no internet connection.") : String.valueOf(e.getMessage());
+                } finally {
+                    file.delete();
+                }
+                final String failed = error;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        // Cancelled as it ended: the answer was given, and the game may be starting.
+                        if (stop.get()) {
+                            if (!items.isEmpty()) update();
+                            return;
+                        }
+                        wait.dismiss();
+                        update();
+                        if (failed != null) purpleVkFailed(failed);
+                        else purpleVkInstalled();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void purpleVkInstalled() {
+        AlertDialog.Builder told = new AlertDialog.Builder(this).setTitle(t("PurpleVK instalado", "PurpleVK installed"));
+        if (GameActivity.loaded) {
+            told.setMessage(t("Cierra la app por completo y ábrela otra vez para usarlo.", "Close the app completely and open it again to use it."))
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        told.setMessage(t("El juego lo usa desde ahora. Si algo va mal, quítalo en «Preparar el juego».",
+                "The game uses it from now on. If something goes wrong, remove it under \"Game setup\"."));
+        if (skipAfterOffer) told.setCancelable(false).setPositiveButton(t("Jugar", "Play"), new DialogInterface.OnClickListener() {
+            @Override
+            public void onClick(DialogInterface d, int which) { afterOffer(); }
+        }).show();
+        else told.setPositiveButton("OK", null).show();
+    }
+
+    private void purpleVkFailed(String why) {
+        new AlertDialog.Builder(this)
+                .setTitle(t("No se pudo instalar PurpleVK", "PurpleVK could not be installed"))
+                .setMessage(why + "\n\n" + t("El juego funciona también con el driver del sistema. Puedes descargar PurpleVK tú mismo y elegirlo con «Importar driver».",
+                        "The game also runs with the system's driver. You can download PurpleVK yourself and choose it with \"Import driver\"."))
+                .setCancelable(false)
+                .setPositiveButton(t("Seguir", "Continue"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) { afterOffer(); }
+                })
+                .setNeutralButton(t("Abrir su página", "Open its page"), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        skipAfterOffer = false;  // they come back to import it
+                        openPage("PurpleVK", PurpleVk.PAGE);
+                    }
+                }).show();
     }
 
     // Why Android says the app's processes last ended (a crash, its memory killer, an ANR...), with the text of a native
