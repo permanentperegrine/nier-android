@@ -73,6 +73,124 @@ final class Lang {
     }
 
     static {
+        // The performance modes and the developer options
+        put("Developer options",
+                "Options de développement",
+                "Entwickleroptionen",
+                "Opzioni sviluppatore",
+                "Opções de desenvolvedor",
+                "開発者向けオプション",
+                "개발자 옵션",
+                "开发者选项",
+                "開發者選項");
+        put("Hidden (all at their normal values)",
+                "Masquées (toutes à leur valeur normale)",
+                "Ausgeblendet (alle auf ihren normalen Werten)",
+                "Nascoste (tutte ai valori normali)",
+                "Ocultas (todas no valor normal)",
+                "非表示（すべて通常の値）",
+                "숨김 (모두 기본값)",
+                "隐藏（全部为正常值）",
+                "隱藏（全部為正常值）");
+        put("Shown (tests, and settings that are not needed to play)",
+                "Affichées (tests et réglages inutiles pour jouer)",
+                "Sichtbar (Tests und Einstellungen, die man zum Spielen nicht braucht)",
+                "Visibili (test e impostazioni che non servono per giocare)",
+                "Visíveis (testes e ajustes que não são necessários para jogar)",
+                "表示（テストと、遊ぶのに必要のない設定）",
+                "표시 (테스트와 플레이에 필요 없는 설정)",
+                "显示（测试和玩游戏不需要的设置）",
+                "顯示（測試和玩遊戲不需要的設定）");
+        put("Performance mode",
+                "Mode de performances",
+                "Leistungsmodus",
+                "Modalità prestazioni",
+                "Modo de desempenho",
+                "パフォーマンスモード",
+                "성능 모드",
+                "性能模式",
+                "效能模式");
+        put("Your own settings (changed one by one)",
+                "Vos propres réglages (modifiés un par un)",
+                "Eigene Einstellungen (einzeln geändert)",
+                "Impostazioni personali (cambiate una a una)",
+                "Seus próprios ajustes (mudados um a um)",
+                "自分の設定（個別に変更）",
+                "직접 설정 (하나씩 변경)",
+                "自定义（逐项更改）",
+                "自訂（逐項更改）");
+        put("Standard (30 fps at 720p; the safest on any device)",
+                "Standard (30 fps en 720p ; le plus sûr sur tout appareil)",
+                "Standard (30 fps bei 720p; auf jedem Gerät am sichersten)",
+                "Standard (30 fps a 720p; la più sicura su ogni dispositivo)",
+                "Padrão (30 fps em 720p; o mais seguro em qualquer aparelho)",
+                "標準（720pで30 fps、どの端末でも最も安全）",
+                "표준 (720p에서 30 fps, 모든 기기에서 가장 안전)",
+                "标准（720p、30 fps；在任何设备上最稳妥）",
+                "標準（720p、30 fps；在任何裝置上最穩妥）");
+        put("Battery saver (40 fps; on an AYN Thor nearly a third less power than at 60)",
+                "Économie de batterie (40 fps ; sur une AYN Thor, près d'un tiers de consommation en moins qu'à 60)",
+                "Akku sparen (40 fps; auf einem AYN Thor fast ein Drittel weniger Verbrauch als bei 60)",
+                "Risparmio batteria (40 fps; su AYN Thor quasi un terzo di consumo in meno che a 60)",
+                "Economia de bateria (40 fps; no AYN Thor, quase um terço menos de consumo que a 60)",
+                "バッテリー節約（40 fps、AYN Thorでは60 fpsより消費電力が約3割減）",
+                "배터리 절약 (40 fps, AYN Thor에서 60 fps보다 전력 약 30% 감소)",
+                "省电（40 fps；在 AYN Thor 上比 60 fps 省电近三分之一）",
+                "省電（40 fps；在 AYN Thor 上比 60 fps 省電近三分之一）");
+        put("Balanced (60 fps, 3D at 70% of 1080p; recommended for AYN Thor and similar)",
+                "Équilibré (60 fps, 3D à 70 % de 1080p ; recommandé pour AYN Thor et similaires)",
+                "Ausgewogen (60 fps, 3D mit 70 % von 1080p; empfohlen für AYN Thor und ähnliche)",
+                "Bilanciata (60 fps, 3D al 70% di 1080p; consigliata per AYN Thor e simili)",
+                "Equilibrado (60 fps, 3D a 70% de 1080p; recomendado para AYN Thor e similares)",
+                "バランス（60 fps、3Dは1080pの70%、AYN Thorと同等の端末におすすめ）",
+                "균형 (60 fps, 3D는 1080p의 70%, AYN Thor 및 유사 기기에 권장)",
+                "均衡（60 fps，3D 为 1080p 的 70%；推荐用于 AYN Thor 及同类设备）",
+                "均衡（60 fps，3D 為 1080p 的 70%；建議用於 AYN Thor 及同類裝置）");
+        put("Smoothest (60 fps, 3D at 50%; softer picture, fewer dips)",
+                "Le plus fluide (60 fps, 3D à 50 % ; image plus douce, moins de chutes)",
+                "Am flüssigsten (60 fps, 3D mit 50 %; weicheres Bild, weniger Einbrüche)",
+                "Massima fluidità (60 fps, 3D al 50%; immagine più morbida, meno cali)",
+                "Mais fluido (60 fps, 3D a 50%; imagem mais suave, menos quedas)",
+                "最もなめらか（60 fps、3Dは50%、画像は柔らかめで落ち込みが少ない）",
+                "가장 부드럽게 (60 fps, 3D 50%, 화면은 흐릿하지만 프레임 저하 감소)",
+                "最流畅（60 fps，3D 为 50%；画面较柔和，掉帧更少）",
+                "最流暢（60 fps，3D 為 50%；畫面較柔和，掉幀更少）");
+        put("Best picture (30 fps, 3D at up to full 1080p)",
+                "Meilleure image (30 fps, 3D jusqu'au 1080p complet)",
+                "Bestes Bild (30 fps, 3D bis zu vollem 1080p)",
+                "Immagine migliore (30 fps, 3D fino a 1080p pieno)",
+                "Melhor imagem (30 fps, 3D até 1080p completo)",
+                "最高画質（30 fps、3Dは最大でフル1080p）",
+                "최고 화질 (30 fps, 3D 최대 1080p)",
+                "最佳画质（30 fps，3D 最高为完整 1080p）",
+                "最佳畫質（30 fps，3D 最高為完整 1080p）");
+        put("Each mode sets the resolution and several settings under \"Advanced performance\" together.",
+                "Chaque mode règle ensemble la résolution et plusieurs réglages de « Performances avancées ».",
+                "Jeder Modus stellt die Auflösung und mehrere Einstellungen unter „Erweiterte Leistung“ zusammen ein.",
+                "Ogni modalità imposta insieme la risoluzione e varie voci di «Prestazioni avanzate».",
+                "Cada modo define de uma vez a resolução e vários ajustes de \"Desempenho avançado\".",
+                "各モードは、解像度と「高度なパフォーマンス」の複数の設定をまとめて変更します。",
+                "각 모드는 해상도와 '고급 성능'의 여러 설정을 한꺼번에 바꿉니다.",
+                "每种模式会同时设置分辨率和“高级性能”里的多项设置。",
+                "每種模式會同時設定解析度和「進階效能」裡的多項設定。");
+        put("Part of it changes with the next start of the game",
+                "Une partie prend effet au prochain démarrage du jeu",
+                "Ein Teil gilt erst ab dem nächsten Start des Spiels",
+                "Una parte cambia dal prossimo avvio del gioco",
+                "Uma parte muda no próximo início do jogo",
+                "一部は次回のゲーム起動時に反映",
+                "일부는 다음 게임 시작부터 적용",
+                "部分设置在下次启动游戏时生效",
+                "部分設定在下次啟動遊戲時生效");
+        put("Settings for the AYN Thor turned on. What you had changed yourself stays as it was. The mode can be changed under \"Performance\".",
+                "Réglages pour l'AYN Thor activés. Ce que vous aviez modifié reste tel quel. Le mode se change dans « Performances ».",
+                "Einstellungen für den AYN Thor eingeschaltet. Was du selbst geändert hattest, bleibt, wie es war. Den Modus änderst du unter „Leistung“.",
+                "Impostazioni per AYN Thor attivate. Ciò che avevi modificato resta com'era. La modalità si cambia in «Prestazioni».",
+                "Ajustes para o AYN Thor ativados. O que você já tinha mudado continua igual. O modo pode ser mudado em \"Desempenho\".",
+                "AYN Thor 用の設定を有効にしました。自分で変更した項目はそのままです。モードは「パフォーマンス」で変更できます。",
+                "AYN Thor용 설정을 켰습니다. 직접 바꾼 항목은 그대로입니다. 모드는 '성능'에서 바꿀 수 있습니다.",
+                "已开启 AYN Thor 的设置。你自己改过的项目保持不变。模式可在“性能”里更改。",
+                "已開啟 AYN Thor 的設定。你自己改過的項目保持不變。模式可在「效能」裡更改。");
         // The categories
         put("Game setup", "Préparation du jeu", "Spiel einrichten", "Preparazione del gioco", "Preparação do jogo", "ゲームの準備", "게임 준비", "游戏准备", "遊戲準備");
         put("Game and app", "Jeu et application", "Spiel und App", "Gioco e app", "Jogo e app", "ゲームとアプリ", "게임 및 앱", "游戏与应用", "遊戲與應用程式");
@@ -81,8 +199,6 @@ final class Lang {
         put("Controls", "Commandes", "Steuerung", "Comandi", "Controles", "操作", "조작", "操作", "操作");
         put("Second screen", "Second écran", "Zweiter Bildschirm", "Secondo schermo", "Segunda tela", "2画面目", "보조 화면", "第二屏幕", "第二螢幕");
         put("Advanced performance", "Performances avancées", "Erweiterte Leistung", "Prestazioni avanzate", "Desempenho avançado", "高度なパフォーマンス", "고급 성능", "高级性能", "進階效能");
-        put("Debug", "Débogage", "Fehlersuche", "Debug", "Depuração", "デバッグ", "디버그", "调试", "偵錯");
-        put("Show performance tests and settings to compare", "Afficher les tests de performances et les réglages à comparer", "Leistungstests und Einstellungen zum Vergleichen anzeigen", "Mostra test delle prestazioni e impostazioni da confrontare", "Mostrar testes de desempenho e ajustes para comparar", "性能テストと比較用の設定を表示", "성능 테스트 및 비교용 설정 표시", "显示性能测试和对比用设置", "顯示效能測試和比較用設定");
         put("Saves and mods", "Sauvegardes et mods", "Spielstände und Mods", "Salvataggi e mod", "Saves e mods", "セーブデータとMod", "저장 데이터 및 모드", "存档与模组", "存檔與模組");
         // Automatic backups of the saves
         put("Automatic backups", "Sauvegardes automatiques", "Automatische Sicherungen", "Backup automatici", "Backups automáticos", "自動バックアップ", "자동 백업", "自动备份", "自動備份");
@@ -413,15 +529,6 @@ final class Lang {
         put("Could not write config.txt", "Impossible d'écrire config.txt", "config.txt konnte nicht geschrieben werden",
                 "Impossibile scrivere config.txt", "Não foi possível gravar config.txt", "config.txt を書き込めませんでした",
                 "config.txt 를 쓸 수 없습니다", "无法写入 config.txt", "無法寫入 config.txt");
-        put("Speed settings for the AYN Thor turned on. What you had changed yourself stays as it was. They are under \"Performance\".",
-                "Réglages de vitesse pour l'AYN Thor activés. Ce que vous aviez modifié reste tel quel. Ils sont dans « Performances ».",
-                "Geschwindigkeitseinstellungen für den AYN Thor eingeschaltet. Was du selbst geändert hattest, bleibt, wie es war. Sie stehen unter „Leistung“.",
-                "Impostazioni di velocità per AYN Thor attivate. Ciò che avevi modificato resta com'era. Sono in «Prestazioni».",
-                "Ajustes de velocidade para o AYN Thor ativados. O que você já tinha mudado continua igual. Estão em \"Desempenho\".",
-                "AYN Thor 用の速度設定を有効にしました。自分で変更した項目はそのままです。「パフォーマンス」にあります。",
-                "AYN Thor용 속도 설정을 켰습니다. 직접 바꾼 항목은 그대로입니다. '성능'에 있습니다.",
-                "已开启 AYN Thor 的速度设置。你自己改过的项目保持不变。它们在“性能”里。",
-                "已開啟 AYN Thor 的速度設定。你自己改過的項目保持不變。它們在「效能」裡。");
         // The SD card
         put("Game's location: SD card (experimental)", "Emplacement du jeu : carte SD (expérimental)", "Speicherort des Spiels: SD-Karte (experimentell)", "Posizione del gioco: scheda SD (sperimentale)", "Local do jogo: cartão SD (experimental)", "ゲームの保存先：SDカード（実験的）", "게임 위치: SD 카드 (실험적)", "游戏位置：SD 卡（实验性）", "遊戲位置：SD 卡（實驗性）");
         put("Game's location: internal storage", "Emplacement du jeu : stockage interne", "Speicherort des Spiels: interner Speicher", "Posizione del gioco: memoria interna", "Local do jogo: armazenamento interno", "ゲームの保存先：内部ストレージ", "게임 위치: 내부 저장소", "游戏位置：内部存储", "遊戲位置：內部儲存空間");
@@ -507,7 +614,6 @@ final class Lang {
         put("50% (smoother)", "50 % (plus fluide)", "50 % (flüssiger)", "50% (più fluido)", "50% (mais fluido)", "50%（より滑らか）", "50% (더 부드러움)", "50%（更流畅）", "50%（更流暢）");
         put("64 MB (4-6 GB devices)", "64 Mo (appareils de 4 à 6 Go)", "64 MB (Geräte mit 4-6 GB)", "64 MB (dispositivi da 4-6 GB)", "64 MB (aparelhos de 4 a 6 GB)", "64 MB（4～6 GBの端末）", "64 MB (4~6 GB 기기)", "64 MB（4-6 GB 设备）", "64 MB（4-6 GB 裝置）");
         put("83% (the game's)", "83 % (celle du jeu)", "83 % (die des Spiels)", "83% (quella del gioco)", "83% (a do jogo)", "83%（ゲーム本来の値）", "83% (게임 기본값)", "83%（游戏原本的值）", "83%（遊戲原本的值）");
-        put("AYN Thor and similar (60 fps, 1080p from 70%)", "AYN Thor et similaires (60 fps, 1080p à partir de 70 %)", "AYN Thor und ähnliche (60 fps, 1080p ab 70 %)", "AYN Thor e simili (60 fps, 1080p dal 70%)", "AYN Thor e similares (60 fps, 1080p a partir de 70%)", "AYN Thorと同等の端末（60 fps、70%からの1080p）", "AYN Thor 및 유사 기기 (60 fps, 70%부터 1080p)", "AYN Thor 及同类设备（60 fps，1080p 自 70% 起）", "AYN Thor 及同類裝置（60 fps，1080p 自 70% 起）");
         put("Always at the minimum dynamic resolution (less power)", "Toujours à la résolution dynamique minimale (moins de consommation)", "Immer mit der minimalen dynamischen Auflösung (weniger Verbrauch)", "Sempre alla risoluzione dinamica minima (meno consumo)", "Sempre na resolução dinâmica mínima (menos consumo)", "常に最低動的解像度（省電力）", "항상 최소 동적 해상도 (전력 절약)", "始终使用最低动态分辨率（更省电）", "一律使用最低動態解析度（更省電）");
         put("Ambient light fix", "Correction de la lumière ambiante", "Korrektur des Umgebungslichts", "Correzione della luce ambientale", "Correção da luz ambiente", "環境光の修正", "주변광 수정", "环境光修正", "環境光修正");
         put("Automatic (by the device's RAM)", "Automatique (selon la RAM de l'appareil)", "Automatisch (nach dem RAM des Geräts)", "Automatico (in base alla RAM del dispositivo)", "Automático (conforme a RAM do aparelho)", "自動（端末のRAMに応じる）", "자동 (기기 RAM 기준)", "自动（按设备内存）", "自動（依裝置記憶體）");
@@ -569,7 +675,6 @@ final class Lang {
         put("Nearby only (experimental)", "Proches seulement (expérimental)", "Nur in der Nähe (experimentell)", "Solo vicine (sperimentale)", "Só as próximas (experimental)", "近くのみ（実験的）", "가까운 것만 (실험적)", "仅近处（实验性）", "僅近處（實驗性）");
         put("No .so file inside", "Aucun fichier .so à l'intérieur", "Keine .so-Datei enthalten", "Nessun file .so all'interno", "Nenhum arquivo .so dentro", ".soファイルが含まれていません", ".so 파일이 없습니다", "其中没有 .so 文件", "其中沒有 .so 檔案");
         put("No NieR Automata saves there: look for the GameData or SlotData_0, SlotData_1... files (Switch or PC .dat format).", "Aucune sauvegarde de NieR Automata ici : cherchez les fichiers GameData ou SlotData_0, SlotData_1... (format Switch ou .dat PC).", "Dort sind keine Spielstände von NieR Automata: Suche die Dateien GameData oder SlotData_0, SlotData_1... (Switch- oder PC-Format .dat).", "Lì non ci sono salvataggi di NieR Automata: cerca i file GameData o SlotData_0, SlotData_1... (formato Switch o .dat del PC).", "Não há saves de NieR Automata aí: procure os arquivos GameData ou SlotData_0, SlotData_1... (formato do Switch ou .dat do PC).", "そこにNieR Automataのセーブデータはありません。GameDataまたはSlotData_0、SlotData_1...のファイルを探してください（Switch形式またはPCの.dat形式）。", "그곳에는 NieR Automata 저장 데이터가 없습니다. GameData 또는 SlotData_0, SlotData_1... 파일을 찾으세요(Switch 또는 PC .dat 형식).", "那里没有 NieR Automata 的存档：请查找 GameData 或 SlotData_0、SlotData_1... 文件（Switch 或 PC 的 .dat 格式）。", "那裡沒有 NieR Automata 的存檔：請尋找 GameData 或 SlotData_0、SlotData_1... 檔案（Switch 或 PC 的 .dat 格式）。");
-        put("Normal or your own", "Normaux ou les vôtres", "Normal oder eigene", "Normali o personali", "Normais ou os seus", "通常または自分の設定", "기본값 또는 직접 설정", "正常或自定义", "正常或自訂");
         put("Not a keys file", "Ce n'est pas un fichier de clés", "Keine Schlüsseldatei", "Non è un file di chiavi", "Não é um arquivo de chaves", "キーのファイルではありません", "키 파일이 아닙니다", "不是密钥文件", "不是金鑰檔案");
         put("Not the right file", "Ce n'est pas le bon fichier", "Nicht die richtige Datei", "Non è il file giusto", "Não é o arquivo certo", "ファイルが違います", "올바른 파일이 아닙니다", "文件不正确", "檔案不正確");
         put("Off (harsher shadows)", "Désactivée (ombres plus dures)", "Aus (härtere Schatten)", "Disattivata (ombre più dure)", "Desativada (sombras mais duras)", "オフ（影が濃くなる）", "끔 (그림자가 더 진해짐)", "关（阴影更生硬）", "關（陰影更生硬）");
@@ -606,7 +711,6 @@ final class Lang {
         put("Show", "Voir", "Anzeigen", "Mostra", "Ver", "表示", "보기", "查看", "查看");
         put("Skip hidden objects (experimental)", "Ignorer les objets cachés (expérimental)", "Verdeckte Objekte überspringen (experimentell)", "Salta gli oggetti nascosti (sperimentale)", "Pular objetos ocultos (experimental)", "隠れた物を省略（実験的）", "가려진 물체 건너뛰기 (실험적)", "跳过被遮挡的物体（实验性）", "略過被遮擋的物體（實驗性）");
         put("Snapdragon GSR 1 (nearly as sharp; made for Adreno GPUs, normal there)", "Snapdragon GSR 1 (presque aussi net ; conçu pour les GPU Adreno, où c'est le réglage normal)", "Snapdragon GSR 1 (fast so scharf; für Adreno-GPUs gemacht und dort normal)", "Snapdragon GSR 1 (quasi altrettanto nitido; fatto per le GPU Adreno, dove è normale)", "Snapdragon GSR 1 (quase tão nítido; feito para GPUs Adreno, onde é o normal)", "Snapdragon GSR 1（ほぼ同じ鮮明さ。Adreno GPU向けで、そこでは標準）", "Snapdragon GSR 1 (거의 비슷하게 선명함, Adreno GPU용이며 해당 GPU의 기본값)", "Snapdragon GSR 1（几乎同样清晰；为 Adreno GPU 设计，在其上为默认）", "Snapdragon GSR 1（幾乎同樣清晰；為 Adreno GPU 設計，在其上為預設）");
-        put("Speed settings", "Réglages de vitesse", "Tempo-Einstellungen", "Impostazioni di velocità", "Ajustes de velocidade", "速度優先の設定", "속도 설정", "速度设置", "速度設定");
         put("System driver restored", "Pilote du système rétabli", "Systemtreiber wiederhergestellt", "Driver di sistema ripristinato", "Driver do sistema restaurado", "システムのドライバーに戻しました", "시스템 드라이버로 되돌렸습니다", "已恢复系统驱动", "已還原系統驅動程式");
         put("That file has no keys (header_key). Choose your console's prod.keys.", "Ce fichier ne contient pas de clés (header_key). Choisissez le prod.keys de votre console.", "Diese Datei enthält keine Schlüssel (header_key). Wähle die prod.keys deiner Konsole.", "Quel file non contiene chiavi (header_key). Scegli il prod.keys della tua console.", "Esse arquivo não tem chaves (header_key). Escolha o prod.keys do seu console.", "そのファイルにはキー（header_key）がありません。お使いの本体のprod.keysを選んでください。", "그 파일에는 키(header_key)가 없습니다. 본인 콘솔의 prod.keys를 선택하세요.", "该文件没有密钥（header_key）。请选择你主机的 prod.keys。", "該檔案沒有金鑰（header_key）。請選擇你主機的 prod.keys。");
         put("The game closed with an error, so the launcher is shown this time.", "Le jeu s'est fermé à cause d'une erreur, le lanceur s'affiche donc cette fois.", "Das Spiel wurde durch einen Fehler beendet, deshalb erscheint diesmal der Launcher.", "Il gioco si è chiuso per un errore, quindi questa volta appare il launcher.", "O jogo fechou com um erro, por isso o launcher aparece desta vez.", "ゲームがエラーで終了したため、今回はランチャーを表示しています。", "게임이 오류로 종료되어 이번에는 런처를 표시합니다.", "游戏因错误关闭，因此这次显示启动器。", "遊戲因錯誤關閉，因此這次顯示啟動器。");

@@ -19,7 +19,7 @@ import java.util.Map;
  * right of the game's screen, in the look of the launcher (MenuLook) and with its tabs. The first tab has what is changed most
  * during play. Touching a setting shows its choices below it; those that do not change at once (runtime nvn_live_settings.h)
  * come after the others and say so. They go into config.txt as from the launcher. The performance tests, one tap for each and only
- * for this session (the next start has the launcher's again), are in the first tab, only when the debug settings show them
+ * for this session (the next start has the launcher's again), are in the first tab, only while the developer options are shown
  * (Launcher.DEVELOPER). Below all of it is the way back to the launcher. The game goes on meanwhile.
  */
 final class GameMenu extends FrameLayout {
@@ -31,13 +31,11 @@ final class GameMenu extends FrameLayout {
             "NX_LATE_RESULTS", "NX_PASS_TRIM", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_FRAME_GEN", "NX_CLEARS_V2", "NX_HOLD_FPS", "NX_DIRECT_LOOKUPS",
             "NX_LEAN_RESULTS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS",
             "NX_STILL_LIGHT", "NX_QUICK_WAKE");
-    // Not a setting of its own (Launcher.setFastest), and one with a place of its own here.
-    private static final List<String> LEFT_OUT = java.util.Arrays.asList("SPEED_SETTINGS", TEST);
     private static final String[] ES = {"Ninguna", "Velocidad", "Consumo", "Parpadeo", "General"},
             EN = {"Off", "Speed", "Power", "Flicker", "General"};
 
-    private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", "NX_FPS_CAP", "NX_UPSCALE",
-            "NX_NIER_MIN_SCALE", "NX_SHADOWS", "NX_FRAME_GEN", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
+    private static final Launcher.Category QUICK = new Launcher.Category("Acceso rápido", "Quick", PerformanceModes.KEY, "NX_FRAME_GEN",
+            "NX_UPSCALE", "NX_SHADOWS", "NX_SHOW_FPS", "NX_HIDE_MINIMAP");
     private static final Launcher.Category[] TABS = {QUICK, Launcher.PICTURE, Launcher.PERFORMANCE, Launcher.CONTROLS,
             Launcher.SECOND_SCREEN, Launcher.GAME};
     static final float WIDE = 372;
@@ -182,8 +180,10 @@ final class GameMenu extends FrameLayout {
         for (Launcher.Option o : Launcher.allOptions()) {
             o.pick(config.get(o.key));
             if (o.key.equals(TEST)) test = o;
-            if (!LEFT_OUT.contains(o.key) && (developer || !Launcher.FOR_DEVELOPERS.contains(o.key))) options.add(o);
+            options.add(o);
         }
+        Launcher.showMode(options);
+        options.remove(test);  // it has a place of its own here
         Launcher.Category c = TABS[tab];
         List<Launcher.Option> mine = c.of(options);
         if (c == QUICK && !secondScreen())
@@ -193,10 +193,13 @@ final class GameMenu extends FrameLayout {
             tests();
             export();
         }
-        if (c == Launcher.PERFORMANCE) fold(Launcher.ADVANCED, options);
+        if (c == Launcher.PERFORMANCE) {
+            list.addView(MenuLook.text(getContext(), Launcher.modeNote(), 12, INK), across(0, 2, 0, 6));
+            fold(Launcher.ADVANCED, options);
+        }
         if (c == Launcher.GAME) {
-            fold(Launcher.TESTS, options);
-            if (!developer) export();
+            if (developer) fold(Launcher.DEVELOPERS, options);
+            else export();
             list.addView(MenuLook.text(getContext(), t("Las partidas, los mods, el driver de GPU, los archivos del juego y la posición de los controles están en el lanzador.",
                     "Saves, mods, the GPU driver, the game's files and the position of the controls are in the launcher."), 12, INK), across(0, 8, 0, 4));
         }
@@ -221,8 +224,10 @@ final class GameMenu extends FrameLayout {
 
     private static boolean live(Launcher.Option o) { return LIVE.contains(o.key); }
 
-    // The debug switch is only for what this menu shows.
-    private static boolean atOnce(Launcher.Option o) { return live(o) || o.key.equals(Launcher.DEVELOPER); }
+    // The developer options are only what this menu shows. What a mode changes later is told when it is chosen.
+    private static boolean atOnce(Launcher.Option o) {
+        return live(o) || o.key.equals(Launcher.DEVELOPER) || o.key.equals(PerformanceModes.KEY);
+    }
 
     private void fold(final Launcher.Category c, List<Launcher.Option> options) {
         MenuLook.Bar b = new MenuLook.Bar(getContext(), MenuLook.Bar.HEAD, 14, 32);
@@ -416,6 +421,7 @@ final class GameMenu extends FrameLayout {
         if (!on) return;
         for (int k = 0; k < o.values.length; k++) {
             final int which = k;
+            if (!o.offers(k)) continue;
             String[] says = Launcher.split(t(o.labelsEs[k], o.labelsEn[k]));
             MenuLook.Bar c = new MenuLook.Bar(getContext(), MenuLook.Bar.CHOICE, 13.5f, 34);
             c.set(says[0], says[1]);
@@ -442,16 +448,50 @@ final class GameMenu extends FrameLayout {
         String before = o.values[o.pick];
         o.pick = which;
         notes.remove(o.key);
-        if (o.key.equals(Launcher.DEVELOPER)) {
-            if (!keep(o)) notes.put(o.key, t("No se pudo guardar", "Could not be saved"));
-            else if (o.pick == 0 && Live.testMode() > 0) Live.set(TEST, "0");  // none goes on that nobody could see
+        if (o.key.equals(Launcher.DEVELOPER) || o.key.equals(PerformanceModes.KEY)) {
+            several(o, before);
             return;
         }
+        notes.remove(PerformanceModes.KEY);
         boolean waits = !live(o) || Live.set(o.key, o.values[o.pick]) != Live.NOW;
         if (!keep(o)) notes.put(o.key, t("No se pudo guardar", "Could not be saved"));
         else if (waits && live(o)) notes.put(o.key, t("Cambia con el próximo inicio del juego", "Changes with the next start of the game"));
         // The runtime notes what changes at once.
         if (waits) Live.log("SETTING: " + o.key + " " + before + " -> " + o.values[o.pick] + ", from the next start on");
+    }
+
+    // A mode, or the developer options: hidden, all of those are normal again, as none is to go on that nobody could see.
+    private void several(Launcher.Option o, String before) {
+        Map<String, String> config = Launcher.readConfig(file()), was = new HashMap<>(config);
+        if (config.isEmpty()) {
+            notes.put(o.key, t("No se pudo guardar", "Could not be saved"));
+            return;
+        }
+        config.put(o.key, o.values[o.pick]);
+        if (o.key.equals(PerformanceModes.KEY)) {
+            config.putAll(PerformanceModes.settings(o.values[o.pick]));
+            Launcher.derive(config);
+        } else if (o.pick == 0) {
+            Launcher.hideDevelopers(config);
+            if (Live.testMode() > 0) Live.set(TEST, "0");
+        }
+        if (!Launcher.writeConfig(file(), config)) {
+            notes.put(o.key, t("No se pudo guardar", "Could not be saved"));
+            return;
+        }
+        Live.log("SETTING: " + o.key + " " + before + " -> " + o.values[o.pick]);
+        boolean waits = false;
+        for (Launcher.Option s : Launcher.allOptions()) {
+            if (s.key.equals(o.key) || s.key.equals(TEST)) continue;
+            String from = was.get(s.key), to = config.get(s.key);
+            if (from == null) from = s.values[s.normal];
+            if (to == null || to.equals(from)) continue;
+            notes.remove(s.key);
+            if (live(s) && Live.set(s.key, to) == Live.NOW) continue;
+            waits = true;
+            Live.log("SETTING: " + s.key + " " + from + " -> " + to + ", from the next start on");
+        }
+        if (waits) notes.put(o.key, t("Una parte cambia con el próximo inicio del juego", "Part of it changes with the next start of the game"));
     }
 
     // The file as it is now, with this one line changed and what follows from it.
@@ -460,7 +500,6 @@ final class GameMenu extends FrameLayout {
         if (config.isEmpty()) return false;  // not readable: nothing is to be lost
         config.put(o.key, o.values[o.pick]);
         if (o.key.equals(Launcher.SKIP)) SkipLauncher.chosen(config);
-        if (o.key.equals(Launcher.DEVELOPER) && o.pick == 0) config.put(TEST, "0");
         if (o.key.equals("RESOLUTION") || o.key.equals("GRAPHICS")) Launcher.derive(config);
         return Launcher.writeConfig(file(), config);
     }

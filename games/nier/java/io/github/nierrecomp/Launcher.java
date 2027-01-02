@@ -67,10 +67,10 @@ import java.util.Map;
  *   skip this launcher  SKIP_LAUNCHER=1: opening the app starts the game at once, but not after a crash or a start that did not
  *               get into the game; also in the menu during play (GameMenu), which can open this launcher too. Off until the
  *               game has run once, then on by itself unless the player chose (SkipLauncher)
- *   speed settings  several of these at once, as on the AYN Thor that this was measured on (ThorSettings). On a Thor they are
- *               turned on once by themselves, but for what the player changed
- *   debug  DEBUG_TOOLS=1 shows what is there to find faults and to compare (FOR_DEVELOPERS). Off by default, and
- *               then no performance test runs
+ *   performance mode  several of these at once (PerformanceModes). On an AYN Thor the balanced one, which was measured there, is
+ *               turned on once by itself, but for what the player changed (ThorSettings)
+ *   developer options  DEBUG_TOOLS=1 shows what is there to find faults and to compare, and what was not worth it
+ *               (DEVELOPERS). Off by default, and then all of those are as they normally are
  *   back button what Back does in the game: the port's menu (NX_BACK_MENU=1, default: GameMenu) or the minus button (0).
  *               Swipes from the top edge (that menu) and the right one (its settings) work either way
  *   d-pad during play  the game's shortcuts (NX_DPAD=0, default) or the camera's distance and the pod's fire (1: dpad.h)
@@ -90,7 +90,7 @@ import java.util.Map;
  *               B) or by label, Xbox / PC (1: the bottom button is A)
  * They are shown by category (CATEGORIES), here and in the menu during play. Here each has a tab, in the look of the game's
  * menu (MenuLook): its settings are on the left, and the choices of the selected one on the right. "Advanced performance" and
- * "Debug" are below the settings of the tabs "Performance" and "Game and app".
+ * "Developer options" are below the settings of the tabs "Performance" and "Game and app".
  * It imports or exports the saves (user/save, SaveFiles.java: a ZIP or a folder in, a ZIP in Download out), goes back to
  * one of the copies that are made of them after each save in the game (user/save_backups, SaveBackups.java), installs
  * or turns on and off the mods (mods/<Name>/romfs, Mods.java) and exports the logs (logcat tag "nier" and nx.log) to
@@ -121,6 +121,9 @@ public class Launcher extends Activity {
             this.labelsEn = labelsEn;
             this.normal = this.pick = pick;
         }
+
+        /** Whether the player can pick this one. Their own settings are no mode to pick, only what there is. */
+        boolean offers(int which) { return which == pick || !values[which].equals(PerformanceModes.OWN); }
 
         /** The one with this value; without such a one it stays as it is. */
         void pick(String value) {
@@ -160,20 +163,22 @@ public class Launcher extends Activity {
     }
 
     static final String SKIP = SkipLauncher.KEY;
-    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP),
-            PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_NIER_MIN_SCALE",
-                    "NX_SHADOWS", "NX_NIER_GI_VOLUMES", "NX_TEXEL_LAYERS", "NX_DISABLE_BLOOM"),
-            PERFORMANCE = new Category("Rendimiento", "Performance", "NX_FPS_CAP", "NX_FRAME_GEN", "SPEED_SETTINGS", "NX_HOLD_FPS", "NX_GPU_TURBO",
+    static final Category GAME = new Category("Juego y app", "Game and app", "language", SKIP, "DEBUG_TOOLS"),
+            PICTURE = new Category("Imagen", "Picture", "RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_UPSCALE", "NX_SHADOWS", "NX_DISABLE_BLOOM",
                     "NX_SHOW_FPS"),
+            PERFORMANCE = new Category("Rendimiento", "Performance", PerformanceModes.KEY),
             CONTROLS = new Category("Controles", "Controls", "NX_GAMEPAD_LAYOUT", "NX_BACK_MENU", "NX_DPAD", "NX_TOUCH_SHOW", "NX_TOUCH_HIDE",
                     "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY", "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY"),
-            SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_MAP_RATE", "NX_HIDE_MINIMAP"),
-            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_REPLAY_THREAD", "NX_COPY_THREADS",
-                    "NX_UPLOAD_RING_MB", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS", "NX_EVEN_PACING", "NX_KEEP_UPLOADS", "NX_PASS_TRIM",
+            SECOND_SCREEN = new Category("Segunda pantalla", "Second screen", "NX_SECOND_SCREEN", "NX_HIDE_MINIMAP"),
+            ADVANCED = new Category("Rendimiento avanzado", "Advanced performance", "NX_FPS_CAP", "NX_FRAME_GEN", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS",
+                    "NX_EVEN_PACING", "NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_SHOW_LESS"),
+            // Shown only with DEBUG_TOOLS: what finds faults (the tests, the hang diagnosis), what gives the same picture either way or
+            // a worse one, and what was not worth it when it was measured (docs/nvn/android-perf/THOR-2612.md).
+            DEVELOPERS = new Category("Opciones de desarrollo", "Developer options", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS", "NX_GPU_TURBO",
+                    "NX_NIER_GI_VOLUMES", "NX_MAP_RATE", "NX_TEXEL_LAYERS", "NX_UPLOAD_RING_MB", "NX_COPY_THREADS", "NX_PASS_TRIM",
                     "NX_CLEARS_V2", "NX_IMAGE_STORAGE", "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_LEAN_RESULTS", "NX_STILL_LIGHT",
-                    "NX_QUICK_WAKE"),
-            TESTS = new Category("Depuración", "Debug", "DEBUG_TOOLS", "NX_PERF_TEST", "NX_HANG_DIAGNOSIS");
-    static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, TESTS};
+                    "NX_QUICK_WAKE");
+    static final Category[] CATEGORIES = {GAME, PICTURE, PERFORMANCE, CONTROLS, SECOND_SCREEN, ADVANCED, DEVELOPERS};
 
     final List<Option> options = new ArrayList<>();
     final Map<String, String> config = new LinkedHashMap<>();
@@ -478,10 +483,20 @@ public class Launcher extends Activity {
         options.add(new Option("NX_FPS_CAP", "Fotogramas por segundo", "Frame rate", new String[] {"30", "40", "60"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"},
                 new String[] {"30 fps", "40 fps (experimental)", "60 fps (experimental)"}, 0));
-        // Not a setting of its own: sets those of ThorSettings, and shows whether they are set.
-        options.add(new Option("SPEED_SETTINGS", "Ajustes de velocidad", "Speed settings", new String[] {"own", "fastest"},
-                new String[] {"Normales o propios", "AYN Thor y similares (60 fps, 1080p desde el 70 %)"},
-                new String[] {"Normal or your own", "AYN Thor and similar (60 fps, 1080p from 70%)"}, 0));
+        // Not a setting of its own: sets those of PerformanceModes, and shows which of them they are.
+        options.add(new Option(PerformanceModes.KEY, "Modo de rendimiento", "Performance mode",
+                new String[] {PerformanceModes.OWN, PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BALANCED,
+                        PerformanceModes.SMOOTH, PerformanceModes.PICTURE},
+                new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (30 fps a 720p; lo más seguro en cualquier dispositivo)",
+                        "Ahorro de batería (40 fps; en una AYN Thor, casi un tercio menos de consumo que a 60)",
+                        "Equilibrado (60 fps, 3D al 70 % de 1080p; recomendado para AYN Thor y similares)",
+                        "Máxima fluidez (60 fps, 3D al 50 %; imagen más suave y menos bajadas)",
+                        "Mejor imagen (30 fps, 3D hasta 1080p completos)"},
+                new String[] {"Your own settings (changed one by one)", "Standard (30 fps at 720p; the safest on any device)",
+                        "Battery saver (40 fps; on an AYN Thor nearly a third less power than at 60)",
+                        "Balanced (60 fps, 3D at 70% of 1080p; recommended for AYN Thor and similar)",
+                        "Smoothest (60 fps, 3D at 50%; softer picture, fewer dips)",
+                        "Best picture (30 fps, 3D at up to full 1080p)"}, 1));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
@@ -655,15 +670,14 @@ public class Launcher extends Activity {
                         "Power (turns another improvement off every 12 s and measures the watts; stand still, on battery)",
                         "Flicker (stand still where it flickers; records what goes with it)",
                         "General (changes nothing; marking a moment records what the threads do for 20 s)"}, 0));
-        options.add(new Option(DEVELOPER, "Mostrar las pruebas de rendimiento y los ajustes para comparar", "Show performance tests and settings to compare",
-                new String[] {"0", "1"}, new String[] {"Desactivado", "Activado"}, new String[] {"Off", "On"}, 0));
+        options.add(new Option(DEVELOPER, "Opciones de desarrollo", "Developer options",
+                new String[] {"0", "1"}, new String[] {"Ocultas (todas en su valor normal)", "Visibles (pruebas y ajustes que no hacen falta para jugar)"},
+                new String[] {"Hidden (all at their normal values)", "Shown (tests, and settings that are not needed to play)"}, 0));
         return options;
     }
 
     static final String DEVELOPER = "DEBUG_TOOLS", TEST = "NX_PERF_TEST";
-    // Shown only when the debug category says so (DEBUG_TOOLS): the tests, and what gives the same picture either way or was not worth it.
-    static final List<String> FOR_DEVELOPERS = java.util.Arrays.asList(TEST, "NX_COPY_THREADS", "NX_PASS_TRIM", "NX_CLEARS_V2", "NX_IMAGE_STORAGE",
-            "NX_DIRECT_LOOKUPS", "NX_LEAN_RECORDING", "NX_LEAN_CALLS", "NX_STILL_LIGHT", "NX_QUICK_WAKE", "NX_LEAN_RESULTS");
+    private static final String DEVELOPER_DECIDED = "DEVELOPER_DECIDED";  // in config.txt: keepHidden was done
 
     /** Whether those are shown, by config.txt's lines. */
     static boolean developer(Map<String, String> config) {
@@ -676,9 +690,35 @@ public class Launcher extends Activity {
         return false;
     }
 
-    // While its row is hidden, no test is left on that nobody could see.
-    private void hideTest() {
-        for (Option o : options) if (o.key.equals(TEST) && !developer()) o.pick = o.normal;
+    // While they are hidden, none of them is left on that nobody could see.
+    private void hideDevelopers() {
+        if (!developer()) for (Option o : DEVELOPERS.of(options)) o.pick = o.normal;
+    }
+
+    /** The same for config.txt's lines. Whether that changed any. */
+    static boolean hideDevelopers(Map<String, String> config) {
+        boolean changed = false;
+        for (Option o : DEVELOPERS.of(allOptions())) {
+            String now = config.get(o.key);
+            if (now == null || now.equals(o.values[o.normal])) continue;
+            config.put(o.key, o.values[o.normal]);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** Some became developer options in 1.2. Once: who had changed one of those keeps it, and sees them. */
+    private void keepHidden() {
+        if (!hasAccess()) return;
+        File file = new File(dataDir(), "config.txt");
+        Map<String, String> now = readConfig(file);
+        if (now.isEmpty() || now.containsKey(DEVELOPER_DECIDED)) return;
+        if (!developer(now))
+            for (String key : new String[] {"NX_HANG_DIAGNOSIS", "NX_GPU_TURBO", "NX_NIER_GI_VOLUMES", "NX_MAP_RATE", "NX_TEXEL_LAYERS", "NX_UPLOAD_RING_MB"})
+                for (Option o : allOptions())
+                    if (o.key.equals(key) && now.containsKey(key) && !now.get(key).equals(o.values[o.normal])) now.put(DEVELOPER, "1");
+        now.put(DEVELOPER_DECIDED, "1");
+        writeConfig(file, now);
     }
 
     @Override
@@ -720,6 +760,7 @@ public class Launcher extends Activity {
         hideMinimap();
         thorSettings();
         speedAddition();
+        keepHidden();
         for (String s : new String[] {minimapNotice, thorNotice})
             if (s != null) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
         getWindow().getDecorView().setAlpha(0);  // not seen for a moment before the game
@@ -734,13 +775,10 @@ public class Launcher extends Activity {
     }
 
     private void startGame() {
-        // Hidden, no test runs that was left on before; also when this launcher is skipped.
+        // Hidden, none of these is on that was left on before; also when this launcher is skipped.
         File file = new File(dataDir(), "config.txt");
         Map<String, String> now = readConfig(file);
-        if (!developer(now) && !"0".equals(now.get(TEST)) && now.containsKey(TEST)) {
-            now.put(TEST, "0");
-            writeConfig(file, now);
-        }
+        if (!developer(now) && hideDevelopers(now)) writeConfig(file, now);
         prefs().edit().putBoolean("starting", true).commit();  // on the disk before anything can go wrong
         startActivity(new Intent(this, GameActivity.class));
     }
@@ -800,7 +838,7 @@ public class Launcher extends Activity {
     private int tab = -1;
     private int[] selected = new int[7];  // the line of each tab
     private final List<Item> items = new ArrayList<>();  // the open tab's
-    private boolean advancedOpen, debugOpen = true;
+    private boolean advancedOpen, developersOpen = true;
     private boolean ready;        // the game can be started
     private String state = "";    // what there is to do, or where the game is
     private boolean building;     // focus that moves meanwhile was not moved by the player
@@ -842,13 +880,11 @@ public class Launcher extends Activity {
         String value() { return split(label(o))[0]; }
 
         @Override
-        boolean shown() { return developer() || !FOR_DEVELOPERS.contains(o.key); }
-
-        @Override
         void side() {
             heading(name());
             for (int k = 0; k < o.values.length; k++) {
                 final int which = k;
+                if (!o.offers(k)) continue;
                 String[] says = split(t(o.labelsEs[k], o.labelsEn[k]));
                 MenuLook.Bar b = offer(MenuLook.Bar.CHOICE, says[0], says[1], new Runnable() {
                     @Override
@@ -856,6 +892,7 @@ public class Launcher extends Activity {
                 });
                 b.setSelected(k == o.pick);
             }
+            if (o.key.equals(PerformanceModes.KEY)) note(modeNote());
         }
     }
 
@@ -1056,21 +1093,20 @@ public class Launcher extends Activity {
                 @Override
                 public void run() { pick(PICK_ICON, "image/*", false); }
             }));
-            Fold debug = new Fold(TESTS) {
-                @Override
-                boolean open() { return debugOpen; }
-
-                @Override
-                void turn() { debugOpen = !debugOpen; }
-            };
-            fold(debug);
             // Logs: logcat (the runtime's tag is the game id) and nx.log, into one text file in Download to send.
             items.add(new Action(t("Registros de depuración", "Debug logs"), t("Exportar registros", "Export logs"), withAccess(new Runnable() {
                 @Override
                 public void run() { exportLogs(); }
-            })) {
+            })));
+            fold(new Fold(DEVELOPERS) {
                 @Override
-                boolean shown() { return debugOpen; }
+                boolean shown() { return developer(); }
+
+                @Override
+                boolean open() { return developer() && developersOpen; }
+
+                @Override
+                void turn() { developersOpen = !developersOpen; }
             });
         } else if (TABS[tab] == PERFORMANCE) {
             fold(new Fold(ADVANCED) {
@@ -1108,7 +1144,7 @@ public class Launcher extends Activity {
                 String value() { return s.value(); }
 
                 @Override
-                boolean shown() { return head.open() && s.shown(); }
+                boolean shown() { return head.open(); }
 
                 @Override
                 void side() { s.side(); }
@@ -1269,9 +1305,9 @@ public class Launcher extends Activity {
 
     private void choose(Option o, int which) {
         o.pick = which;
-        if ("SPEED_SETTINGS".equals(o.key)) setFastest(o.pick == 1);
-        showFastest();
-        hideTest();
+        if (o.key.equals(PerformanceModes.KEY)) setMode(options, o.values[which]);
+        showMode(options);
+        hideDevelopers();
         if (SKIP.equals(o.key)) skipChosen = true;
         save();
         update();
@@ -1612,8 +1648,8 @@ public class Launcher extends Activity {
         now.put(ThorSettings.DECIDED, "1");
         if (changes.containsKey("RESOLUTION")) derive(now);
         if (!writeConfig(file, now) || changes.isEmpty()) return false;
-        thorNotice = t("Ajustes de velocidad para la AYN Thor activados. Lo que ya habías cambiado sigue igual. Están en «Rendimiento».",
-                "Speed settings for the AYN Thor turned on. What you had changed yourself stays as it was. They are under \"Performance\".");
+        thorNotice = t("Ajustes para la AYN Thor activados. Lo que ya habías cambiado sigue igual. El modo se cambia en «Rendimiento».",
+                "Settings for the AYN Thor turned on. What you had changed yourself stays as it was. The mode can be changed under \"Performance\".");
         return true;
     }
 
@@ -1634,13 +1670,14 @@ public class Launcher extends Activity {
         hideMinimap();
         thorSettings();
         speedAddition();
+        keepHidden();
         load();
         if (hasAccess() && dataReady()) {
             SaveFiles.convertExistingSaves();
         }
         pickAll(options, config);
-        showFastest();
-        hideTest();
+        showMode(options);
+        hideDevelopers();
         lookAgain = hasAccess() && GameStorage.cardOut(this);
         List<String> missing = hasAccess() ? missingData() : new ArrayList<String>();
         if (!hasAccess()) {
@@ -1702,21 +1739,22 @@ public class Launcher extends Activity {
         showState();
     }
 
-    void setFastest(boolean on) {
-        for (Option o : options)
-            for (String[] f : ThorSettings.ALL)
-                if (f[0].equals(o.key)) o.pick = on ? java.util.Arrays.asList(o.values).indexOf(f[1]) : o.normal;
+    /** Sets what this mode sets. */
+    static void setMode(List<Option> options, String mode) {
+        Map<String, String> settings = PerformanceModes.settings(mode);
+        for (Option o : options) o.pick(settings.get(o.key));
     }
 
-    void showFastest() {
-        Option shown = null;
-        boolean all = true;
-        for (Option o : options) {
-            if ("SPEED_SETTINGS".equals(o.key)) shown = o;
-            for (String[] f : ThorSettings.ALL)
-                if (f[0].equals(o.key) && !f[1].equals(o.values[o.pick])) all = false;
-        }
-        if (shown != null) shown.pick = all ? 1 : 0;
+    /** Which mode the settings are. */
+    static void showMode(List<Option> options) {
+        Map<String, String> now = new LinkedHashMap<>();
+        for (Option o : options) now.put(o.key, o.values[o.pick]);
+        for (Option o : options) if (o.key.equals(PerformanceModes.KEY)) o.pick(PerformanceModes.of(now));
+    }
+
+    static String modeNote() {
+        return Lang.t("Cada modo cambia a la vez la resolución y varios ajustes de «Rendimiento avanzado».",
+                "Each mode sets the resolution and several settings under \"Advanced performance\" together.");
     }
 
     void tell(String title, String message) {
