@@ -885,7 +885,7 @@ final class Lang {
         put("Close the game's menu first", "Fermez d'abord le menu du jeu", "Schließ zuerst das Menü des Spiels", "Chiudi prima il menu del gioco", "Feche antes o menu do jogo", "先にゲームのメニューを閉じてください", "먼저 게임 메뉴를 닫으세요", "请先关闭游戏菜单", "請先關閉遊戲選單");
         put("Looking for your items", "Recherche de vos objets", "Deine Objekte werden gesucht", "Ricerca dei tuoi oggetti", "Procurando seus itens", "アイテムを探しています", "아이템을 찾는 중", "正在查找你的道具", "正在尋找你的道具");
         put("No items found. Load a save first", "Aucun objet. Chargez d'abord une sauvegarde", "Keine Objekte. Lade zuerst einen Spielstand", "Nessun oggetto. Carica prima un salvataggio", "Nenhum item. Carregue antes um jogo salvo", "アイテムがありません。先にセーブデータをロードしてください", "아이템이 없습니다. 먼저 저장 데이터를 불러오세요", "没有找到道具。请先载入存档", "沒有找到道具。請先載入存檔");
-        put("Your pin", "Votre repère", "Deine Markierung", "Il tuo segnaposto", "Seu marcador", "自分のピン", "내 핀", "你的标记", "你的標記");
+        put("Your marker", "Votre repère", "Deine Markierung", "Il tuo segnaposto", "Seu marcador", "自分のマーカー", "내 마커", "你的标记", "你的標記");
         put("Hold a finger on it to remove it.", "Maintenez le doigt dessus pour le retirer.", "Zum Entfernen den Finger darauf halten.", "Tieni il dito premuto per rimuoverlo.", "Mantenha o dedo sobre ele para removê-lo.", "長押しで削除します。", "길게 누르면 제거됩니다.", "长按即可移除。", "長按即可移除。");
         put("Main story", "Histoire principale", "Hauptgeschichte", "Storia principale", "História principal", "メインストーリー", "메인 스토리", "主线剧情", "主線劇情");
         put("Quest", "Quête", "Auftrag", "Missione", "Missão", "クエスト", "퀘스트", "任务", "任務");

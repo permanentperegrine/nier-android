@@ -26,6 +26,7 @@ constexpr uint64_t kEntityHandle = 0xad8;
 constexpr uint64_t kObjectOf = 0x61ca14, kQuest = 0xc8, kState = 0xcc;  // marker_quest.cpp
 constexpr uint64_t kMiddle = 0x12c39f8, kScales[2] = {0x12c39f0, 0x12c3a08};  // where the pointers to them are
 constexpr uint64_t kFarthest = 0x801d9c;     // mov w8, #400.0f
+constexpr uint64_t kPlayerAt = 0x13a0, kWorld = 0x13e0;  // in the minimap: the player on its map, and the map of the world (4 rows)
 constexpr uint32_t kIcon = 0x20;             // bytes: x, y, .., size at 0x10, alpha, kind
 constexpr int kStory = 2;
 constexpr float kEndless = 100000;
@@ -37,6 +38,7 @@ thread_local bool t_endless = false;   // for the call that is being made
 thread_local bool t_wide = false;      // as it was with this frame's first icon
 thread_local uint64_t t_frame = ~0ull;
 thread_local std::vector<MinimapMark> t_found;
+thread_local uint64_t t_minimap = 0;
 alignas(16) uint8_t g_rectangle[0x20];
 
 bool wide() {
@@ -68,6 +70,7 @@ int quest_at(CPU& c, uint64_t handle) {
 
 void objective_hook(CPU& c) {
     const uint64_t from = c.x[30] - g_base, place = c.x[1], rest = c.x[3];
+    t_minimap = c.x[0];
     uint64_t args[6];
     for (int k = 0; k < 6; k++) args[k] = c.x[k];
     const auto radius = c.v[0];
@@ -104,8 +107,35 @@ void objective_hook(CPU& c) {
 }
 
 void other_hook(CPU& c) {
+    t_minimap = c.x[0];
     if (c.x[30] - g_base == kOtherOfList && wide()) c.x[5] = 1;  // also on another floor, as the pause menu's map has them
     call(c, g_other);
+}
+
+// MinimapFrame::world, by asking the game's own function about the player's place and two near it.
+void place_world(CPU& c, MinimapFrame& f, float mid_x, float mid_y) {
+    if (!t_minimap) return;  // no icon came by in this frame
+    alignas(16) float place[4], rest[4], size[4] = {1, 1, 1, 1};
+    double turned[3][2];
+    for (int k = 0; k < 3; k++) {
+        const float at[4] = {k == 0 ? 100.0f : 0.0f, 0, k == 1 ? 100.0f : 0.0f, 1};
+        std::memcpy(rest, at, sizeof rest), std::memcpy(place, at, sizeof place);
+        c.x[0] = t_minimap, c.x[1] = uint64_t(place), c.x[2] = uint64_t(size), c.x[3] = uint64_t(rest), c.x[4] = uint64_t(rest), c.x[5] = 0xd;
+        c.v[0] = {};
+        t_endless = true;
+        call(c, g_objective);
+        t_endless = false;
+        turned[k][0] = (double(place[0]) - mid_x) / 100, turned[k][1] = (double(place[1]) - mid_y) / 100;
+    }
+    const double det = turned[0][0] * turned[1][1] - turned[1][0] * turned[0][1];
+    if (!(f.scale > 0) || std::hypot(turned[2][0], turned[2][1]) > 0.001 || std::fabs(std::fabs(det) / (double(f.scale) * f.scale) - 1) > 0.02) return;  // a map that is no plane
+    const auto row = [&](int r, int k) { return double(ld<float>(t_minimap + kWorld + uint64_t(r * 16 + k * 4))); };
+    for (int r = 0; r < 2; r++) {
+        const double a = turned[0][r], b = turned[1][r];
+        f.world[3 * r] = a * row(0, 0) + b * row(0, 2), f.world[3 * r + 1] = a * row(2, 0) + b * row(2, 2);
+        f.world[3 * r + 2] = a * (row(3, 0) - ld<float>(t_minimap + kPlayerAt)) + b * (row(3, 2) - ld<float>(t_minimap + kPlayerAt + 8));
+    }
+    f.placed = true;
 }
 
 void list_hook(CPU& c) {
@@ -128,6 +158,8 @@ void list_hook(CPU& c) {
         f.marks.push_back(m);
     }
     const size_t all = f.marks.size();
+    place_world(c, f, mid_x, mid_y);
+    t_minimap = 0;
     if (all > kMostMarks) {  // the game would take the first ones, and the objectives are the last
         const std::vector<size_t> order = nearest_marks(f.marks);
         std::vector<MinimapMark> left;

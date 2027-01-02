@@ -104,6 +104,28 @@ int main(int argc, char** argv) {
     const auto& o = map.icons().objectives();
     check(o.size() == 2 && std::hypot(o[0].x - o[1].x - (goal_x - area_x), o[0].y - o[1].y - (goal_y - area_y)) < 1 && o[0].quest == 0 && o[1].quest == 120 &&
               std::fabs(o[1].radius - 40) < 0.1, "and known with their quests for a tap");
+
+    // The player's marker: the map has its looks and leaves its place to others, who ask where it is, also for a finger.
+    bool there = true, back = true, gone = true;
+    for (int k = 0; k < 100; k++) {
+        const double px = 700 + 2 * k, py = 520 - k;
+        const float turn = 4 + float(k) * 0.02f, c = std::cos(turn), s = std::sin(turn);
+        const float mx = float(c * (800 - px) + s * (600 - py)), my = float(-s * (800 - px) + c * (600 - py));
+        MapQuad flag = drawn(9, mx, my);
+        flag.told = flag.objective = flag.marker = true;
+        map.take({piece(turn, px, py), flag}, view, uint64_t(400 + k) * 16'000'000, true, 1);
+        now = map.now();
+        gone &= count(9) == 0 && map.icons().objectives().empty();
+        double x, y, again_x, again_y;
+        float at_x, at_y;
+        map.icons().on_plane(mx, my, x, y);
+        map.place(x, y, at_x, at_y);
+        there &= std::hypot(at_x - mx, at_y - my) < 0.01f;
+        map.unplace(at_x, at_y, again_x, again_y);
+        back &= std::hypot(again_x - x, again_y - y) < 0.01;
+    }
+    check(gone && map.icons().marker_look().picture == 9, "the player's marker is not among the icons, but how it looks is known");
+    check(there && back, "where it is, and the place below a finger");
     map.take({piece(0, 500, 500)}, view, 1, true, 0);
     now = map.now();
     check(now.size() == 1 && map.icons().objectives().empty(), "gone when the game has none");

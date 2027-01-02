@@ -57,6 +57,8 @@ final class Live {
 
     private static native int objectives(float[] out);
 
+    private static native boolean setMarker(boolean there, float x, float y);
+
     private static native int[] picture(long id, int times, int[] size);
 
     private static native void note(String line);
@@ -194,6 +196,9 @@ final class Live {
     /** The objectives on the map as it is now (MapObjectives), FLOATS each; how many there are. */
     static int objectivesNow(float[] out) { return loaded ? objectives(out) : 0; }
 
+    /** Has the game set its own marker, the one of its pause menu's map, at a place of the map, or remove it. False: it cannot. */
+    static boolean marker(boolean there, float x, float y) { return loaded && setMarker(there, x, y); }
+
     /** A line for nx.log, which the exported logs hold. */
     static void log(String line) { if (loaded) note(line); }
 
@@ -227,8 +232,8 @@ final class Live {
         static final int QUADS = 1500, FLOATS = 12;
 
         // MapQuad::Show in own_map.h. FAR: at the edge when its place is out of view; FAR_AREA: only then; AREA: a circle,
-        // without a picture of the game's.
-        static final int PLAIN = 0, FAR = 1, FAR_AREA = 2, AREA = 3;
+        // without a picture of the game's; MARKER: the player's, without one until the game has drawn it once.
+        static final int PLAIN = 0, FAR = 1, FAR_AREA = 2, AREA = 3, MARKER = 4;
 
         static final class Quad {
             android.graphics.Bitmap picture, sharp;  // sharp: the larger one, null while there is none
@@ -318,7 +323,10 @@ final class Live {
                     continue;
                 }
                 Picture p = find(ids[2 * k], quads[f + 8] >= 256 && quads[f + 9] >= 256, now);  // OwnMap::is_map
-                if (p == null) continue;
+                if (p == null) {
+                    if (quads[f + 11] == MARKER) out.add(quad(null, quads, f));
+                    continue;
+                }
                 Quad q = quad(p.small, quads, f);
                 sharp(q, p.large, quads, f);
                 float u = quads[f + 6] + q.halfWidth, v = quads[f + 7] + q.halfHeight;
@@ -349,6 +357,7 @@ final class Live {
             out.y = q[f + 5];
             out.halfWidth = q[f + 8] / 2;
             out.halfHeight = q[f + 9] / 2;
+            if (picture == null) return out;
             out.place.setValues(new float[] {q[f], q[f + 1], q[f + 2], q[f + 3], q[f + 4], q[f + 5], 0, 0, 1});
             out.place.preTranslate(q[f + 6], q[f + 7]);
             out.place.preScale(q[f + 8] / picture.getWidth(), q[f + 9] / picture.getHeight());

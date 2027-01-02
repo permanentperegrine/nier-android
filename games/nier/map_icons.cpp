@@ -314,8 +314,14 @@ std::vector<std::string> MapIcons::report() const {
     return out;
 }
 
+void MapIcons::on_plane(double x, double y, double& to_x, double& to_y) const {
+    const double a = turn_[0], b = turn_[1], c = turn_[2], d = turn_[3], det = a * d - b * c;
+    to_x = player_.x + (det ? (d * x - b * y) / det : 0), to_y = player_.y + (det ? (a * y - c * x) / det : 0);
+}
+
 std::vector<uint64_t> MapIcons::kind_pictures() const {
     std::vector<uint64_t> out;
+    if (marker_look_.picture) out.push_back(marker_look_.picture);
     for (const auto& [k, kind] : kinds_)
         for (const MapQuad& q : kind.look) out.push_back(q.picture);
     return out;
@@ -454,6 +460,10 @@ void MapIcons::place_told(const std::vector<MapQuad>& maps, std::vector<MapQuad>
         return std::pair{player_.x + (d * x - b * y) / det, player_.y + (a * y - c * x) / det};
     };
     const bool any = std::any_of(marks.begin(), marks.end(), [](const MapQuad& q) { return q.told; });
+    std::erase_if(marks, [&](const MapQuad& q) {
+        if (q.marker && q.picture) marker_look_ = q, marker_look_.m[2] = marker_look_.m[5] = 0, marker_look_.alpha = 1;
+        return q.marker;
+    });
     if (!any && listed) {
         std::erase_if(marks, [](const MapQuad& q) { return q.icon; });
         for (size_t k = 0; k < told_.size(); k++) {

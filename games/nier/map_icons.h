@@ -40,7 +40,8 @@ struct MapQuad {
     float move_x = 0, move_y = 0;
     float radius = 0;   // of an objective that is an area, in the minimap's units
     int quest = -1;
-    enum Show { kPlain, kFar, kFarArea, kArea } show = kPlain;
+    bool marker = false;  // the one that the player has set (game_marker.h)
+    enum Show { kPlain, kFar, kFarArea, kArea, kMarker } show = kPlain;
 };
 
 // A piece of a map: where the middle of its coordinates is on the plane of that map.
@@ -76,6 +77,11 @@ public:
         int quest;
     };
     const std::vector<Objective>& objectives() const { return objectives_; }  // of the last place_told()
+    // The player's own marker: place_told() takes it out, as the minimap's stays as it was while it is away. How it looks, of
+    // the size that the game had last; without a picture before the game has shown it.
+    const MapQuad& marker_look() const { return marker_look_; }
+    // Where something that far from the window's middle in the last frame is on the plane.
+    void on_plane(double x, double y, double& to_x, double& to_y) const;
     void clear();
     // The pieces of this map that are not among `maps`, where they are around the player now: the nearest ones.
     std::vector<MapQuad> rest(const std::vector<MapQuad>& maps) const;
@@ -141,6 +147,7 @@ private:
     std::vector<std::pair<double, double>> told_at_;  // on the plane, of told_
     std::vector<MapQuad> told_;  // the last ones it drew
     bool is_told_ = false;
+    MapQuad marker_look_;
     struct Place { double x = 0, y = 0; };
     struct Sight { Place from, way; };  // where the player was, and the direction, of length 1
     struct Icon {
