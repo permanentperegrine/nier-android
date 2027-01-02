@@ -20,6 +20,7 @@
 
 namespace nx::nvn {
 int perf_min_scale();  // nvn_perf_test.cpp
+double gpu_told_ms();  // nvn_gpu_busy.cpp
 }
 
 namespace nx {
@@ -115,6 +116,14 @@ void resolution_floor() {
         std::memcpy(&u, &floor, 4);
         st<uint32_t>(override_min, u);
     }
+}
+
+// main+9bf3e0 (the milliseconds in s0): the time itself instead of what the engine makes of the timestamps.
+uint64_t g_scale_rule = 0;
+
+void scale_hook(CPU& c) {
+    if (const double ms = nvn::gpu_told_ms(); ms > 0) c.v[0].f32[0] = float(ms);
+    call(c, g_scale_rule);
 }
 
 void update_hook(CPU& c) {
@@ -237,6 +246,10 @@ void game::after_init() {
         if (uint64_t fl_addr = find_fn(vs_off + 0x4a0, fl_sig, fl_mask, 4))
             g_floor_slot_offset = decode_adrp_ldr(fl_addr - m->base, ld<uint32_t>(fl_addr), ld<uint32_t>(fl_addr + 4));
     }
+    const uint32_t sc_sig[6]  = {0x90000008, 0xf9400108, 0xf9400109, 0xb4000089, 0xbd507921, 0x5e21d821};
+    if (const uint64_t sc_addr = vs_addr ? find_fn(vs_addr - m->base + 0x210, sc_sig, vs_mask, 6) : 0)
+        g_scale_rule = hook_function(sc_addr, scale_hook);
+    log("nier: the 3D resolution's rule is %s", g_scale_rule ? "told the GPU's time itself" : "not hooked: told by timestamps");
     if (vs_addr) g_vsync_setter = hook_function(vs_addr, vsync_hook);
     if (up_addr) g_update = hook_function(up_addr, update_hook);
     if (!g_vsync_setter || !g_update) log("nier: frame-rate hooks not installed (%llx %llx)", (unsigned long long)g_vsync_setter,

@@ -439,6 +439,7 @@ void gpu_busy_retired(uint32_t slot, uint32_t queued, bool replay, uint64_t repl
 // off or not measured yet). The counter reports' timestamps advance at that rate (nvn_draw_state.cpp), so an engine
 // that sizes its dynamic resolution from them sees the GPU's cost, not the replay's (NieR, PROGRESO 27).
 double gpu_time_scale();
+double gpu_told_ms();  // what the engine is to take for the GPU's time, NX_HOLD_FPS in it; 0: not known. From any thread
 void gpu_frame_ms(double& gpu, double& replay);  // the same two averages, in ms; 0: not known. Under the GPU lock
 void gpu_busy_scene(uint32_t width, uint32_t height);  // the 3D scene is being drawn at this size
 void gpu_busy_scene_size(uint32_t& width, uint32_t& height);  // the last of those, from any thread; 0 before the first
