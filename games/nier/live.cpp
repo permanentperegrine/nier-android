@@ -772,23 +772,43 @@ int mark(int held_ms) {
     return number;
 }
 
-// What the game's code said of the icons among `quads`. How many it had lately, or -1: it says nothing.
-int tell(std::vector<MapQuad>& quads, uint64_t now) {
-    static int wrong = 0, right = 0, logged = 0;
+// What the game's code said of the icons among `quads`, those of `frame`. How many it had lately, or -1: it says nothing.
+int tell(std::vector<MapQuad>& quads, const nvn::UiFrame& frame, uint64_t now) {
+    static MinimapTrust trust;
+    static int logged = 0, changes = 0;
+    static bool found = false;
     MinimapFrame last;
-    // Without a map nothing is placed either way; the last frame stays the last while the minimap is away.
-    if (g_told_failed || !minimap_frames().last(last)) return -1;
+    if (!minimap_frames().last(last)) return -1;
     std::vector<size_t> icons;
-    std::vector<std::array<float, 2>> at;
+    std::vector<std::array<float, 2>> at, others;
+    bool map = false;
     for (size_t k = 0; k < quads.size(); k++) {
         const MapQuad& q = quads[k];
+        map |= OwnMap::is_map(q);
         if (!q.icon) continue;
         const float u = (q.left + q.right) / 2, v = (q.top + q.bottom) / 2;
-        icons.push_back(k), at.push_back({q.m[0] * u + q.m[1] * v + q.m[2] - kMapX, q.m[3] * u + q.m[4] * v + q.m[5] - kMapY});
+        const std::array<float, 2> middle{q.m[0] * u + q.m[1] * v + q.m[2] - kMapX, q.m[3] * u + q.m[4] * v + q.m[5] - kMapY};
+        if (frame.quads[k].own) icons.push_back(k), at.push_back(middle);
+        else others.push_back(middle);
     }
-    if (icons.empty()) return int(last.marks.size());
     std::vector<bool> known;
     const std::vector<MinimapMark> marks = minimap_frames().match(at, &known);
+    const bool listed = !last.marks.empty() && now - last.time < 500 * kMs, own = !marks.empty();
+    trust.take(map, listed, own);
+    if ((own && !found) || (!own && map && listed && trust.wrong() % 60 == 59 && logged++ < 10)) {
+        found |= own;
+        const auto& drawn = own ? at : others;
+        std::string a, b;
+        for (size_t k = 0; k < drawn.size() && k < 6; k++) a += " " + std::to_string(drawn[k][0]) + "," + std::to_string(drawn[k][1]);
+        for (size_t k = 0; k < last.marks.size() && k < 6; k++) b += " " + std::to_string(last.marks[k].x) + "," + std::to_string(last.marks[k].y);
+        log("live: own map: the icons drawn are %s, %zu at%s; %zu others; the game's last %zu, %.0f ms ago, at%s", own ? "known" : "not the game's", drawn.size(), a.c_str(),
+            own ? others.size() : 0, last.marks.size(), double(now - last.time) / 1e6, b.c_str());
+    }
+    if (trust.failed() != g_told_failed) {
+        g_told_failed = trust.failed();
+        if (changes++ < 20) log("live: own map: the minimap's window is %s at frame %llu", trust.failed() ? "left as it is" : "without an edge again", (unsigned long long)g_frame.load());
+    }
+    if (trust.failed()) return -1;
     for (size_t k = 0; k < marks.size(); k++) {
         MapQuad& q = quads[icons[k]];
         q.told = true;
@@ -797,17 +817,8 @@ int tell(std::vector<MapQuad>& quads, uint64_t now) {
         q.objective = m.objective, q.quest = m.quest, q.radius = m.radius * last.scale;
         q.move_x = m.true_x - m.x, q.move_y = m.true_y - m.y;
     }
-    if (marks.empty()) wrong++;
-    else right++, wrong = 0;
-    if ((right == 1 && logged < 1) || (marks.empty() && wrong % 60 == 59 && logged < 10)) {
-        logged++;
-        std::string a, b;
-        for (size_t k = 0; k < at.size() && k < 6; k++) a += " " + std::to_string(at[k][0]) + "," + std::to_string(at[k][1]);
-        for (size_t k = 0; k < last.marks.size() && k < 6; k++) b += " " + std::to_string(last.marks[k].x) + "," + std::to_string(last.marks[k].y);
-        log("live: own map: the icons drawn are %s, %zu at%s; the game's last %zu, %.0f ms ago, at%s", marks.empty() ? "not the game's" : "known", at.size(), a.c_str(),
-            last.marks.size(), double(now - last.time) / 1e6, b.c_str());
-    }
-    if (wrong > 300 && !g_told_failed.exchange(true)) log("live: own map: the minimap's window is left as it is");
+    // What else the same shader draws there is not the map's.
+    std::erase_if(quads, [](const MapQuad& q) { return q.icon && !q.told; });
     return int(last.marks.size());
 }
 
@@ -828,7 +839,7 @@ void take_quads(const nvn::UiFrame& frame) {
         quads.push_back(m);
     }
     std::lock_guard lk(g_own_lock);
-    const int listed = tell(quads, now);
+    const int listed = tell(quads, frame, now);
     g_own.take(quads, frame.has_view ? frame.view : nullptr, now, frame.has_border, listed);
     g_told = listed >= 0;
     if (listed >= 0 && g_own.live()) {
@@ -1110,7 +1121,6 @@ void watch_quads() {
     const float side = kMapSide / 2 + 12, area[4] = {kMapX - side, kMapY - side, kMapX + side, kMapY + side};
     std::copy(area, area + 4, w.icons_area);
     w.own_icons = [](const std::vector<std::array<float, 2>>& middles) {
-        if (g_told_failed) return false;
         auto at = middles;
         for (auto& p : at) p[0] -= kMapX, p[1] -= kMapY;
         return !minimap_frames().match(at).empty();

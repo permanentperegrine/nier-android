@@ -73,6 +73,16 @@ std::vector<MinimapMark> MinimapFrames::match(const std::vector<std::array<float
     return best;
 }
 
+void MinimapTrust::take(bool map, bool listed, bool own) {
+    if (own) {
+        wrong_ = 0, right_++;
+        if (failed_ && right_ >= 60 && again_ < 5) failed_ = false, again_++;
+    } else if (map && listed) {
+        right_ = 0, wrong_++;
+        if (wrong_ >= 180) failed_ = true;
+    }
+}
+
 std::vector<size_t> nearest_marks(const std::vector<MinimapMark>& all, size_t most) {
     std::vector<size_t> order(all.size());
     for (size_t k = 0; k < order.size(); k++) order[k] = k;
