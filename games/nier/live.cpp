@@ -1430,9 +1430,10 @@ void run() {
             auto texts = find_text_tables(everything(), 200000);
             auto names = item_titles(texts);
             auto quests = quest_texts(texts);
-            auto weapons = numbered_texts(texts, kWeaponNames), programs = numbered_texts(texts, kProgramNames), chips = numbered_texts(texts, kChipNames);
+            auto weapons = weapon_titles(texts), programs = numbered_texts(texts, kProgramNames), chips = numbered_texts(texts, kChipNames);
             if (names.size() < 50) names = find_item_names(everything(), how);
-            log("live: %zu item names: %s; %zu texts of quests; %zu weapons, %zu programs, %zu chips", names.size(), how.c_str(), quests.size(),
+            const auto fish = std::distance(names.lower_bound(kFirstFish), names.end());
+            log("live: %zu item names (%d of fish): %s; %zu texts of quests; %zu weapons, %zu programs, %zu chips", names.size(), int(fish), how.c_str(), quests.size(),
                 weapons.size(), programs.size(), chips.size());
             std::lock_guard lk(g_lock);
             g_names = std::move(names);
