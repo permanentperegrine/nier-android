@@ -132,7 +132,7 @@ controller has no minus button, set **Back button in the game** to **Minus butto
 two swipes still work.
 
 **D-pad while you play** (in **Controls**, off by default) gives the d-pad other uses, for those who have its shortcuts on the second screen:
-up brings the camera closer, down moves it further away, and right keeps the pod firing until you press it again. The distance stays as it is where the game shows the action from the side or from above. In menus the d-pad works as always.
+up and down switch the camera between three distances, near, normal and far, and right keeps the pod firing until you press it again. The distance stays as it is where the game shows the action from the side or from above. In menus the d-pad works as always.
 
 **Performance mode** sets the resolution, the frame rate and what makes the port faster together:
 
