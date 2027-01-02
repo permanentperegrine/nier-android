@@ -39,6 +39,10 @@ constexpr int step(int at, bool closer) {
 bool fire_code_known(const std::function<uint32_t(uint64_t)>& word);
 bool camera_code_known(const std::function<uint32_t(uint64_t)>& word);
 
+// Whether a call that places the camera, by where in the main module it returns to, gives a distance of its own. Others
+// start from how far the camera is already, where a factor would add up, or show one thing from a set place.
+bool own_distance(uint64_t back);
+
 void install(uint64_t base, const std::function<uint32_t(uint64_t)>& word);  // once, before the game starts
 void tick();  // on the game's thread, in each frame of play
 
