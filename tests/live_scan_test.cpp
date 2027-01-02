@@ -190,6 +190,25 @@ int main() {
                   quest_help(texts, 770, quest_state(1)) == "Two" && quest_help(texts, 770, quest_state(4)) == "End",
               "a quest to report is still active");
         check(quest_state(kNone).kind == QuestState::kNotShown && quest_state(0).kind == QuestState::kNotShown, "quests not accepted");
+        {  // What the steps ask for, as in the game's file.
+            uint8_t* file = ro + 131072;
+            const uint32_t from = 0x18, count = 4;
+            std::memcpy(file + 8, &from, 4), std::memcpy(file + 16, &count, 4);
+            auto put = [&](int k, uint16_t quest, uint8_t step, uint8_t place, uint32_t item, uint32_t need, uint8_t text) {
+                uint8_t* r = file + from + k * 0x18;
+                std::memcpy(r, &quest, 2), r[2] = step, r[8] = place, std::memcpy(r + 12, &item, 4), std::memcpy(r + 16, &need, 4), r[20] = text;
+            };
+            put(0, 770, 1, 1, 582, 4, 1), put(1, 560, 1, 2, 525, 5, 1), put(2, 560, 1, 1, 520, 5, 1), put(3, 330, 1, 1, 0xffffffff, 3, 2);
+            const uint64_t address = base + (62 << 20) + 131072;
+            const auto needs = quest_needs(address);
+            check(needs.size() == 3 && needs[0].item == 520 && needs[1].item == 525 && needs[2].quest == 770 && needs[2].count == 4 && needs[2].step == 1,
+                  "what quests ask for, by line");
+            put(0, 7700, 1, 1, 582, 4, 1);
+            check(quest_needs(address).empty() && quest_needs(0).empty(), "nothing from another table");
+            const std::map<uint32_t, std::string> wordings = {{1, "<ITEM_NAME> <ITEM_NUM>/<REQ_NUM>"}, {3, "Stamps: <ENEMY_NUM>/<REQ_NUM>"}, {4, "<ENEMY_NUM>/<REQ_NUM>"}, {5, "スタンプ：<ENEMY_NUM>"}};
+            auto said = [&](uint32_t text) { return need_name({1, 1, 1, 5, 1, text}, wordings, "Gear"); };
+            check(said(1) == "Gear" && said(3) == "Stamps" && said(4) == "Gear" && said(5) == "スタンプ" && said(9) == "Gear", "how it is worded");
+        }
         const char16_t* rows[] = {u"Q1/RUN_1", u"One", u"Q1/DONE", u"Two", u"Q2/RUN_1", u"Three", u"Q2/DONE", u"Four"};
         uint8_t* w = ro + 65536;
         for (const char16_t* s : rows) {

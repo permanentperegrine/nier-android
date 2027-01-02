@@ -540,6 +540,40 @@ std::string quest_help(const std::map<std::string, std::string>& texts, uint32_t
     return s;
 }
 
+std::vector<QuestNeed> quest_needs(uint64_t address) {
+    constexpr uint32_t kRecord = 0x18, kMost = 4096, kFirstNoItem = 1000;  // weapons and the like come after the items
+    uint8_t head[0x14];
+    if (!address || !read_memory(address, head, sizeof head)) return {};
+    const uint32_t from = at<uint32_t>(head + 8), count = at<uint32_t>(head + 0x10);
+    if (from < sizeof head || from > 0x10000 || !count || count > kMost) return {};
+    std::vector<uint8_t> all(size_t(count) * kRecord);
+    if (!read_memory(address + from, all.data(), all.size())) return {};
+    std::vector<QuestNeed> out;
+    for (uint32_t k = 0; k < count; k++) {
+        const uint8_t* r = &all[size_t(k) * kRecord];
+        const QuestNeed n{at<uint16_t>(r), r[2], r[8], at<uint32_t>(r + 0xc), at<uint32_t>(r + 0x10), r[0x14]};
+        if (n.quest >= 1000) return {};
+        if (n.place >= 1 && n.place <= 5 && n.item < kFirstNoItem && n.count >= 1 && n.count < 1000) out.push_back(n);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const QuestNeed& a, const QuestNeed& b) {
+        return std::tuple(a.quest, a.step, a.place) < std::tuple(b.quest, b.step, b.place);
+    });
+    return out;
+}
+
+std::string need_name(const QuestNeed& need, const std::map<uint32_t, std::string>& wordings, const std::string& item) {
+    const auto w = wordings.find(need.text);
+    if (need.text <= 1 || w == wordings.end()) return item;
+    std::string s = w->second.substr(0, w->second.find('<'));  // "Stamps: <ENEMY_NUM>/<REQ_NUM>"
+    static const std::string kWide = "\xef\xbc\x9a";  // the colon of Japanese and Chinese
+    for (;;) {
+        if (s.size() >= 3 && s.compare(s.size() - 3, 3, kWide) == 0) s.resize(s.size() - 3);
+        else if (!s.empty() && std::strchr(" :(\n\r\t", s.back())) s.pop_back();
+        else break;
+    }
+    return s.empty() ? item : s;
+}
+
 std::vector<IdList> find_id_lists(const std::vector<Range>& ranges, const std::vector<uint32_t>& ids, size_t limit) {
     constexpr uint32_t kMaxStride = 256, kLeast = 8, kSpan = 0x1000;
     std::vector<uint8_t> known(kSpan);  // 1: a decimal number, 2: a hexadecimal one

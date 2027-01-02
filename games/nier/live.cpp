@@ -84,6 +84,8 @@ bool g_found = false;
 std::map<uint32_t, std::string> g_names;
 std::vector<std::pair<uint32_t, QuestState>> g_quests;  // by number, those the game's menu shows
 std::map<std::string, std::string> g_quest_texts;
+std::vector<QuestNeed> g_quest_needs;             // all quests', once the game has loaded them
+std::map<uint32_t, std::string> g_need_wordings;  // QuestNeed::text
 Gear g_gear;
 bool g_gear_found = false;
 int g_who = -1;                     // whose sets are in use (Gear::kOthers, kNines), -1: nobody is played
@@ -256,7 +258,27 @@ void poll_items() {
 
 // ---- the player's quests ----
 
+void find_quest_needs() {
+    if (!g_quest_needs.empty()) return;  // only this thread writes it
+    static uint64_t looked_at = 0;
+    uint64_t at = 0;
+    if (!read_memory(main_module()->base + kQuestNeeds, &at, 8) || !at || at == looked_at) return;
+    looked_at = at;
+    auto needs = quest_needs(at);
+    log("live: %zu items asked for by quests, in the game's table at %s", needs.size(), where(at).c_str());
+    std::string s;  // quest/step: item x count (its text)
+    for (size_t k = 0; k < needs.size(); k++) {
+        char one[64];
+        std::snprintf(one, sizeof one, " %u/%u:%ux%u(%u)", needs[k].quest, needs[k].step, needs[k].item, needs[k].count, needs[k].text);
+        s += one;
+        if (k % 12 == 11 || k + 1 == needs.size()) log("live: asked for:%s", s.c_str()), s.clear();
+    }
+    std::lock_guard lk(g_lock);
+    g_quest_needs = std::move(needs);
+}
+
 void poll_quests() {
+    find_quest_needs();
     static const std::vector<Quest> all = [] {
         auto quests = find_quests(module_ranges().ro);
         log("live: %zu quests in the game's list", quests.size());
@@ -1580,6 +1602,7 @@ void run() {
             std::lock_guard lk(g_lock);
             g_names = std::move(names);
             g_quest_texts = std::move(quests);
+            g_need_wordings = numbered_texts(texts, "PAUSE_SUBQUEST_PROGRESS_");
             g_story_names = numbered_texts(texts, "CORE_MAP_MAIN_"), g_new_quest_names = numbered_texts(texts, "CORE_SUB_QUEST_MARKER_Q");
             g_weapon_names = std::move(weapons), g_program_names = std::move(programs), g_chip_names = std::move(chips), g_pod_names = numbered_texts(texts, kPodNames);
         }
@@ -1626,9 +1649,20 @@ std::string text_state() {
         std::replace_if(t.begin(), t.end(), [](char c) { return c == '\n' || c == '\r' || c == '\t'; }, ' ');
         return t;
     };
-    for (const auto& [number, state] : g_quests)
+    for (const auto& [number, state] : g_quests) {
         s += "quest\t" + std::to_string(number) + "\t" + std::to_string(int(state.kind)) + "\t" + one_line(quest_name(g_quest_texts, number)) +
              "\t" + one_line(quest_help(g_quest_texts, number, state)) + "\n";
+        if (state.kind != QuestState::kRunning) continue;
+        for (const QuestNeed& need : g_quest_needs) {
+            if (need.quest != number || need.step != state.step) continue;
+            uint32_t have = 0;
+            for (const Slot& i : g_items)
+                if (slot_held(i) && i.id == need.item) have = i.count;
+            const auto n = g_names.find(need.item);
+            s += "need\t" + std::to_string(number) + "\t" + std::to_string(need.item) + "\t" + std::to_string(have) + "\t" + std::to_string(need.count) + "\t" +
+                 one_line(need_name(need, g_need_wordings, n == g_names.end() ? "" : n->second)) + "\n";
+        }
+    }
     for (int quest : g_objective_quests) {  // the game's quest menu need not have it yet
         const auto& special = quest ? g_new_quest_names : g_story_names;
         const auto n = special.find(quest ? uint32_t(quest) : 1);
@@ -1667,7 +1701,7 @@ std::string text_state() {
 }  // namespace nx
 
 // Live.java. The state as lines of tab-separated fields: status, money, item (id count name kind usable),
-// quest (number, QuestState::Kind, name, text), objective (its quest as in Live_objectives, name; once for each quest), loadout (0 to 2, "101": those that can be taken), set (its light and its heavy
+// quest (number, QuestState::Kind, name, text), need (what its step asks for: the quest's number, the item's, how many the player has, how many it takes, name), objective (its quest as in Live_objectives, name; once for each quest), loadout (0 to 2, "101": those that can be taken), set (its light and its heavy
 // weapon, 0: none, -: 9S has no heavy one; "1" if in use; "1" if it can be changed; twice), fists (name), pod (0 to 2, its program or 0, name, "1" if it is out and another can be taken),
 // weapon (id level name), program (id level name), chip (id, cost, "101": the loadouts that have it, name).
 extern "C" JNIEXPORT jstring JNICALL Java_io_github_nierrecomp_Live_state(JNIEnv* env, jclass) {

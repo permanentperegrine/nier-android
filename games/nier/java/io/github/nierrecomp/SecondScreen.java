@@ -678,7 +678,7 @@ final class SecondScreen extends Presentation {
 
         private float listBottom() { return getHeight() - (tab == 2 ? 16 : 8) * u(); }  // the money is below the items
 
-        private static final float ROW = 8;
+        private static final float ROW = 8, NEED = 6;  // NEED: of an item that a quest asks for
 
         private int kind = -1;  // the one shown, -1: all, each under its name
         private final java.util.ArrayList<String[]> rows = new java.util.ArrayList<>();  // Live.State.items, or {a kind's name}
@@ -702,14 +702,15 @@ final class SecondScreen extends Presentation {
             String name, number;
             int state;
             String[] text = {};
+            java.util.List<String[]> needs = java.util.Collections.emptyList();  // of Live.State.needs
             float top, height;
         }
 
         private int questList = ACTIVE;  // as picked; when that one is empty, all are shown
         private final java.util.ArrayList<QuestRow> quests = new java.util.ArrayList<>();
-        private final java.util.HashSet<String> turned = new java.util.HashSet<>();  // quests tapped: open or shut unlike the rest
+        private final java.util.HashSet<String> turned = new java.util.HashSet<>();  // quests that a tap has opened
 
-        // The finished ones only have their names, until they are tapped.
+        // They only have their names, until they are tapped.
         private void fillQuests() {
             quests.clear();
             float u = u(), y = 0;
@@ -724,8 +725,11 @@ final class SecondScreen extends Presentation {
                     row.number = q[3];
                     row.state = state;
                     row.top = y;
-                    if (!q[1].isEmpty() && (state != DONE) != turned.contains(q[3] + "/" + state)) row.text = wrap(q[1], getWidth() - 14 * u);
-                    y += row.height = ROW * u + (row.text.length == 0 ? 0 : (row.text.length * 5 + 2) * u);
+                    if (turned.contains(q[3] + "/" + state)) {
+                        if (!q[1].isEmpty()) row.text = wrap(q[1], getWidth() - 14 * u);
+                        if (live.needs.containsKey(q[3])) row.needs = live.needs.get(q[3]);
+                    }
+                    y += row.height = ROW * u + (row.text.length == 0 ? 0 : (row.text.length * 5 + 2) * u) + (row.needs.isEmpty() ? 0 : (row.needs.size() * NEED + 2) * u);
                     quests.add(row);
                 }
             if (tab == 1) scroll = Math.max(0, Math.min(maxScroll(), scroll));
@@ -944,6 +948,9 @@ final class SecondScreen extends Presentation {
                     break;
                 }
                 fillQuests();
+                for (QuestRow row : quests)  // all of the one that was opened
+                    if (at >= row.top && at < row.top + row.height)
+                        scroll = Math.max(scroll, Math.min(row.top, row.top + row.height - (listBottom() - itemsTop())));
                 invalidate();
             } else if (tab == 2 && y >= itemsTop() && y < listBottom()) {
                 int k = (int) ((y - itemsTop() + scroll) / (ROW * u()));
@@ -1889,6 +1896,20 @@ final class SecondScreen extends Presentation {
                 c.drawText(row.name, 10 * u, y + 4.8f * u, text);
                 text.setTextSize(3.6f * u);
                 for (int k = 0; k < row.text.length; k++) c.drawText(row.text[k], 6 * u, y + (11 + 5 * k) * u, text);
+                float below = y + (row.text.length == 0 ? ROW : ROW + 2 + 5 * row.text.length) * u;
+                for (String[] need : row.needs) {
+                    boolean enough = Integer.parseInt(need[1]) >= Integer.parseInt(need[2]);
+                    fill.setColor(faint(BAR));
+                    c.drawRect(6 * u, below, w - 6 * u, below + (NEED - 0.8f) * u, fill);
+                    if (enough) mark(c, CLEARED, 7.3f * u, below + 2.6f * u, INK);
+                    String numbers = need[1] + " / " + need[2];
+                    text.setTextSize(3.6f * u);
+                    float left = w - 8 * u - text.measureText(numbers);
+                    c.drawText(numbers, left, below + 3.9f * u, text);
+                    fit(3.6f, need[0], left - 14 * u);
+                    c.drawText(need[0], 12 * u, below + 3.9f * u, text);
+                    below += NEED * u;
+                }
             }
             c.restore();
             text.setTextSize(4 * u);

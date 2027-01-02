@@ -158,6 +158,20 @@ std::map<std::string, std::string> quest_texts(const std::vector<TextTable>& tab
 std::string quest_name(const std::map<std::string, std::string>& texts, uint32_t number);  // "" when it has none
 std::string quest_help(const std::map<std::string, std::string>& texts, uint32_t number, QuestState state);
 
+// What a step of a quest asks for: so many of an item. From the game's own table (QuestProgressInfo.que), which its quest
+// menu shows them from (main+1938ac, main+726ec0).
+struct QuestNeed {
+    uint32_t quest = 0, step = 0;
+    uint32_t place = 0;  // 1 to 5: its line
+    uint32_t item = 0, count = 0;
+    uint32_t text = 0;  // which PAUSE_SUBQUEST_PROGRESS_.. the menu words it with; 1: the item's name and the numbers
+};
+constexpr uint64_t kQuestNeeds = 0x136e9d8;  // in the main module: where the table is, once it is loaded
+// The table at `address`, by line; empty when it is not of the expected shape. Those that are not of items are left out.
+std::vector<QuestNeed> quest_needs(uint64_t address);
+// The words for one, without the numbers: what the menu's text has before them, else the item's name.
+std::string need_name(const QuestNeed& need, const std::map<uint32_t, std::string>& wordings, const std::string& item);
+
 // Records a fixed distance apart (up to 256 bytes) that start with different numbers of `ids`, 8 or more in a row, as
 // decimal numbers or read as hexadecimal ones (q031: 31 or 0x31).
 struct IdList {
