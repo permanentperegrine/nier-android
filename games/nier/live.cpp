@@ -40,6 +40,7 @@
 #include "logo_file.h"
 #include "map_looks.h"
 #include "map_pieces.h"
+#include "game_marker.h"
 #include "map_store.h"
 #include "minimap_marks.h"
 #include "marker_quest.h"
@@ -713,6 +714,9 @@ struct Objective {                      // of the game's list of the map's icons
     int quest;                          // its number, 0: the story, nier::use::kNoQuest
 };
 std::vector<Objective> g_objectives;
+// The world on the plane of g_own's map, as MinimapFrame::world has it for the window.
+double g_world[6];
+int g_world_of = -1;  // as g_fit_of
 std::atomic<bool> g_told_failed{false};  // the icons drawn are not what the game's code says (minimap_marks.h): as if it said nothing
 std::atomic<bool> g_told{false};         // g_own has its icons from there
 int g_objectives_of = -1;               // as g_fit_of
@@ -772,8 +776,9 @@ int mark(int held_ms) {
     return number;
 }
 
-// What the game's code said of the icons among `quads`, those of `frame`. How many it had lately, or -1: it says nothing.
-int tell(std::vector<MapQuad>& quads, const nvn::UiFrame& frame, uint64_t now) {
+// What the game's code said of the icons among `quads`, those of `frame`, and in `of` the game's frame that they are from.
+// How many it had lately, or -1: it says nothing.
+int tell(std::vector<MapQuad>& quads, const nvn::UiFrame& frame, uint64_t now, MinimapFrame& of) {
     static MinimapTrust trust;
     static int logged = 0, changes = 0;
     static bool found = false;
@@ -792,9 +797,13 @@ int tell(std::vector<MapQuad>& quads, const nvn::UiFrame& frame, uint64_t now) {
         else others.push_back(middle);
     }
     std::vector<bool> known;
-    const std::vector<MinimapMark> marks = minimap_frames().match(at, &known);
+    const std::vector<MinimapMark> marks = minimap_frames().match(at, &known, &of);
     const bool listed = !last.marks.empty() && now - last.time < 500 * kMs, own = !marks.empty();
     trust.take(map, listed, own);
+    if (!own) {  // near enough until an icon is known
+        of = MinimapFrame();
+        if (g_world_of != g_own.icons().clears() && now - last.time < 100 * kMs) of = last;
+    }
     if ((own && !found) || (!own && map && listed && trust.wrong() % 60 == 59 && logged++ < 10)) {
         found |= own;
         const auto& drawn = own ? at : others;
@@ -814,7 +823,7 @@ int tell(std::vector<MapQuad>& quads, const nvn::UiFrame& frame, uint64_t now) {
         q.told = true;
         if (!known[k]) continue;
         const MinimapMark& m = marks[k];
-        q.objective = m.objective, q.quest = m.quest, q.radius = m.radius * last.scale;
+        q.marker = m.kind == nier::use::kMarkerKind, q.objective = m.objective, q.quest = m.quest, q.radius = m.radius * last.scale;
         q.move_x = m.true_x - m.x, q.move_y = m.true_y - m.y;
     }
     // What else the same shader draws there is not the map's.
@@ -839,9 +848,21 @@ void take_quads(const nvn::UiFrame& frame) {
         quads.push_back(m);
     }
     std::lock_guard lk(g_own_lock);
-    const int listed = tell(quads, frame, now);
+    MinimapFrame of;
+    const int listed = tell(quads, frame, now, of);
     g_own.take(quads, frame.has_view ? frame.view : nullptr, now, frame.has_border, listed);
     g_told = listed >= 0;
+    if (of.placed && g_own.live()) {
+        const MapIcons& i = g_own.icons();
+        double x0, y0, x1, y1, x2, y2;
+        i.on_plane(of.world[2], of.world[5], x0, y0);
+        i.on_plane(of.world[2] + 1000 * of.world[0], of.world[5] + 1000 * of.world[3], x1, y1);
+        i.on_plane(of.world[2] + 1000 * of.world[1], of.world[5] + 1000 * of.world[4], x2, y2);
+        const double world[6] = {(x1 - x0) / 1000, (x2 - x0) / 1000, x0, (y1 - y0) / 1000, (y2 - y0) / 1000, y0};
+        std::copy(world, world + 6, g_world);
+        if (g_world_of != i.clears())
+            g_world_of = i.clears(), log("live: own map: the world on it: %.4f %.4f %.1f, %.4f %.4f %.1f", world[0], world[1], world[2], world[3], world[4], world[5]);
+    }
     if (listed >= 0 && g_own.live()) {
         g_objectives.clear();
         for (const MapIcons::Objective& o : g_own.icons().objectives()) g_objectives.push_back({o.x, o.y, o.radius, o.quest});
@@ -906,6 +927,30 @@ void take_quads(const nvn::UiFrame& frame) {
             g_own.turns() ? "turns with it" : "does not turn");
     }
     was_live = g_own.live(), did_turn = g_own.turns();
+}
+
+// Where the game's own marker is on g_own's map as it is now, with g_own_lock. False without one.
+bool marker_on_map(float& x, float& y) {
+    float wx, wz;
+    if (g_world_of != g_own.icons().clears() || !nier::use::game_marker(wx, wz)) return false;
+    g_own.place(g_world[0] * wx + g_world[1] * wz + g_world[2], g_world[3] * wx + g_world[4] * wz + g_world[5], x, y);
+    return true;
+}
+
+// Puts it on the map, below the objectives: also while the minimap is away, which would have a new one only when it is back.
+void add_marker(std::vector<MapQuad>& quads) {
+    float x, y;
+    if (quads.empty() || !g_told || !marker_on_map(x, y)) return;
+    MapQuad q = g_own.icons().marker_look();
+    q.show = MapQuad::kMarker;
+    if (!q.picture) {  // the panel draws one until the game has drawn it once
+        const float m[6] = {1, 0, 0, 0, 1, 0};
+        std::copy(m, m + 6, q.m);
+        q.icon = true;
+        q.left = q.top = -9, q.right = q.bottom = 9;
+    }
+    q.m[2] = x, q.m[5] = y;
+    quads.insert(std::find_if(quads.begin(), quads.end(), [](const MapQuad& o) { return o.show == MapQuad::kFar || o.show == MapQuad::kFarArea; }), q);
 }
 
 // ---- the logo of the loading screen (logo.h), and when to show it ----
@@ -1736,6 +1781,25 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_minimap(JNIEnv*
     return m.seq;
 }
 
+// Sets the game's own marker at a place of that map, or removes it (game_marker.h). False when it cannot be asked for.
+extern "C" JNIEXPORT jboolean JNICALL Java_io_github_nierrecomp_Live_setMarker(JNIEnv*, jclass, jboolean there, jfloat x, jfloat y) {
+    if (!nier::use::game_marker_ready()) return false;
+    if (!there) return nier::use::remove_game_marker(), true;
+    double wx, wz;
+    {
+        std::lock_guard lk(nx::g_own_lock);
+        const double* w = nx::g_world;
+        const double det = w[0] * w[4] - w[1] * w[3];
+        if (nx::g_world_of != nx::g_own.icons().clears() || std::fabs(det) < 1e-6) return false;
+        double px, py;
+        nx::g_own.unplace(x, y, px, py);
+        px -= w[2], py -= w[5];
+        wx = (w[4] * px - w[1] * py) / det, wz = (w[0] * py - w[3] * px) / det;
+    }
+    nier::use::set_game_marker(float(wx), float(wz));
+    return true;
+}
+
 // The panel's own map (own_map.h). `quads`: 12 floats each, the six of the matrix, left, top, width, height, alpha,
 // and MapQuad::Show, in the order to draw them, around 0, 0 in the minimap's units; `ids`: two each, the picture and the part
 // of the texture, which stays the same in other colours. How many there are, 0 while there is no map, or -1 when no frame was
@@ -1754,6 +1818,7 @@ extern "C" JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Live_map(JNIEnv* env
         if (nx::g_own_frames == last) return -1;
         last = nx::g_own_frames;
         now = nx::g_own.now();
+        nx::add_marker(now);
     }
     static std::vector<nier::live::MapQuad> shown;
     if (time - given < 500 * nx::kMs && nier::live::same_map_picture(shown, now)) return -1;

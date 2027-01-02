@@ -133,6 +133,13 @@ void OwnMap::place(double x, double y, float& to_x, float& to_y) const {
     to_x = c * dx + s * dy + player_x_ - kMapX, to_y = c * dy - s * dx + player_y_ - kMapY;
 }
 
+void OwnMap::unplace(float x, float y, double& to_x, double& to_y) const {
+    const float c = std::cos(turned()), s = std::sin(turned());
+    const float ox = x - (player_x_ - kMapX), oy = y - (player_y_ - kMapY);
+    const float dx = c * ox - s * oy, dy = s * ox + c * oy;
+    icons_.on_plane(double(dx) + player_x_ - kMapX, double(dy) + player_y_ - kMapY, to_x, to_y);
+}
+
 std::vector<MapQuad> OwnMap::now() const {
     std::vector<MapQuad> out = maps_;
     out.insert(out.end(), marks_.begin(), marks_.end());

@@ -31,6 +31,8 @@ public:
     // Where a place on the plane of the map's pictures (map_icons.h) is among those of now().
     void place(double x, double y, float& to_x, float& to_y) const;
 
+    void unplace(float x, float y, double& to_x, double& to_y) const;  // the other way
+
     bool live() const { return live_; }        // the last frame's own, not kept ones
     const MapIcons& icons() const { return icons_; }
     void teach(const std::map<uint32_t, std::vector<MapQuad>>& looks) { icons_.teach(looks); }

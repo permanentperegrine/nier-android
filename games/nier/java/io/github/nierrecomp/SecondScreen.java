@@ -487,7 +487,7 @@ final class SecondScreen extends Presentation {
         Panel(Context c) {
             super(c);
             kept = c.getSharedPreferences("second_screen", Context.MODE_PRIVATE);
-            pins = new MapPins(kept.getString("pins", ""));
+            if (kept.contains("pins")) kept.edit().remove("pins").apply();  // the panel's own, before it set the game's marker
             across = Math.max(CLOSEST, Math.min(WIDEST, kept.getFloat("across", ACROSS)));
             text.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             line.setStyle(Paint.Style.STROKE);
@@ -624,7 +624,7 @@ final class SecondScreen extends Presentation {
         void letGo() {
             chosen = null;
             closeShortcut();
-            removeCallbacks(pinHold);
+            removeCallbacks(markerHold);
             span = 0;
             pinched = dragging = true;
             invalidate();
@@ -842,11 +842,11 @@ final class SecondScreen extends Presentation {
                     downX = lastX = x;
                     downY = lastY = y;
                     dragging = false;
-                    if (canPin(x, y)) postDelayed(pinHold, HOLD);
+                    if (canPoint(x, y)) postDelayed(markerHold, HOLD);
                     break;
                 case MotionEvent.ACTION_MOVE:
                     if (Math.abs(y - downY) > 2 * u() || tab == 0 && Math.abs(x - downX) > 2 * u()) dragging = true;
-                    if (dragging) removeCallbacks(pinHold);
+                    if (dragging) removeCallbacks(markerHold);
                     if (dragging && tab == 0) {
                         tapped = -1000;
                         if (!pinched && place.contains(downX, downY)) moveMap(lastX - x, lastY - y);
@@ -858,11 +858,11 @@ final class SecondScreen extends Presentation {
                     lastY = y;
                     break;
                 case MotionEvent.ACTION_UP:
-                    removeCallbacks(pinHold);
+                    removeCallbacks(markerHold);
                     if (!dragging && !pinched) tap(e.getX(), y);
                     break;
                 case MotionEvent.ACTION_CANCEL:
-                    removeCallbacks(pinHold);
+                    removeCallbacks(markerHold);
                     break;
                 default:
             }
@@ -885,7 +885,7 @@ final class SecondScreen extends Presentation {
          */
         private boolean pinch(MotionEvent e) {
             int action = e.getActionMasked();
-            if (e.getPointerCount() > 1) removeCallbacks(pinHold);
+            if (e.getPointerCount() > 1) removeCallbacks(markerHold);
             if (e.getPointerCount() < 2 || action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (span > 0) kept.edit().putFloat("across", across).apply();
                 span = 0;  // from the fingers that are left, at the next event
@@ -1112,7 +1112,6 @@ final class SecondScreen extends Presentation {
                 java.util.ArrayList<MapSpot.Piece> pieces = new java.util.ArrayList<>();
                 if (quads != null) for (Live.OwnMap.Quad q : quads) if (q.piece != null) pieces.add(q.piece);
                 spot.frame(pieces);
-                pins.frame(pieces);
             }
             own.viewX = spot.x();
             own.viewY = spot.y();
@@ -1126,7 +1125,7 @@ final class SecondScreen extends Presentation {
                 fill.setColor(GROUND);
                 c.drawRect(place, fill);
                 drawQuads(c, quads, false);
-                drawPins(c);
+                drawMarker(c);
                 drawQuads(c, quads, true);  // the objectives are over everything else
             } else if (picture != null) {
                 float side = Math.min(place.width(), place.height()) / 2, x = place.centerX(), y = place.centerY();
@@ -1153,7 +1152,7 @@ final class SecondScreen extends Presentation {
             c.translate(-midX, -midY);
             for (Live.OwnMap.Quad q : quads) {
                 boolean far = q.show == Live.OwnMap.FAR || q.show == Live.OwnMap.FAR_AREA;
-                if (far != objectives) continue;
+                if (far != objectives || q.show == Live.OwnMap.MARKER) continue;
                 float in = far ? inside(q.x - midX, q.y - midY, q, place.width() / 2 / scale, place.height() / 2 / scale) : 1;
                 if (q.show == Live.OwnMap.FAR_AREA && in == 1) continue;  // its circle is in view
                 if (q.show == Live.OwnMap.PLAIN && Math.max(q.halfWidth, q.halfHeight) < 32
@@ -1172,11 +1171,10 @@ final class SecondScreen extends Presentation {
             c.restore();
         }
 
-        // ---- on the map: the quest of an objective that is tapped, and the player's own pins ----
+        // ---- on the map: the quest of an objective that is tapped, and the game's own marker ----
 
-        private final MapPins pins;
         private String noted;           // the quest that is told of ("0": the story), null: none
-        private MapPins.Pin notedPin;   // or a pin
+        private boolean notedMarker;    // or the marker
         private boolean notedListed;    // the game's list has had it since
         private boolean notedBelow;     // at the bottom of the map, as what was tapped is in its upper half
         private String[] noteLines = {};
@@ -1189,49 +1187,62 @@ final class SecondScreen extends Presentation {
         private float mapY(float y) { return (y - place.centerY()) / mapScale() + spot.y(); }
 
         // Holding marks a moment in the log while a performance test is on (Marker).
-        private boolean canPin(float x, float y) { return tab == 0 && shown != null && place.contains(x, y) && !Live.canMark(); }
+        private boolean canPoint(float x, float y) { return tab == 0 && shown != null && place.contains(x, y) && !Live.canMark(); }
 
-        /** A finger held on the map: a new pin there, or the one that is there goes. */
-        private final Runnable pinHold = new Runnable() {
+        /** A finger held on the map: the game's marker comes there, or goes when it is there already. The game plays its sound. */
+        private final Runnable markerHold = new Runnable() {
             @Override
             public void run() {
-                if (!canPin(downX, downY) || dragging || pinched) return;
+                if (!canPoint(downX, downY) || dragging || pinched) return;
                 float x = mapX(downX), y = mapY(downY);
-                MapPins.Pin there = pins.at(x, y, 5 * u() / mapScale());
-                if (there != null) pins.pins.remove(there);
-                else if (pins.add(x, y) == null) return;
+                if (!Live.marker(!onMarker(x, y), x, y)) return;
                 pinched = true;  // the rest of this touch is nothing
                 tapped = -1000;
-                kept.edit().putString("pins", pins.text()).apply();
                 closeNote();
-                Live.soundConfirm();
                 performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             }
         };
 
+        private Live.OwnMap.Quad marker() {
+            if (shown != null) for (Live.OwnMap.Quad q : shown) if (q.show == Live.OwnMap.MARKER) return q;
+            return null;
+        }
+
+        /** How much of its way from the middle of the view the marker is drawn at: 1 in view, less at the edge. */
+        private float markerIn(Live.OwnMap.Quad q) {
+            float scale = mapScale();
+            return inside(q.x - spot.x(), q.y - spot.y(), q, place.width() / 2 / scale, place.height() / 2 / scale);
+        }
+
+        private boolean onMarker(float x, float y) {
+            Live.OwnMap.Quad q = marker();
+            if (q == null) return false;
+            float in = markerIn(q), midX = spot.x(), midY = spot.y();
+            return Math.hypot(midX + (q.x - midX) * in - x, midY + (q.y - midY) * in - y) < 5 * u() / mapScale();
+        }
+
         private void closeNote() {
             noted = null;
-            notedPin = null;
+            notedMarker = false;
             invalidateMap();
         }
 
-        /** Tells of the objective there; of the next quest there when it has been told of, then of a pin there; else of nothing. */
+        /** Tells of the objective there; of the next quest there when it has been told of, then of the marker there; else of nothing. */
         private void tapMap(float px, float py) {
             if (shown == null) return;
             float x = mapX(px), y = mapY(py), scale = mapScale(), reach = 5 * u() / scale;
             String before = noted;
-            MapPins.Pin pin = pins.at(x, y, reach), told = notedPin;
+            boolean told = notedMarker;
             closeNote();
             notedBelow = py < place.centerY();
-            // The objectives are on top; a pin below them is next.
+            // The objectives are on top; the marker below them is next.
             java.util.List<Integer> quests = questsAt(x, y, scale, reach);
             int next = 0;
             for (int k = 0; k < quests.size(); k++) if (String.valueOf(quests.get(k)).equals(before)) next = k + 1;
-            if (pin != null && pin == told) next = quests.size();
-            else if (next == quests.size()) notedPin = pin;
+            if (!told && next == quests.size()) notedMarker = onMarker(x, y);
             if (next < quests.size()) noted = String.valueOf(quests.get(next));
             notedListed = false;
-            if (noted != null || notedPin != null) Live.soundConfirm();
+            if (noted != null || notedMarker) Live.soundConfirm();
         }
 
         private java.util.List<Integer> questsAt(float x, float y, float scale, float reach) {
@@ -1239,7 +1250,7 @@ final class SecondScreen extends Presentation {
             java.util.ArrayList<float[]> signs = new java.util.ArrayList<>();
             boolean onSign = false;
             for (Live.OwnMap.Quad q : shown) {
-                if (q.show == Live.OwnMap.PLAIN) continue;
+                if (q.show == Live.OwnMap.PLAIN || q.show == Live.OwnMap.MARKER) continue;
                 boolean area = q.show == Live.OwnMap.AREA;
                 float in = area ? 1 : view.inside(q.x, q.y, q.halfWidth * 1.3f, q.halfHeight * 1.3f);
                 float atX = view.x + (q.x - view.x) * in, atY = view.y + (q.y - view.y) * in;
@@ -1256,26 +1267,30 @@ final class SecondScreen extends Presentation {
             return found;
         }
 
-        // A pin as on a paper map, its point at the place; as large at every zoom.
-        private void drawPins(Canvas c) {
-            float u = u(), scale = mapScale();
-            for (MapPins.Pin pin : pins.pins) {
-                if (!pin.there) continue;
-                float x = place.centerX() + (pin.x - spot.x()) * scale, y = place.centerY() + (pin.y - spot.y()) * scale;
-                if (x < place.left - 3 * u || x > place.right + 3 * u || y < place.top || y > place.bottom + 6 * u) continue;
-                c.save();
-                c.clipRect(place);
-                c.translate(x, y);
-                c.scale(u, u);
+        /** The game's picture of it; until it has drawn that once, a pin as on a paper map. */
+        private void drawMarker(Canvas c) {
+            Live.OwnMap.Quad q = marker();
+            if (q == null) return;
+            float scale = mapScale(), in = markerIn(q), dx = q.x - spot.x(), dy = q.y - spot.y();
+            c.save();
+            c.clipRect(place);
+            if (q.picture != null) {
+                c.translate(place.centerX(), place.centerY());
+                c.scale(scale, scale);
+                c.translate(dx * in - q.x, dy * in - q.y);
+                c.drawBitmap(q.picture, q.place, smooth);
+            } else {
+                c.translate(place.centerX() + dx * in * scale, place.centerY() + dy * in * scale);
+                c.scale(u(), u());
                 line.setStrokeWidth(0.9f);
                 line.setColor(PAPER);
                 c.drawPath(PIN, line);
-                fill.setColor(pin == notedPin ? PICKED_PIN : INK);
+                fill.setColor(notedMarker ? PICKED_PIN : INK);
                 c.drawPath(PIN, fill);
                 fill.setColor(PAPER);
                 c.drawCircle(0, -3.6f, 0.75f, fill);
-                c.restore();
             }
+            c.restore();
         }
 
         private static final int PICKED_PIN = 0xFFC8644A;
@@ -1290,16 +1305,16 @@ final class SecondScreen extends Presentation {
 
         /** The box with the name of what was tapped and what there is to do, on the half of the map away from it. */
         private void note(Canvas c) {
-            if (notedPin != null && !notedPin.there) notedPin = null;
+            notedMarker &= marker() != null;
             if (noted != null) {  // it is done once it is no longer on the list, which can come a moment after the map has it
                 boolean listed = live.objectives.containsKey(noted);
                 if (notedListed && !listed) noted = null;
                 notedListed |= listed;
             }
-            if (noted == null && notedPin == null) return;
+            if (noted == null && !notedMarker) return;
             String name = "", words = "";
-            if (notedPin != null) {
-                name = t("Tu marca", "Your pin");
+            if (notedMarker) {
+                name = t("Tu marca", "Your marker");
                 words = t("Mantén el dedo sobre ella para quitarla.", "Hold a finger on it to remove it.");
             } else {
                 name = live.objectives.containsKey(noted) ? live.objectives.get(noted) : "";

@@ -35,6 +35,9 @@ struct MinimapFrame {
     bool wide = false;        // the window had no end
     float scale = 0;          // units for a metre
     uint64_t frame = 0, time = 0;
+    // Where a place in the world is, from the window's middle: x = w0 X + w1 Z + w2, y = w3 X + w4 Z + w5.
+    bool placed = false;
+    double world[6] = {};
 };
 
 class MinimapFrames {
@@ -42,13 +45,14 @@ public:
     void push(MinimapFrame f);
     // The marks that quads with their middles at `at` are, one for each: null for one that is none of them. Empty when it is
     // no frame's picture.
-    std::vector<MinimapMark> match(const std::vector<std::array<float, 2>>& at, std::vector<bool>* found = nullptr);
-    bool last(MinimapFrame& out) const;
+    std::vector<MinimapMark> match(const std::vector<std::array<float, 2>>& at, std::vector<bool>* found = nullptr,
+                                   MinimapFrame* of = nullptr);  // `of`: the frame, without its marks
+    bool last(MinimapFrame& out) const;  // as the quads have their y, once a frame was found
 
 private:
     mutable std::mutex lock_;
     std::deque<MinimapFrame> frames_;
-    bool down_ = false;  // the game's y goes down the screen, as the quads' does; found out by the first match
+    bool down_ = true;   // the game's y goes down the screen, as the quads' does; found out by the first match
     bool sure_ = false;
 };
 

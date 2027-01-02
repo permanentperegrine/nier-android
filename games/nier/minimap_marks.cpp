@@ -23,10 +23,14 @@ bool MinimapFrames::last(MinimapFrame& out) const {
     std::lock_guard lk(lock_);
     if (frames_.empty()) return false;
     out = frames_.back();
+    if (!down_) {
+        for (MinimapMark& m : out.marks) m.y = -m.y, m.true_y = -m.true_y;
+        for (int k = 3; k < 6; k++) out.world[k] = -out.world[k];
+    }
     return true;
 }
 
-std::vector<MinimapMark> MinimapFrames::match(const std::vector<std::array<float, 2>>& at, std::vector<bool>* found) {
+std::vector<MinimapMark> MinimapFrames::match(const std::vector<std::array<float, 2>>& at, std::vector<bool>* found, MinimapFrame* of) {
     std::lock_guard lk(lock_);
     std::vector<MinimapMark> best;
     std::vector<bool> best_known;
@@ -57,6 +61,11 @@ std::vector<MinimapMark> MinimapFrames::match(const std::vector<std::array<float
             }
             if (count * 10 < at.size() * 8 || count < most || (count == most && sum >= least)) continue;
             most = count, least = sum, best_down = down;
+            if (of) {
+                const MinimapFrame& f = frames_[n];
+                of->wide = f.wide, of->scale = f.scale, of->frame = f.frame, of->time = f.time, of->placed = f.placed;
+                for (int k = 0; k < 6; k++) of->world[k] = (k < 3 ? 1 : sign) * f.world[k];
+            }
             best.assign(at.size(), {}), best_known.assign(at.size(), false);
             for (size_t q = 0; q < at.size(); q++)
                 if (is[q] >= 0) {
