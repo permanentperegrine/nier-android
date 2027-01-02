@@ -19,7 +19,7 @@ final class ThorSettings {
     // the 3D always at 70% of it, enlarged by NX_UPSCALE. Off, each goes back to its normal value.
     static final String[][] ALL = {{"RESOLUTION", "1080p"}, {"NX_FPS_CAP", "60"}, {"NX_NIER_MIN_SCALE", "0.7"}, {"NX_HOLD_FPS", "2"},
             {"NX_REPLAY_THREAD", "2"}, {"NX_EARLY_SUBMIT", "1"}, {"NX_LATE_RESULTS", "1"}, {"NX_KEEP_UPLOADS", "2"},
-            {"NX_SKIP_HIDDEN", "1"}, {EVEN_PACING, "1"}};
+            {"NX_SKIP_HIDDEN", "1"}, {EVEN_PACING, "1"}, {"NX_SHOW_LESS", "1"}};
 
     // The experimental ones. Whoever changed one of these has been choosing among them, so what is off may be off on purpose.
     private static final java.util.List<String> EXPERIMENTAL = java.util.Arrays.asList("NX_HOLD_FPS", "NX_REPLAY_THREAD",

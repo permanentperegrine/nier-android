@@ -26,11 +26,12 @@ final class PerformanceModes {
         // What a Thor was measured with (ThorSettings): docs/nvn/android-perf/THOR-2612.md. The others go from there.
         // 40 fps took 3.5 W of 11.6 less, and 60% instead of 70% another 0.5.
         ALL.put(BATTERY, mode("1080p", "40", "0.6", "2", "0", "2", "1", "1", "2", "1", "1"));
-        ALL.put(BALANCED, mode("1080p", "60", "0.7", "2", "0", "2", "1", "1", "2", "1", "1"));
-        // Half the pixels: 1.7 ms of the GPU's time at the same clock. NX_SHOW_LESS: late frames while running went from 8% to 2%.
+        // NX_SHOW_LESS: late frames while running went from 8% to 2%.
+        ALL.put(BALANCED, mode("1080p", "60", "0.7", "2", "1", "2", "1", "1", "2", "1", "1"));
+        // Half the pixels: 1.7 ms of the GPU's time at the same clock.
         ALL.put(SMOOTH, mode("1080p", "60", "0.5", "2", "1", "2", "1", "1", "2", "1", "1"));
         // As BALANCED, with every pixel: a minimum of 100% is the full resolution all the time (nvn_gpu_busy.cpp), so nothing is left to hold.
-        ALL.put(FULL, mode("1080p", "60", "1", "0", "0", "2", "1", "1", "2", "1", "1"));
+        ALL.put(FULL, mode("1080p", "60", "1", "0", "1", "2", "1", "1", "2", "1", "1"));
         // The time of 30 fps, for the game's own resolution.
         ALL.put(PICTURE, mode("1080p", "30", "0.8333", "0", "0", "2", "1", "1", "2", "1", "1"));
     }
@@ -48,6 +49,18 @@ final class PerformanceModes {
     static Map<String, String> settings(String mode) {
         Map<String, String> m = ALL.get(mode);
         return m == null ? new LinkedHashMap<String, String>() : m;
+    }
+
+    /** NX_SHOW_LESS came to BALANCED and FULL in 1.2. This line in config.txt says that it was decided for who had one of them on before. */
+    static final String SHOW_LESS = "NX_SHOW_LESS", SHOW_LESS_DECIDED = "SHOW_LESS_DECIDED";
+
+    /** Whether these are BALANCED or FULL as they were without it. */
+    static boolean addition(Map<String, String> now) {
+        if ("1".equals(now.get(SHOW_LESS))) return false;
+        Map<String, String> with = new LinkedHashMap<>(now);
+        with.put(SHOW_LESS, "1");
+        String mode = of(with);
+        return mode.equals(BALANCED) || mode.equals(FULL);
     }
 
     /** The one that these settings are. */

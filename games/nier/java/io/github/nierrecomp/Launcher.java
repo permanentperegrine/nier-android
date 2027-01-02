@@ -1676,14 +1676,17 @@ public class Launcher extends Activity {
         return true;
     }
 
-    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING), once, for a player who has them on. */
+    /** What came to the speed settings with 1.1 (ThorSettings.EVEN_PACING) and with 1.2 (PerformanceModes.SHOW_LESS), once each, for a player who has them on. */
     private void speedAddition() {
         if (!hasAccess()) return;
         File file = new File(dataDir(), "config.txt");
         Map<String, String> now = readConfig(file);
-        if (now.isEmpty() || now.containsKey(ThorSettings.ADDITION_DECIDED)) return;
-        if (ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
+        boolean pacing = now.containsKey(ThorSettings.ADDITION_DECIDED), less = now.containsKey(PerformanceModes.SHOW_LESS_DECIDED);
+        if (now.isEmpty() || pacing && less) return;
+        if (!pacing && ThorSettings.addition(now)) now.put(ThorSettings.EVEN_PACING, "1");
+        if (!less && PerformanceModes.addition(now)) now.put(PerformanceModes.SHOW_LESS, "1");
         now.put(ThorSettings.ADDITION_DECIDED, "1");
+        now.put(PerformanceModes.SHOW_LESS_DECIDED, "1");
         writeConfig(file, now);
     }
 
