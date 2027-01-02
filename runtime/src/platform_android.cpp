@@ -831,6 +831,7 @@ void request_immersive();  // below: runs on the UI thread
 void request_display_mode();
 
 std::atomic<float> g_window_hz{60.0f}, g_window_hz_asked{60.0f};  // display_rate_for
+std::atomic<bool> g_window_hz_back{false};  // screen_wish
 
 // The panel's refresh while the game shows (Android 11+): 60 Hz, the rate of our vsync event (hle_vi.cpp) and the
 // most the game presents. A 90 Hz panel (Lenovo Tab M11) showed a 30 fps frame for 3 refreshes or, when a present
@@ -846,8 +847,8 @@ void request_frame_rate(ANativeWindow* w) {
     static const auto set_always = reinterpret_cast<SetFrameRateStrategy>(
         lib ? dlsym(lib, "ANativeWindow_setFrameRateWithChangeStrategy") : nullptr);
     const char* e = getenv("NX_WINDOW_HZ");
-    const float hz = e ? float(std::atof(e)) : g_window_hz.load();
-    if (!w || hz <= 0) return;
+    if (!w || (e && std::atof(e) <= 0)) return;
+    const float hz = g_window_hz_back.load() ? 0 : e ? float(std::atof(e)) : g_window_hz.load();  // 0: no wish
     if (!set && !set_always) return nx::log("android: no ANativeWindow_setFrameRate (Android 10 or older): the panel's own rate");
     int32_t r = set_always ? set_always(w, hz, 1 /* COMPATIBILITY_FIXED_SOURCE */, 1 /* CHANGE_FRAME_RATE_ALWAYS */)
                            : set(w, hz, 1);
@@ -887,6 +888,7 @@ void on_cmd_now(android_app* app, int32_t cmd) {
             g_window = app->window;
             g_window_gen++;
             g_visible = true;
+            g_window_hz_back = false;
             g_window_hz_asked = g_window_hz.load();
             request_frame_rate(app->window);
             request_display_mode();
@@ -1026,6 +1028,9 @@ void tell_menu(char word) {
 }
 
 // 40 frames a second on a 60 Hz panel stay for one refresh and two in turn; at 120 Hz each stays for three.
+// The wish for a refresh rate taken back, and made again (ScreenRate).
+void screen_wish(bool on) { g_window_hz_back = !on; }
+
 void display_rate_for(int fps) {
     for (int hz : {60, 90, 120})
         if (fps > 0 && hz % fps == 0) return g_window_hz.store(float(hz));
@@ -1179,10 +1184,10 @@ extern "C" void android_main(android_app* app) {
             if (app->destroyRequested) _exit(0);
             src = nullptr;
         }
-        if (const float hz = g_window_hz.load(); hz != g_window_hz_asked.load() && g_window) {
+        if (const float hz = g_window_hz_back.load() ? 0 : g_window_hz.load(); hz != g_window_hz_asked.load() && g_window) {
             g_window_hz_asked = hz;
             request_frame_rate(g_window);
-            request_display_mode();
+            if (hz > 0) request_display_mode();
         }
         if (!started && g_window) {
             started = true;

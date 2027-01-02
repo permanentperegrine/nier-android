@@ -160,6 +160,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         dismiss(popup);
         popup = null;
         closeMenu();
+        if (rate != null) rate.stop();
+        rate = null;
         super.onStop();
     }
 
@@ -256,6 +258,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
 
     /** From the runtime: how many refreshes a second the game wants of the screen, with every new window and when that changes. */
     void onScreenRate(int hz) {
+        if (!started) return;  // it comes again with the next window
         if (rate == null) rate = new ScreenRate(this, clock);
         rate.want(hz);
     }
@@ -473,5 +476,8 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
     public void onDisplayRemoved(int id) { update(); }
 
     @Override
-    public void onDisplayChanged(int id) { update(); }
+    public void onDisplayChanged(int id) {
+        if (rate != null) rate.changed();
+        update();
+    }
 }

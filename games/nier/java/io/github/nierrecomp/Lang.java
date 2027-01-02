@@ -101,6 +101,15 @@ final class Lang {
                 "표시 (테스트와 플레이에 필요 없는 설정)",
                 "显示（测试和玩游戏不需要的设置）",
                 "顯示（測試和玩遊戲不需要的設定）");
+        put("Frame generation: the screen still runs at 60 Hz. Restart the game to switch to 120 Hz.",
+                "Génération d'images : l'écran fonctionne toujours à 60 Hz. Redémarrez le jeu pour passer à 120 Hz.",
+                "Bildgenerierung: Der Bildschirm läuft noch mit 60 Hz. Starte das Spiel neu, um auf 120 Hz zu wechseln.",
+                "Generazione di fotogrammi: lo schermo è ancora a 60 Hz. Riavvia il gioco per passare a 120 Hz.",
+                "Geração de quadros: a tela ainda está em 60 Hz. Reinicie o jogo para mudar para 120 Hz.",
+                "フレーム生成：画面がまだ60 Hzです。120 Hzにするにはゲームを再起動してください。",
+                "프레임 생성: 화면이 아직 60Hz입니다. 120Hz로 바꾸려면 게임을 다시 시작하세요.",
+                "帧生成：屏幕仍以 60 Hz 运行。请重新启动游戏以切换到 120 Hz。",
+                "影格生成：螢幕仍以 60 Hz 執行。請重新啟動遊戲以切換到 120 Hz。");
         put("Frame generation: battery saver keeps the screen at 60 Hz. Turn it off.",
                 "Génération d'images : l'économiseur de batterie garde l'écran à 60 Hz. Désactivez-le.",
                 "Bildgenerierung: Der Energiesparmodus hält den Bildschirm bei 60 Hz. Schalte ihn aus.",

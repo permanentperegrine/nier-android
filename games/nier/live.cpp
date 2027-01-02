@@ -1628,6 +1628,7 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_change(JNIEnv*,
 }
 
 // Whether the controller is for the port's menu (GameActivity.onPad) instead of the game.
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_screenWish(JNIEnv*, jclass, jboolean on) { nx::plat::screen_wish(on); }
 extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_Live_menuTakesPad(JNIEnv*, jclass, jboolean on) { nx::plat::menu_takes_pad(on); }
 
 // The sound of an achievement's popup.

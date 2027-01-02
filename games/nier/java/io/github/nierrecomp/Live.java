@@ -35,6 +35,8 @@ final class Live {
 
     private static native void menuTakesPad(boolean on);
 
+    private static native void screenWish(boolean on);
+
     private static native boolean paused();
 
     private static native boolean scene();
@@ -171,6 +173,9 @@ final class Live {
     static void soundEarned() { if (loaded) earned(); }
 
     /** Whether the controller is for the menu instead of the game: GameActivity.onPad then gets what is pressed. */
+    /** Whether the game's window asks for a refresh rate of its own (ScreenRate). */
+    static void wishScreen(boolean on) { if (loaded) screenWish(on); }
+
     static void takePad(boolean on) { if (loaded) menuTakesPad(on); }
 
     /** Whether a held finger marks moments: only while one of the performance tests is on. */
