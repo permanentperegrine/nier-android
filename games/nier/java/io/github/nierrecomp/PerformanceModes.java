@@ -12,7 +12,7 @@ import java.util.Map;
  */
 final class PerformanceModes {
     static final String KEY = "PERFORMANCE_MODE", OWN = "own", STANDARD = "standard", BATTERY = "battery", BATTERY_FRAMES = "battery_frames", BALANCED = "balanced",
-            SMOOTH = "smooth", FULL = "full";
+            SMOOTH = "smooth", FULL = "full", LIGHT = "light";
 
     /** What they all set; the frame rate and the frame generation are choices of their own, which only BATTERY_FRAMES sets. The first four differ between them; the others are how the port gets its work done faster, on in all but STANDARD. */
     static final List<String> KEYS = Arrays.asList("RESOLUTION", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS", "NX_SHOW_LESS",
@@ -43,6 +43,9 @@ final class PerformanceModes {
         ALL.put(SMOOTH, mode("1080p", "0.5", "2", "1", "2", "1", "1", "2", "1", "1"));
         // As BALANCED, with every pixel: a minimum of 100% is the full resolution all the time (nvn_gpu_busy.cpp), so nothing is left to hold.
         ALL.put(FULL, mode("1080p", "1", "0", "1", "2", "1", "1", "2", "1", "1"));
+        // BALANCED at 720p, for a phone that is too slow for 1080p. On an Adreno 710 (issue 1) at 30 fps 720p with the 3D at 83% ran better
+        // than 1080p at 50%. NX_REPLAY_THREAD is 1 as there: its four fast cores are alike, and 2 was not tried on it.
+        ALL.put(LIGHT, mode("720p", "0.6", "1", "1", "1", "1", "1", "2", "1", "1"));
     }
 
     private PerformanceModes() {}

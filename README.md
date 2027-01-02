@@ -149,6 +149,7 @@ up and down switch the camera between three distances, near, normal and far, and
 | Balanced (from the start on an AYN Thor) | 70 to 100% of 1080p, as high as the GPU can hold |
 | Smoothest | always 50% of 1080p |
 | Full 1080p | 1080p, never lowered |
+| Balanced at 720p (not in 1.2.0 yet) | 60 to 100% of 720p, as high as the GPU can hold: for devices too slow for 1080p |
 
 **Frame rate**, right below it, is a choice of its own that only **Battery saver with frame generation** changes, and it changes at once during play: 30 (from the start), 40, or 60 (from the start on an AYN Thor). On a Thor 40 fps takes nearly a third less power than 60.
 
@@ -171,7 +172,7 @@ device's own performance mode where it can be read. The test **General** is ther
 |---|---|
 | Adreno 740 (Snapdragon 8 Gen 2) with PurpleVK, a Turnip driver | **Tested**: what this fork was made and played with |
 | Adreno 740 with the system's driver | **Tested briefly**: the prologue, and a few minutes in the City Ruins, 60 fps there, picture right. New graphics can stutter the first time they show (up to 1.7 s) |
-| Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player:** 1080p at 30 fps in the City Ruins, with only global illumination reduced. It did need a custom driver |
+| Adreno 710 (Snapdragon 7s Gen 2, Poco X6 5G) with Turnip-8Gen3-Peanuts-27.0.0 | **Reported by a player** with 1.1.1, in the City Ruins at a cap of 30 fps: 29.7 fps on average at 720p with low graphics and nearby shadows only, 28.9 with high graphics and all shadows, 28.1 at 1080p with the 3D at 50%. It did need a custom driver |
 | Other Adreno 7xx and 8xx | Likely to run, untested with this fork. If the picture looks wrong, try a Turnip driver for your GPU (**Game setup → GPU driver → Import driver**) |
 | Adreno 6xx | The original port was made on an Adreno 610: it runs, slowly |
 | Mali-G715 (Tensor G4, Pixel 9a) with the system's driver | **Tried briefly** with 1.1: 15 to 22 fps in the City Ruins at 720p |

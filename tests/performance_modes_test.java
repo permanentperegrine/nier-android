@@ -14,7 +14,7 @@ final class PerformanceModesTest {
     }
 
     public static void main(String[] args) {
-        String[] modes = {PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BATTERY_FRAMES, PerformanceModes.BALANCED, PerformanceModes.SMOOTH, PerformanceModes.FULL};
+        String[] modes = {PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BATTERY_FRAMES, PerformanceModes.BALANCED, PerformanceModes.SMOOTH, PerformanceModes.FULL, PerformanceModes.LIGHT};
         Map<String, String> now = new HashMap<>();
         for (String from : modes)
             for (String to : modes) {

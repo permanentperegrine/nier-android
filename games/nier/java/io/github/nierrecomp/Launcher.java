@@ -509,19 +509,21 @@ public class Launcher extends Activity {
         // Not a setting of its own: sets those of PerformanceModes, and shows which of them they are.
         options.add(new Option(PerformanceModes.KEY, "Modo de rendimiento", "Performance mode",
                 new String[] {PerformanceModes.OWN, PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BATTERY_FRAMES, PerformanceModes.BALANCED,
-                        PerformanceModes.SMOOTH, PerformanceModes.FULL},
+                        PerformanceModes.SMOOTH, PerformanceModes.FULL, PerformanceModes.LIGHT},
                 new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (720p; lo más seguro en cualquier dispositivo)",
                         "Ahorro de batería (3D siempre al 70 % de 1080p; menos consumo que «Equilibrado»)",
                         "Ahorro de batería con generación de fotogramas (40 fps, 3D siempre al 70 %; en una AYN Thor, cerca de un cuarto menos de consumo que a 60 fps)",
                         "Equilibrado (3D del 70 al 100 % de 1080p; recomendado para AYN Thor y similares)",
                         "Máxima fluidez (3D al 50 %; imagen más suave y menos bajadas)",
-                        "1080p completos (3D siempre al 100 %; más nítido, con más consumo y más bajadas)"},
+                        "1080p completos (3D siempre al 100 %; más nítido, con más consumo y más bajadas)",
+                        "Balanced at 720p (3D at 60 to 100% of 720p; for devices too slow for 1080p)"},  // not translated yet
                 new String[] {"Your own settings (changed one by one)", "Standard (720p; the safest on any device)",
                         "Battery saver (3D always at 70% of 1080p; less power than \"Balanced\")",
                         "Battery saver with frame generation (40 fps, 3D always at 70%; on an AYN Thor about a quarter less power than 60 fps)",
                         "Balanced (3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
                         "Smoothest (3D at 50%; softer picture, fewer dips)",
-                        "Full 1080p (3D always at 100%; sharper, more power and more dips)"}, 1));
+                        "Full 1080p (3D always at 100%; sharper, more power and more dips)",
+                        "Balanced at 720p (3D at 60 to 100% of 720p; for devices too slow for 1080p)"}, 1));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "2", "1"},
                 new String[] {"Desactivadas", "Solo cercanas (experimental)", "Activadas"},
                 new String[] {"Off", "Nearby only (experimental)", "On"}, 2));
