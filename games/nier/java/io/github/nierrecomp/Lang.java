@@ -336,8 +336,7 @@ final class Lang {
         put("Mods", "Mods", "Mods", "Mod", "Mods", "MOD", "모드", "模组", "模組");
         put("Install", "Installer", "Installieren", "Installa", "Instalar", "インストール", "설치", "安装", "安裝");
         put("Manage", "Gérer", "Verwalten", "Gestisci", "Gerenciar", "管理", "관리", "管理", "管理");
-        put("Bloom (experimental)", "Bloom (expérimental)", "Bloom (experimentell)", "Bloom (sperimentale)",
-                "Bloom (experimental)", "ブルーム（実験的）", "블룸 (실험적)", "泛光（实验性）", "泛光（實驗性）");
+        put("Bloom", "Bloom", "Bloom", "Bloom", "Bloom", "ブルーム", "블룸", "泛光", "泛光");
         put("On (normal)", "Activé (normal)", "An (normal)", "Attivato (normale)", "Ativado (normal)", "オン（通常）",
                 "켬 (기본)", "开（正常）", "開（正常）");
         put("Touch stick sensitivity", "Sensibilité du stick tactile", "Empfindlichkeit des Touch-Sticks",

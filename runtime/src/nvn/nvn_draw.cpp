@@ -14,6 +14,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "nvn_bloom.h"
 #include "nvn_flicker_test.h"
 #include "nvn_live_settings.h"
 #include "nvn_skip_hidden.h"
@@ -499,11 +500,27 @@ bool shadow_draw_skipped(const Targets& t) {
            c->view_type == VK_IMAGE_VIEW_TYPE_2D;
 }
 
-// NX_DISABLE_BLOOM=1 (the launcher's "Post-procesado: desactivado"): no draws into bloom/blur mip chains.
+// NX_DISABLE_BLOOM=1 (the launcher's "Post-procesado: desactivado"): no draws into bloom/blur mip chains. Not where the game's
+// bloom is known (nvn_bloom.h): NieR's has a texture for each size, and this never met it.
 bool bloom_draw_skipped(const Targets& t) {
-    if (!live(Live::NoBloom)) return false;
+    if (!live(Live::NoBloom) || !bloom().sum_fs.empty()) return false;
     if (t.color_count > 0 && t.views.level[0] > 0) return true;
     return false;
+}
+
+// There, the draws that make the bloom's picture leave it black.
+bool bloom_sum_skipped(VkCommandBuffer cb, const Targets& t, const ShaderInfo* fs) {
+    if (!live(Live::NoBloom) || !fs || !t.color_count || !t.colors[0]) return false;
+    const GpuImage* img = image_of(t.colors[0]);
+    if (!img) return false;
+    const BloomDraw d = bloom_draw(bloom(), fs->hash, img->width, img->height, t.depth != 0, g_state.color.blend_enable[0] != 0);
+    if (d == BloomDraw::First) {
+        Cmd black{Cmd::ClearColor};  // as if the game cleared it
+        black.n = 0, black.mask = 0xF;
+        std::fill_n(black.f, 4, 0.0f);
+        draw_clear(cb, t, black);
+    }
+    return d != BloomDraw::Other;
 }
 
 // Live experiments while playing (debugging HUD glitches without a restart): a file named live_flags in the data
@@ -818,6 +835,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         g_stats.no_vertex++;
         return false;
     }
+    if (bloom_sum_skipped(cb, t, fs)) return false;
     // NX_DEBUG_FX=<fs hash>: for draws with that fragment shader, now and then, the 160-byte instance record NieR's
     // effect vertex shaders read (index: vertex uniform buffer 4's first word; colour at +48) from each vertex storage
     // binding, and whether a dispatch of this submit wrote it.

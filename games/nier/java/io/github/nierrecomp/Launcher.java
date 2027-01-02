@@ -59,8 +59,8 @@ import java.util.Map;
  *   3D upscaling  how a 3D scene below the window's resolution is enlarged: the game's own way (NX_UPSCALE=0,
  *               default), FSR 1 (1), FSR 1 without its sharpening (2) or Snapdragon GSR 1 (3, default on Adreno GPUs;
  *               runtime nvn_upscale.cpp)
- *   bloom       experimental: on (NX_DISABLE_BLOOM=0, default) or off (1: runtime nvn_draw.cpp skips every draw into a
- *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
+ *   bloom       the glow around bright things: on (NX_DISABLE_BLOOM=0, default) or off (1: its picture is left black, runtime
+ *               nvn_bloom.h)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
  *   second screen  on (NX_SECOND_SCREEN=1, default: a panel on the device's other display, GameActivity) or off (0)
  *   main screen minimap  hidden while the second screen shows its map (NX_HIDE_MINIMAP=1, default, live.cpp) or shown (0)
@@ -521,9 +521,7 @@ public class Launcher extends Activity {
                         "FSR 1 sin realce de nitidez (menos trabajo)", "Snapdragon GSR 1 (casi tan nítido; pensado para GPU Adreno, donde es lo normal)"},
                 new String[] {"The game's (softer)", "FSR 1 (sharper; a little more work for the GPU)",
                         "FSR 1 without its sharpening (less work)", "Snapdragon GSR 1 (nearly as sharp; made for Adreno GPUs, normal there)"}, adreno() ? 3 : 0));
-        // Experimental: the runtime's heuristic (draws into mip levels above 0) was made on P5R, so it may take other
-        // effects with the bloom. Bloom stays on unless the player turns it off.
-        options.add(new Option("NX_DISABLE_BLOOM", "Bloom (experimental)", "Bloom (experimental)",
+        options.add(new Option("NX_DISABLE_BLOOM", "Bloom", "Bloom",
                 new String[] {"0", "1"},
                 new String[] {"Activado (normal)", "Desactivado"},
                 new String[] {"On (normal)", "Off"}, 0));
