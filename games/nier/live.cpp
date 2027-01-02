@@ -41,6 +41,7 @@
 #include "map_looks.h"
 #include "map_pieces.h"
 #include "map_store.h"
+#include "minimap_marks.h"
 #include "marker_quest.h"
 #include "menu_symbols.h"
 #include "achievement_record.h"
@@ -711,6 +712,8 @@ struct Objective {                      // of the game's list of the map's icons
     int quest;                          // its number, 0: the story, nier::use::kNoQuest
 };
 std::vector<Objective> g_objectives;
+std::atomic<bool> g_told_failed{false};  // the icons drawn are not what the game's code says (minimap_marks.h): as if it said nothing
+std::atomic<bool> g_told{false};         // g_own has its icons from there
 int g_objectives_of = -1;               // as g_fit_of
 constexpr double kMapScale = 1024.0 / 560;  // of the map's plane, for a metre
 constexpr uint64_t kPictureAge = 120'000 * kMs;
@@ -768,6 +771,45 @@ int mark(int held_ms) {
     return number;
 }
 
+// What the game's code said of the icons among `quads`. How many it had lately, or -1: it says nothing.
+int tell(std::vector<MapQuad>& quads, uint64_t now) {
+    static int wrong = 0, right = 0, logged = 0;
+    MinimapFrame last;
+    // Without a map nothing is placed either way; the last frame stays the last while the minimap is away.
+    if (g_told_failed || !minimap_frames().last(last)) return -1;
+    std::vector<size_t> icons;
+    std::vector<std::array<float, 2>> at;
+    for (size_t k = 0; k < quads.size(); k++) {
+        const MapQuad& q = quads[k];
+        if (!q.icon) continue;
+        const float u = (q.left + q.right) / 2, v = (q.top + q.bottom) / 2;
+        icons.push_back(k), at.push_back({q.m[0] * u + q.m[1] * v + q.m[2] - kMapX, q.m[3] * u + q.m[4] * v + q.m[5] - kMapY});
+    }
+    if (icons.empty()) return int(last.marks.size());
+    std::vector<bool> known;
+    const std::vector<MinimapMark> marks = minimap_frames().match(at, &known);
+    for (size_t k = 0; k < marks.size(); k++) {
+        MapQuad& q = quads[icons[k]];
+        q.told = true;
+        if (!known[k]) continue;
+        const MinimapMark& m = marks[k];
+        q.objective = m.objective, q.quest = m.quest, q.radius = m.radius * last.scale;
+        q.move_x = m.true_x - m.x, q.move_y = m.true_y - m.y;
+    }
+    if (marks.empty()) wrong++;
+    else right++, wrong = 0;
+    if ((right == 1 && logged < 1) || (marks.empty() && wrong % 60 == 59 && logged < 10)) {
+        logged++;
+        std::string a, b;
+        for (size_t k = 0; k < at.size() && k < 6; k++) a += " " + std::to_string(at[k][0]) + "," + std::to_string(at[k][1]);
+        for (size_t k = 0; k < last.marks.size() && k < 6; k++) b += " " + std::to_string(last.marks[k].x) + "," + std::to_string(last.marks[k].y);
+        log("live: own map: the icons drawn are %s, %zu at%s; the game's last %zu, %.0f ms ago, at%s", marks.empty() ? "not the game's" : "known", at.size(), a.c_str(),
+            last.marks.size(), double(now - last.time) / 1e6, b.c_str());
+    }
+    if (wrong > 300 && !g_told_failed.exchange(true)) log("live: own map: the minimap's window is left as it is");
+    return int(last.marks.size());
+}
+
 // On the thread that replays the game's drawing, with every frame.
 void take_quads(const nvn::UiFrame& frame) {
     static int logged = 0;
@@ -785,7 +827,14 @@ void take_quads(const nvn::UiFrame& frame) {
         quads.push_back(m);
     }
     std::lock_guard lk(g_own_lock);
-    g_own.take(quads, frame.has_view ? frame.view : nullptr, now, frame.has_border);
+    const int listed = tell(quads, now);
+    g_own.take(quads, frame.has_view ? frame.view : nullptr, now, frame.has_border, listed);
+    g_told = listed >= 0;
+    if (listed >= 0 && g_own.live()) {
+        g_objectives.clear();
+        for (const MapIcons::Objective& o : g_own.icons().objectives()) g_objectives.push_back({o.x, o.y, o.radius, o.quest});
+        g_objectives_of = g_own.icons().clears();
+    }
     g_own_frames++;
     // For finding scenes in the log: when the minimap goes and comes, and the camera's cuts.
     static int window = -1, windows = 0, cuts = 0;
@@ -1059,6 +1108,14 @@ void watch_quads() {
     w.icons_fs = "c6c2e21bcb763c56";                                 // the objective, save points, ...
     const float side = kMapSide / 2 + 12, area[4] = {kMapX - side, kMapY - side, kMapX + side, kMapY + side};
     std::copy(area, area + 4, w.icons_area);
+    w.own_icons = [](const std::vector<std::array<float, 2>>& middles) {
+        if (g_told_failed) return false;
+        auto at = middles;
+        for (auto& p : at) p[0] -= kMapX, p[1] -= kMapY;
+        return !minimap_frames().match(at).empty();
+    };
+    // While the minimap itself is not shown its window has no end, so that the game puts all icons where they are.
+    set_minimap_wide([] { return !g_told_failed && nvn::live(nvn::Live::HideMinimap) && plat::monotonic_ns() < g_own_until.load(); });
     w.view_vs = "833624c03e17b4ae", w.view_fs = "089e6f0adee3a387";  // a full-screen pass of the 3D
     w.wanted = [] { return plat::monotonic_ns() < g_own_until.load(); };
     w.border_fs[0] = "db501c4d4c142e11", w.border_fs[1] = "5a05b9f46313f632";
@@ -1247,10 +1304,16 @@ void poll_markers() {
         std::memcpy(&radius, &m.words[9], sizeof radius);
         objectives.push_back({double(m.x), double(m.z), radius > 0 && radius < 1e4f ? double(radius) : 0, m.list == nier::use::kStoryList ? 0 : nier::use::quest_of(m.words)});
     }
+    std::vector<int> on_map;  // also those that are not on the list
+    if (g_told) {
+        std::lock_guard lk(g_own_lock);
+        for (const Objective& o : g_objectives) on_map.push_back(o.quest);
+    }
     {
         std::lock_guard lk(g_lock);
         g_objective_quests.clear();
         for (const Objective& o : objectives) g_objective_quests.insert(o.quest);
+        for (const int quest : on_map) g_objective_quests.insert(quest);
     }
     std::vector<MapMarker> markers;
     for (const StoredMarker& m : stored) markers.push_back({double(m.x), double(m.z), m.kind(), m.id()});
@@ -1261,13 +1324,13 @@ void poll_markers() {
     {
         std::lock_guard lk(g_own_lock);
         WorldFit fit = g_fit;
-        g_objectives.clear();
+        if (!g_told) g_objectives.clear();
         if (g_fit_of != g_own.icons().clears() || !fit.solve(kMapScale)) return;
         g_own.set_markers(markers, fit.scale, fit.left, fit.top, fit.sure);
         sure = fit.sure;
         c = g_own.icons().markers(), looks = g_own.icons().learned();
         for (Objective& o : objectives) o.x = fit.scale * o.x + fit.left + c.off_x, o.y = fit.scale * o.y + fit.top + c.off_y, o.radius *= std::fabs(fit.scale);
-        g_objectives = std::move(objectives), g_objectives_of = g_fit_of;
+        if (!g_told) g_objectives = std::move(objectives), g_objectives_of = g_fit_of;
         at_x = (g_own.icons().player_x() - fit.left - c.off_x) / fit.scale, at_z = (g_own.icons().player_y() - fit.top - c.off_y) / fit.scale;
     }
     static uint64_t reported = 0;
