@@ -191,6 +191,7 @@ bool g_draw_untrimmed = false;
 std::recursive_mutex& gpu_lock() { return g_gpu; }
 VkDevice vk_device() { return VK_NULL_HANDLE; }
 VkQueue vk_queue() { return VK_NULL_HANDLE; }
+std::mutex& queue_lock() { static std::mutex m; return m; }
 VkPhysicalDevice vk_physical() { return VK_NULL_HANDLE; }
 uint32_t memory_type(uint32_t, VkMemoryPropertyFlags) { return 0; }
 bool gpu_is_integrated() { return true; }
