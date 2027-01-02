@@ -142,13 +142,14 @@ up and down switch the camera between three distances, near, normal and far, and
 |---|---|
 | Standard (from the start; the safest on any device) | 720p, lowered to 60% when the GPU is behind |
 | Battery saver | always 70% of 1080p, for less power |
+| Battery saver with frame generation | the same at 40 fps with frame generation: on an AYN Thor about a quarter less power than 60 fps |
 | Balanced (from the start on an AYN Thor) | 70 to 100% of 1080p, as high as the GPU can hold |
 | Smoothest | always 50% of 1080p |
 | Full 1080p | 1080p, never lowered |
 
-**Frame rate**, right below it, is a choice of its own that no mode changes, and it changes at once during play: 30 (from the start), 40, or 60 (from the start on an AYN Thor). On a Thor 40 fps takes nearly a third less power than 60.
+**Frame rate**, right below it, is a choice of its own that only **Battery saver with frame generation** changes, and it changes at once during play: 30 (from the start), 40, or 60 (from the start on an AYN Thor). On a Thor 40 fps takes nearly a third less power than 60.
 
-**Frame generation** (experimental, off by default), below that, makes motion look smoother: it draws an extra picture between every two of the game's, so that 60 fps looks like 120, and 30 like 60. It needs the screen at 120 Hz and uses more battery, controls react slightly later, and it pauses by itself in the most demanding places. No mode turns it on or off.
+**Frame generation** (experimental, off by default), below that, makes motion look smoother: it draws an extra picture between every two of the game's, so that 60 fps looks like 120, and 30 like 60. It needs the screen at 120 Hz and uses more battery, controls react slightly later, and it pauses by itself in the most demanding places. Only the mode **Battery saver with frame generation** turns it on. When you leave that mode, your own frame rate and frame generation setting come back. Where the screen stays at 60 Hz, it runs at 40 fps alone.
 
 What a mode sets is also there by itself, under **Performance → Advanced performance**, and the resolution under **Picture**. With another mixture the mode says "Your own settings".
 

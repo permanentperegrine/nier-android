@@ -9,7 +9,7 @@ namespace nx::nvn {
 
 uint64_t ScreenSlots::next(uint64_t now, uint64_t period, uint64_t lead) {
     if (!refresh_ || !shown_ || !period) return 0;
-    const uint64_t each = (period + refresh_ / 2) / refresh_ * refresh_;  // for a picture
+    const uint64_t each = refreshes_in(period, refresh_) * refresh_;  // for a picture
     if (each < 2 * refresh_) return 0;
     const uint64_t ready = now + lead;
     const uint64_t first = ready <= shown_ ? shown_ : shown_ + (ready - shown_ + refresh_ - 1) / refresh_ * refresh_;

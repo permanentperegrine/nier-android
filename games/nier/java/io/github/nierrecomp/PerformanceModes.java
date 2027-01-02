@@ -11,12 +11,16 @@ import java.util.Map;
  * behind from the one before. No Android in it, for tests/performance_modes_test.java.
  */
 final class PerformanceModes {
-    static final String KEY = "PERFORMANCE_MODE", OWN = "own", STANDARD = "standard", BATTERY = "battery", BALANCED = "balanced",
+    static final String KEY = "PERFORMANCE_MODE", OWN = "own", STANDARD = "standard", BATTERY = "battery", BATTERY_FRAMES = "battery_frames", BALANCED = "balanced",
             SMOOTH = "smooth", FULL = "full";
 
-    /** What they set; not the frame rate (NX_FPS_CAP), which is a choice of its own. The first four differ between them; the others are how the port gets its work done faster, on in all but STANDARD. */
+    /** What they all set; the frame rate and the frame generation are choices of their own, which only BATTERY_FRAMES sets. The first four differ between them; the others are how the port gets its work done faster, on in all but STANDARD. */
     static final List<String> KEYS = Arrays.asList("RESOLUTION", "NX_NIER_MIN_SCALE", "NX_HOLD_FPS", "NX_SHOW_LESS",
             "NX_REPLAY_THREAD", "NX_EARLY_SUBMIT", "NX_LATE_RESULTS", "NX_KEEP_UPLOADS", "NX_SKIP_HIDDEN", "NX_EVEN_PACING");
+
+    private static final String RATE = "NX_FPS_CAP", GENERATION = "NX_FRAME_GEN";
+    // What BATTERY_FRAMES sets beside KEYS, the line with the player's own meanwhile, and its normal value.
+    private static final String[][] SAVED = {{RATE, "FPS_CAP_BEFORE_SAVER", "30"}, {GENERATION, "FRAME_GEN_BEFORE_SAVER", "0"}};
 
     private static final Map<String, Map<String, String>> ALL = new LinkedHashMap<>();
 
@@ -25,7 +29,13 @@ final class PerformanceModes {
         ALL.put(STANDARD, mode("720p", "0.6", "0", "0", "0", "0", "0", "0", "0", "0"));
         // What a Thor was measured with (ThorSettings): docs/nvn/android-perf/THOR-2612.md. The others go from there.
         // Always at 70%: what a cheaper frame saves is not spent on more pixels.
-        ALL.put(BATTERY, mode("1080p", "0.7", "2", "1", "2", "1", "1", "2", "1", "1"));
+        final Map<String, String> battery = mode("1080p", "0.7", "2", "1", "2", "1", "1", "2", "1", "1"), frames = new LinkedHashMap<>(battery);
+        // The same at 40 fps with made-up pictures between: 6.6 W on a Thor, 6.3 without them and 8.7 at 60 fps. On a screen that stays at 60 Hz
+        // it is 40 fps alone (nvn_vk.cpp, screen_twice). Before BATTERY, which it is too (of).
+        frames.put(RATE, "40");
+        frames.put(GENERATION, "1");
+        ALL.put(BATTERY_FRAMES, frames);
+        ALL.put(BATTERY, battery);
         // NX_SHOW_LESS: late frames while running went from 8% to 2%.
         // The 3D goes up from 70% where the GPU has the time.
         ALL.put(BALANCED, mode("1080p", "0.7", "1", "1", "2", "1", "1", "2", "1", "1"));
@@ -85,6 +95,33 @@ final class PerformanceModes {
         out.putAll(ALL.get(battery ? BATTERY : FULL));
         if (battery) out.put("NX_FPS_CAP", "60");
         return out;
+    }
+
+    /** Chooses a mode. The player's own of what only BATTERY_FRAMES sets wait in two lines of config.txt until another one is chosen. */
+    static void set(Map<String, String> now, String mode) {
+        if (!ALL.containsKey(mode)) return;
+        for (String[] s : SAVED) {
+            if (!mode.equals(BATTERY_FRAMES)) {
+                String own = now.remove(s[1]);
+                if (own != null) now.put(s[0], own);
+            } else if (!now.containsKey(s[1])) now.put(s[1], now.containsKey(s[0]) ? now.get(s[0]) : s[2]);
+        }
+        now.putAll(ALL.get(mode));
+        // With the player's own 40 fps and frame generation this would still be the other one.
+        if (mode.equals(BATTERY) && of(now).equals(BATTERY_FRAMES)) now.put(GENERATION, "0");
+        now.put(KEY, mode);
+    }
+
+    /** The player changed this one: if it is one of the two, it is what comes back. */
+    static void chosen(Map<String, String> now, String key) {
+        for (String[] s : SAVED) if (s[0].equals(key) && now.containsKey(s[1])) now.put(s[1], now.get(key));
+    }
+
+    /** The two lines, as they are in one map, in another. */
+    static void copySaved(Map<String, String> from, Map<String, String> to) {
+        for (String[] s : SAVED)
+            if (from.containsKey(s[1])) to.put(s[1], from.get(s[1]));
+            else to.remove(s[1]);
     }
 
     /** The one that these settings are. */

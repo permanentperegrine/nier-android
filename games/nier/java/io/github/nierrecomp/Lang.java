@@ -191,6 +191,15 @@ final class Lang {
                 "배터리 절약 (3D는 항상 1080p의 70%, \"균형\"보다 전력 절약)",
                 "省电（3D 始终为 1080p 的 70%；比“均衡”更省电）",
                 "省電（3D 一律為 1080p 的 70%；比「均衡」更省電）");
+        put("Battery saver with frame generation (40 fps, 3D always at 70%; on an AYN Thor about a quarter less power than 60 fps)",
+                "Économie de batterie avec génération d'images (40 fps, 3D toujours à 70 % ; sur une AYN Thor, environ un quart de consommation en moins qu'à 60 fps)",
+                "Akku sparen mit Bildgenerierung (40 fps, 3D immer mit 70 %; auf einem AYN Thor etwa ein Viertel weniger Verbrauch als bei 60 fps)",
+                "Risparmio batteria con generazione di fotogrammi (40 fps, 3D sempre al 70%; su AYN Thor circa un quarto di consumo in meno che a 60 fps)",
+                "Economia de bateria com geração de quadros (40 fps, 3D sempre a 70%; no AYN Thor, cerca de um quarto menos de consumo que a 60 fps)",
+                "バッテリー節約＋フレーム生成（40 fps、3Dは常に70%、AYN Thorでは60 fpsより消費電力が約4分の1減）",
+                "배터리 절약 + 프레임 생성 (40 fps, 3D는 항상 70%, AYN Thor에서 60 fps보다 전력 약 25% 감소)",
+                "省电加帧生成（40 fps，3D 始终为 70%；在 AYN Thor 上比 60 fps 省电约四分之一）",
+                "省電加影格生成（40 fps，3D 一律為 70%；在 AYN Thor 上比 60 fps 省電約四分之一）");
         put("Balanced (3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
                 "Équilibré (3D de 70 à 100 % de 1080p ; recommandé pour AYN Thor et similaires)",
                 "Ausgewogen (3D mit 70 bis 100 % von 1080p; empfohlen für AYN Thor und ähnliche)",

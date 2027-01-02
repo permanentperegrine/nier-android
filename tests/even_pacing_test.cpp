@@ -127,5 +127,12 @@ int main() {
     check(s.next(1'000'000'000, 16'666'667, 0) == 0, "nothing asked for before the screen is known");
     s.refresh(16'666'667), s.shown(1'000'000'000);
     check(s.next(1'000'000'000, 16'666'667, 0) == 0, "nor with one refresh a picture");
+    s.refresh(16'666'666);
+    check(s.next(1'000'000'000, 25'000'000, 0) == 0, "nor for 40 fps at 60 Hz");
+    bool fit = true;
+    const struct { double hz, fps; int n; } fits[] = {{60, 60, 1}, {60, 40, 1}, {59.9, 40, 1}, {60.1, 40, 1}, {60, 30, 2}, {90, 60, 1}, {90, 40, 2}, {90, 30, 3},
+        {120, 60, 2}, {119.5, 60, 2}, {120.5, 60, 2}, {120, 40, 3}, {120, 30, 4}};
+    for (const auto& f : fits) fit &= refreshes_in(uint64_t(1e9 / f.fps), uint64_t(1e9 / f.hz)) == uint64_t(f.n);
+    check(fit, "as many refreshes as fit in a frame");
     return g_failed != 0;
 }

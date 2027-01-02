@@ -492,15 +492,17 @@ public class Launcher extends Activity {
                 new String[] {"30 fps (the safest on any device)", "40 fps (on an AYN Thor nearly a third less power than at 60)", "60 fps (recommended for AYN Thor and similar)"}, 0));
         // Not a setting of its own: sets those of PerformanceModes, and shows which of them they are.
         options.add(new Option(PerformanceModes.KEY, "Modo de rendimiento", "Performance mode",
-                new String[] {PerformanceModes.OWN, PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BALANCED,
+                new String[] {PerformanceModes.OWN, PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BATTERY_FRAMES, PerformanceModes.BALANCED,
                         PerformanceModes.SMOOTH, PerformanceModes.FULL},
                 new String[] {"Tus propios ajustes (cambiados uno a uno)", "Estándar (720p; lo más seguro en cualquier dispositivo)",
                         "Ahorro de batería (3D siempre al 70 % de 1080p; menos consumo que «Equilibrado»)",
+                        "Ahorro de batería con generación de fotogramas (40 fps, 3D siempre al 70 %; en una AYN Thor, cerca de un cuarto menos de consumo que a 60 fps)",
                         "Equilibrado (3D del 70 al 100 % de 1080p; recomendado para AYN Thor y similares)",
                         "Máxima fluidez (3D al 50 %; imagen más suave y menos bajadas)",
                         "1080p completos (3D siempre al 100 %; más nítido, con más consumo y más bajadas)"},
                 new String[] {"Your own settings (changed one by one)", "Standard (720p; the safest on any device)",
                         "Battery saver (3D always at 70% of 1080p; less power than \"Balanced\")",
+                        "Battery saver with frame generation (40 fps, 3D always at 70%; on an AYN Thor about a quarter less power than 60 fps)",
                         "Balanced (3D at 70 to 100% of 1080p; recommended for AYN Thor and similar)",
                         "Smoothest (3D at 50%; softer picture, fewer dips)",
                         "Full 1080p (3D always at 100%; sharper, more power and more dips)"}, 1));
@@ -1329,9 +1331,18 @@ public class Launcher extends Activity {
 
     private boolean skipChosen;  // the player changed it here
 
+    private Map<String, String> asked;  // the settings with the last choice
+
     private void choose(Option o, int which) {
         o.pick = which;
-        if (o.key.equals(PerformanceModes.KEY)) setMode(options, o.values[which]);
+        Map<String, String> now = new LinkedHashMap<>(config);
+        for (Option s : options) now.put(s.key, s.values[s.pick]);
+        if (o.key.equals(PerformanceModes.KEY)) {
+            PerformanceModes.set(now, o.values[which]);
+            for (String key : PerformanceModes.settings(PerformanceModes.BATTERY_FRAMES).keySet())
+                for (Option s : options) if (s.key.equals(key)) s.pick(now.get(key));
+        } else PerformanceModes.chosen(now, o.key);
+        asked = now;
         showMode(options);
         hideDevelopers();
         if (SKIP.equals(o.key)) skipChosen = true;
@@ -1780,11 +1791,6 @@ public class Launcher extends Activity {
     }
 
     /** Sets what this mode sets. */
-    static void setMode(List<Option> options, String mode) {
-        Map<String, String> settings = PerformanceModes.settings(mode);
-        for (Option o : options) o.pick(settings.get(o.key));
-    }
-
     /** Which mode the settings are. */
     static void showMode(List<Option> options) {
         Map<String, String> now = new LinkedHashMap<>();
@@ -2607,6 +2613,8 @@ public class Launcher extends Activity {
         if (!dataDir().isDirectory()) return;
         load();
         for (Option o : options) config.put(o.key, o.values[o.pick]);
+        if (asked != null) PerformanceModes.copySaved(asked, config);
+        asked = null;
         if (skipChosen) SkipLauncher.chosen(config);
         derive(config);
         writeConfig(new File(dataDir(), "config.txt"), config);

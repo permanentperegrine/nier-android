@@ -471,7 +471,7 @@ final class GameMenu extends FrameLayout {
         }
         config.put(o.key, o.values[o.pick]);
         if (o.key.equals(PerformanceModes.KEY)) {
-            config.putAll(PerformanceModes.settings(o.values[o.pick]));
+            PerformanceModes.set(config, o.values[o.pick]);
             Launcher.derive(config);
         } else if (o.pick == 0) {
             Launcher.hideDevelopers(config);
@@ -501,6 +501,7 @@ final class GameMenu extends FrameLayout {
         Map<String, String> config = Launcher.readConfig(file());
         if (config.isEmpty()) return false;  // not readable: nothing is to be lost
         config.put(o.key, o.values[o.pick]);
+        PerformanceModes.chosen(config, o.key);
         if (o.key.equals(Launcher.SKIP)) SkipLauncher.chosen(config);
         if (o.key.equals("RESOLUTION") || o.key.equals("GRAPHICS")) Launcher.derive(config);
         return Launcher.writeConfig(file(), config);

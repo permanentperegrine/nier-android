@@ -9,6 +9,9 @@
 
 namespace nx::nvn {
 
+// The screen's refreshes for each of the game's frames. Not more than fit in one: 40 fps at 60 Hz are 1.5, and two of them would hold the game at 30.
+inline uint64_t refreshes_in(uint64_t period, uint64_t refresh) { return refresh ? (period + period / 20) / refresh : 0; }
+
 // When to ask for a picture on a screen with several refreshes for each (120 Hz): in line alone, the next would come one refresh
 // after it if it was there. Times in ns of the monotonic clock.
 class ScreenSlots {
@@ -34,7 +37,7 @@ public:
     };
     void refresh(uint64_t ns) { refresh_ = ns; }
     void shown(uint64_t at, uint64_t meant);  // a picture came on the screen; meant for this refresh (0: none)
-    int refreshes(uint64_t period) const { return refresh_ ? int((period + refresh_ / 2) / refresh_) : 0; }  // for each of the game's
+    int refreshes(uint64_t period) const { return int(refreshes_in(period, refresh_)); }
     Times next(uint64_t now, uint64_t period, bool between);
     uint64_t lead() const { return lead_; }
 

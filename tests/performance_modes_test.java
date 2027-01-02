@@ -14,14 +14,35 @@ final class PerformanceModesTest {
     }
 
     public static void main(String[] args) {
-        String[] modes = {PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BALANCED, PerformanceModes.SMOOTH, PerformanceModes.FULL};
+        String[] modes = {PerformanceModes.STANDARD, PerformanceModes.BATTERY, PerformanceModes.BATTERY_FRAMES, PerformanceModes.BALANCED, PerformanceModes.SMOOTH, PerformanceModes.FULL};
         Map<String, String> now = new HashMap<>();
         for (String from : modes)
             for (String to : modes) {
-                now.putAll(PerformanceModes.settings(from));
-                now.putAll(PerformanceModes.settings(to));
-                check(PerformanceModes.of(now).equals(to), from + " to " + to + " leaves nothing behind");
+                now.put("NX_FPS_CAP", "60");
+                now.put("NX_FRAME_GEN", "0");
+                PerformanceModes.set(now, from);
+                PerformanceModes.set(now, to);
+                boolean frames = to.equals(PerformanceModes.BATTERY_FRAMES);
+                check(PerformanceModes.of(now).equals(to) && now.get("NX_FPS_CAP").equals(frames ? "40" : "60") && now.get("NX_FRAME_GEN").equals(frames ? "1" : "0")
+                        && now.containsKey("FPS_CAP_BEFORE_SAVER") == frames, from + " to " + to + " leaves nothing behind");
             }
+        // Changed by the player in that mode: the other one comes back, and the changed one stays.
+        now.clear();
+        now.put("NX_FPS_CAP", "30");
+        PerformanceModes.set(now, PerformanceModes.BATTERY_FRAMES);
+        check("30".equals(now.get("FPS_CAP_BEFORE_SAVER")) && "0".equals(now.get("FRAME_GEN_BEFORE_SAVER")), "the player's own are kept");
+        now.put("NX_FPS_CAP", "60");
+        PerformanceModes.chosen(now, "NX_FPS_CAP");
+        check(!PerformanceModes.of(now).equals(PerformanceModes.BATTERY_FRAMES), "another frame rate: no longer that mode");
+        PerformanceModes.set(now, PerformanceModes.BATTERY_FRAMES);
+        PerformanceModes.set(now, PerformanceModes.FULL);
+        check("60".equals(now.get("NX_FPS_CAP")) && "0".equals(now.get("NX_FRAME_GEN")), "and it is what comes back");
+        now.put("NX_FPS_CAP", "40");
+        now.put("NX_FRAME_GEN", "1");
+        PerformanceModes.set(now, PerformanceModes.BALANCED);
+        check("40".equals(now.get("NX_FPS_CAP")) && "1".equals(now.get("NX_FRAME_GEN")), "the other modes leave both alone");
+        PerformanceModes.set(now, PerformanceModes.BATTERY);
+        check(PerformanceModes.of(now).equals(PerformanceModes.BATTERY) && "40".equals(now.get("NX_FPS_CAP")), "the plain one is that one");
         now.put("NX_KEEP_UPLOADS", "0");
         check(PerformanceModes.of(now).equals(PerformanceModes.OWN), "one changed: the player's own");
         check(PerformanceModes.of(new HashMap<String, String>()).equals(PerformanceModes.OWN), "nothing known: none of them");
@@ -44,7 +65,7 @@ final class PerformanceModesTest {
             now.put(PerformanceModes.SHOW_LESS, "0");
             if (both) now.put(PerformanceModes.HOLD, "2");
             // BATTERY without NX_SHOW_LESS is what BALANCED was up to 1.1.
-            check(PerformanceModes.additions(now).size() == (both || m.equals(PerformanceModes.BATTERY) ? 2 : less ? 1 : 0), m + " as it was");
+            check(PerformanceModes.additions(now).size() == (both || m.startsWith(PerformanceModes.BATTERY) ? 2 : less ? 1 : 0), m + " as it was");
             now.put("NX_KEEP_UPLOADS", "1");
             check(PerformanceModes.additions(now).isEmpty(), m + ", changed: left alone");
         }

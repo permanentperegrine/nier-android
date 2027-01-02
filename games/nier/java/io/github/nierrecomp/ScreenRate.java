@@ -22,6 +22,7 @@ final class ScreenRate {
     private final Activity game;
     private final Handler clock;
     private int wanted, tries;
+    private boolean able;   // the screen has such a rate
     private float last;     // the rate that the log has
     private String limits;  // the system's, as they were
     private final Runnable look = new Runnable() {
@@ -87,6 +88,7 @@ final class ScreenRate {
                 if (m.getPhysicalWidth() != now.getPhysicalWidth() || m.getPhysicalHeight() != now.getPhysicalHeight()) continue;
                 if (Math.abs(m.getRefreshRate() - hz) < 4 && (best == null || Math.abs(m.getRefreshRate() - hz) < Math.abs(best.getRefreshRate() - hz))) best = m;
             }
+            able = best != null;
             final int id = hz > 60 && best != null ? best.getModeId() : 0;  // 0: no wish, as before
             WindowManager.LayoutParams a = game.getWindow().getAttributes();
             if (a.preferredDisplayModeId != id) {
@@ -109,7 +111,7 @@ final class ScreenRate {
         final boolean saving = power != null && power.isPowerSaveMode();
         Live.log(String.format(Locale.ROOT, "screen: %d Hz wanted, it runs at %.2f; battery saver %s, the system's limits %s", wanted, hz,
                 saving ? "on" : "off", limits()));
-        final boolean allowed = !saving && highest() > wanted - 10;
+        final boolean allowed = able && !saving && highest() > wanted - 10;
         if (hz < wanted - 10 && allowed && tries < 2) {
             tries++;
             Live.log("screen: the wish taken back and made again, " + tries);
@@ -120,7 +122,11 @@ final class ScreenRate {
             clock.postDelayed(again, tries == 1 ? 700 : 3000);  // the second time the system has time to raise it by itself
             return;
         }
-        if (hz > wanted - 10 || !"1".equals(Launcher.readConfig(new File(Launcher.dataDir(), "config.txt")).get("NX_FRAME_GEN"))) return;
+        if (hz > wanted - 10 || !able) return;
+        final java.util.Map<String, String> config = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt"));
+        if (!"1".equals(config.get("NX_FRAME_GEN"))) return;
+        // Who saves battery with both is not to turn the system's off: the game runs at 40 fps then.
+        if (saving && PerformanceModes.of(config).equals(PerformanceModes.BATTERY_FRAMES)) return;
         Toast.makeText(game, allowed
                 ? Lang.t("Generación de fotogramas: la pantalla sigue a 60 Hz. Reinicia el juego para pasar a 120 Hz.",
                         "Frame generation: the screen still runs at 60 Hz. Restart the game to switch to 120 Hz.")
