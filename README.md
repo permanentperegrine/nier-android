@@ -58,8 +58,10 @@ It dims while the game is paused, in a menu or in a cutscene. The changes go thr
    `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
    file, about 2.4 GB, while it writes; a `.nsz` / `.xcz` can need about 12 GB more until it ends, to unpack it) and translates its shaders for your GPU. Once.
 5. On an AYN Thor with the Snapdragon 8 Gen 2, the right performance mode is turned on by itself (from 1.0.1 on). On a similar device, set **Performance → Performance mode** to "Balanced" and the **Frame rate** to 60 (up to 1.1: **Speed settings** to "AYN Thor and similar").
-6. Optional, on an Adreno or Mali GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On an Adreno 740 (Snapdragon 8 Gen 2) the
-   app recommends [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases), which this fork was tested with most. The system's driver works there too.
+6. Optional, on an Adreno or Mali GPU: **Game setup → GPU driver → Import driver** takes a custom GPU driver (a `.zip`). On a Snapdragon device (Adreno 6xx, 7xx or
+   8xx but the 710 and 720, Android 11 or newer) the app offers to download and install [PurpleVK](https://github.com/MrPurple666/purple-turnip/releases) itself, at each start until you have a
+   driver or choose **Don't show again**. This fork was tested with it most, on an Adreno 740; other GPUs are untested with it. The system's driver works there too. That
+   download is the only thing that the app uses the internet for.
    On a Mali GPU it takes [MaliSX2](https://github.com/bmdhacks/malisx2/releases) (experimental, not tested with the game yet). On a Pixel use 0.7.3 or newer: older ones make the phone restart.
 7. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
 
