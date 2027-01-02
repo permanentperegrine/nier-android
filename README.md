@@ -114,7 +114,7 @@ Then copy `private\nier\exefs`, `private\nier\extract\romfs` and `private\nier\s
 
 Resolution (360p to 1080p), fullscreen (stretch), graphics (texture detail; starts at medium on a Snapdragon 8 Gen 2, 8s Gen 4, 8 Gen 3 or newer 8-series chip, else at low), 30 or 60 fps, shadows, minimum dynamic
 resolution, bloom, FPS counter, touch controls (size, opacity, a layout editor with L3/R3), touch stick
-and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle language, mods (install a `.zip` with a
+and camera sensitivity, gamepad layout (Nintendo or Xbox; an AYN Thor starts with the one that its buttons show), text and subtitle language, mods (install a `.zip` with a
 `romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip for Adreno, MaliSX2 for Mali), save import/export, log export, and
 a home screen shortcut with a picture of your own. Settings that your device has no use for are not shown, such as those of the second screen on a phone with one.
 

@@ -87,7 +87,8 @@ import java.util.Map;
  *               detailed (2: the G-buffer pass is cut, so that the log names a few draws; more work for the GPU)
  *   GPU at full clock  off (default) or on (NX_GPU_TURBO=1: hotter; the runtime puts the normal clocks back when off)
  *   gamepad     physical controller buttons by position, Nintendo (NX_GAMEPAD_LAYOUT=0, default: the bottom button is
- *               B) or by label, Xbox / PC (1: the bottom button is A)
+ *               B) or by label, Xbox / PC (1: the bottom button is A). On an AYN Thor by label is the default, and is what
+ *               gives Nintendo's layout there (ThorSettings.byLetter)
  * They are shown by category (CATEGORIES), here and in the menu during play. Here each has a tab, in the look of the game's
  * menu (MenuLook): its settings are on the left, and the choices of the selected one on the right. "Advanced performance" and
  * "Developer options" are below the settings of the tabs "Performance" and "Game and app".
@@ -465,6 +466,21 @@ public class Launcher extends Activity {
     private static boolean takesDriver() { return adreno() || mali(); }
 
     /** Every setting, each at its default; for the menu during play too (GameMenu). */
+    static boolean byLetter;  // ThorSettings.byLetter of this device, since lookAtButtons
+
+    /** To be called before allOptions(). */
+    static void lookAtButtons(Context c) {
+        byLetter = ThorSettings.byLetter(Build.MANUFACTURER, Build.MODEL, buttonStyle(c));
+    }
+
+    private static String buttonStyle(Context c) {
+        try {
+            return android.provider.Settings.System.getString(c.getContentResolver(), ThorSettings.STYLE);
+        } catch (RuntimeException e) {  // not for apps, on some version of the system
+            return null;
+        }
+    }
+
     static List<Option> allOptions() {
         List<Option> options = new ArrayList<>();
         options.add(new Option(SKIP, "Abrir el juego directamente", "Skip this launcher", new String[] {"0", "1"},
@@ -566,10 +582,13 @@ public class Launcher extends Activity {
                 new String[] {"50", "75", "100", "125", "150", "200", "250"},
                 new String[] {"50%", "75%", "100%", "125%", "150%", "200%", "250%"},
                 new String[] {"50%", "75%", "100%", "125%", "150%", "200%", "250%"}, 2));
+        // By position or by letter. What that comes to is the other way round where the right button reports A (ThorSettings.byLetter).
+        String[] nintendo = {"Nintendo (A a la derecha, B abajo)", "Nintendo (A right, B down)"},
+                xbox = {"Xbox / PC (A abajo, B a la derecha)", "Xbox / PC (A down, B right)"};
         options.add(new Option("NX_GAMEPAD_LAYOUT", "Botones del mando físico", "Physical gamepad buttons",
                 new String[] {"0", "1"},
-                new String[] {"Nintendo (A a la derecha, B abajo)", "Xbox / PC (A abajo, B a la derecha)"},
-                new String[] {"Nintendo (A right, B down)", "Xbox / PC (A down, B right)"}, 0));
+                new String[] {byLetter ? xbox[0] : nintendo[0], byLetter ? nintendo[0] : xbox[0]},
+                new String[] {byLetter ? xbox[1] : nintendo[1], byLetter ? nintendo[1] : xbox[1]}, byLetter ? 1 : 0));
         options.add(new Option("NX_UPLOAD_RING_MB", "Buffer de carga GPU (Streaming)", "GPU upload buffer (Streaming)",
                 new String[] {"auto", "64", "128", "256"},
                 new String[] {"Automático (según la RAM)", "64 MB (Dispositivos 4-6 GB)",
@@ -740,6 +759,7 @@ public class Launcher extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        lookAtButtons(this);
         options.addAll(allOptions());
         tab = state == null ? -1 : state.getInt("tab", -1);  // -1: refresh() picks one
         if (state != null && state.getIntArray("rows") != null) selected = state.getIntArray("rows");
@@ -2456,6 +2476,8 @@ public class Launcher extends Activity {
         }
         sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         sb.append("Chip: ").append(soc()).append(" (").append(Build.BOARD).append(")\n");
+        if (ThorSettings.thor(Build.MANUFACTURER, Build.MODEL))
+            sb.append("Controller style (").append(ThorSettings.STYLE).append("): ").append(buttonStyle(c)).append('\n');
         sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Date: ").append(new java.util.Date()).append('\n');
         storageLines(c, sb);

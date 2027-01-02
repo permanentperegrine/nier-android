@@ -32,9 +32,24 @@ final class ThorSettings {
      * Snapdragon 865, which is too slow for them.
      */
     static boolean fits(String maker, String model, String board, String soc) {
-        String name = lower(maker) + " " + lower(model);
-        return name.contains("ayn") && name.contains("thor") && adreno740(board, soc);
+        return thor(maker, model) && adreno740(board, soc);
     }
+
+    /** An AYN Thor with any chip: all have the same buttons, A on the right and B at the bottom. */
+    static boolean thor(String maker, String model) {
+        String name = lower(maker) + " " + lower(model);
+        return name.contains("ayn") && name.contains("thor");
+    }
+
+    /** AYN's system setting (Settings.System) for the controller style: 1 Xbox, 0 its own. Of a game with a style of its own, that one. */
+    static final String STYLE = "flip_button_layout";
+
+    /**
+     * Whether the buttons of the device itself are to be taken by their letters (NX_GAMEPAD_LAYOUT=1) when the player has not chosen. In
+     * AYN's own style the right button reports A, as it says; any other controller, and a Thor in the Xbox style, reports B there.
+     * @param style STYLE's value, null: there is none, or it cannot be read
+     */
+    static boolean byLetter(String maker, String model, String style) { return thor(maker, model) && !"1".equals(style); }
 
     /** The Snapdragon 8 Gen 2, and so an Adreno 740: the GPU that this was played with, on the driver PurpleVK. */
     static boolean adreno740(String board, String soc) { return lower(board).contains("kalama") || lower(soc).contains("8550"); }

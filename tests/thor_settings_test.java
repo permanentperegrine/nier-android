@@ -41,6 +41,10 @@ final class ThorSettingsTest {
         check(ThorSettings.adreno740("kalama", "") && ThorSettings.adreno740("", "SM8550"), "its GPU, in any device");
         check(!ThorSettings.adreno740("parrot", "SM7435") && !ThorSettings.adreno740(null, null), "not another GPU");
 
+        check(ThorSettings.byLetter("AYN", "AYN Thor", "0") && ThorSettings.byLetter("AYN", "AYN Thor", null), "a Thor's buttons by their letters");
+        check(!ThorSettings.byLetter("AYN", "AYN Thor", "1"), "by position with the system's Xbox style");
+        check(!ThorSettings.byLetter("AYN", "Odin2", "0") && !ThorSettings.byLetter("samsung", "SM-S911B", null) && !ThorSettings.byLetter(null, null, null), "by position on any other device");
+
         boolean strong = true;
         for (String soc : new String[] {"SM8550", "QCS8550", "SM8550-AC", "SM8735", "SM8650", "SM8650-AC", "SM8845", "SM8750", "SM8750-AB", "SM8850"}) strong &= ThorSettings.strong("", soc);
         check(strong && ThorSettings.strong("kalama", null), "medium graphics from a Snapdragon 8 Gen 2 on");

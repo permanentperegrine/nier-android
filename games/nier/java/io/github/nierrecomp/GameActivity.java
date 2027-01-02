@@ -95,6 +95,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
         if (card && !GameFiles.ready(romfs)) toLauncher(false);  // Android can open this screen again without the launcher
         java.util.Map<String, String> config = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt"));
         backMenu = !"0".equals(config.get("NX_BACK_MENU"));
+        Launcher.lookAtButtons(this);
         Lang.gameTexts(config.get("language"));
         try {
             android.system.Os.setenv("NX_BACK_MENU", backMenu ? "1" : "0", true);  // the runtime then leaves Back to us
@@ -103,6 +104,7 @@ public class GameActivity extends NativeActivity implements DisplayManager.Displ
             android.system.Os.setenv("NX_EDGE_MENU", "1", true);  // and tells a swipe from the right edge (onEdgeSwipe)
             // Its default goes by the GPU; a line in config.txt counts more. Without one: started past the launcher after an update.
             if (!config.containsKey("NX_UPSCALE")) android.system.Os.setenv("NX_UPSCALE", Launcher.adreno() ? "3" : "0", true);
+            if (!config.containsKey("NX_GAMEPAD_LAYOUT")) android.system.Os.setenv("NX_GAMEPAD_LAYOUT", Launcher.byLetter ? "1" : "0", true);
             // Saved on another device, and not shown on this one (Device): as if it had never been chosen.
             if (!Launcher.adreno()) android.system.Os.setenv("NX_IMAGE_STORAGE", "1", true);
         } catch (android.system.ErrnoException e) {
