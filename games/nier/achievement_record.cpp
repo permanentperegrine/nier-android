@@ -17,7 +17,6 @@
 #include <nx/runtime.h>
 
 #include "achievement_save.h"
-#include "achievement_scan.h"
 #include "gear_use.h"
 #include "item_use.h"
 #include "live_scan.h"
@@ -36,7 +35,7 @@ constexpr int kNumbers = 47;
 
 // Offsets in update 1.0.3.
 constexpr uint64_t kUnlock = 0x9a6ad8;    // unlock(object, user, number): what all the others end in
-constexpr uint64_t kAsk = 0x9a6be8;       // whether it is unlocked, with the same arguments
+constexpr uint64_t kAsk = 0x9a6be8;       // whether it is unlocked, with the same arguments: on Switch always no
 constexpr uint64_t kPlain = 0x857490;     // unlock(number)
 constexpr uint64_t kCounted = 0x857590;   // one more of what is counted for (number)
 constexpr uint64_t kObject = 0x12c5060;   // where the object's address is
@@ -122,7 +121,7 @@ std::string where(uint64_t a) {
     return s;
 }
 
-// The object that the game's calls go on to: 0 when this version of the game has none.
+// The object that the game's calls go on to. In update 1.0.3 it is only ever set to none (main+856d50), so nothing is kept.
 uint64_t platform_object() {
     const uint64_t object = get<uint64_t>(get<uint64_t>(g_main->base + kObject));
     return object ? get<uint64_t>(object + 0x50) : 0;
@@ -140,24 +139,6 @@ std::string counters() {
     std::string s;
     for (uint8_t v : b) s += (s.empty() ? "" : " ") + std::to_string(v);
     return s + ", kinds of fish " + std::to_string(kinds_of_fish(data));
-}
-
-// Every place in the code that unlocks one: whether the listener misses any, and where the story's are.
-void report_sites(Out& out) {
-    std::vector<uint32_t> text(g_main->info->text_size / 4);
-    const uint64_t base = g_main->base + g_main->info->text, m = g_main->base;
-    if (!read_memory(base, text.data(), text.size() * 4)) return;
-    // The first instruction of these is the listener's jump by now, which is no matter here.
-    const auto sites = find_sites(base, text.data(), text.size(), {{m + kUnlock, 2}, {m + kPlain, 0}, {m + kCounted, 0}, {m + kAsk, 2}});
-    for (const Site& s : sites) out.line("site %s calls %s number %d", where(s.at).c_str(), where(s.to).c_str(), s.number);
-    // Also as addresses in the tables: scripts may reach them that way.
-    const uint64_t from = (m + g_main->info->ro + 7) & ~uint64_t(7), to = m + g_main->info->data + g_main->info->data_size;
-    std::vector<uint64_t> data((to - from) / 8);
-    read_memory(from, data.data(), data.size() * 8);
-    for (size_t k = 0; k < data.size(); k++)
-        for (uint64_t f : {kUnlock, kAsk, kPlain, kCounted, uint64_t(0x8576b0)})
-            if (data[k] == m + f) out.line("table %s has %s", where(from + k * 8).c_str(), where(data[k]).c_str());
-    out.line("sites: %zu", sites.size());
 }
 
 // The save as the game has it, and what it proves; the marks of the story when they changed, to learn which mean what.
@@ -214,7 +195,6 @@ void run() {
         out.line("goes on to: %s, table %s, unlock %s, ask %s; the word that stops it: %d", where(p).c_str(), where(table).c_str(),
                  where(table ? get<uint64_t>(table + 0x18) : 0).c_str(), where(table ? get<uint64_t>(table + 0x20) : 0).c_str(),
                  get<int32_t>(get<uint64_t>(g_main->base + kSkip)));
-        report_sites(out);
     }
     g_want = true;
     std::map<uint32_t, bool> seen;

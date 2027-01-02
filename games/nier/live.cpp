@@ -43,6 +43,7 @@
 #include "map_store.h"
 #include "marker_quest.h"
 #include "menu_symbols.h"
+#include "misc_picture.h"
 #include "achievement_record.h"
 #include "movie_rate.h"
 #include "nvn/nvn_frame_rows.h"
@@ -1595,6 +1596,28 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_io_github_nierrecomp_Live_symbols(J
     if (p.ink.empty()) return nullptr;
     jbyteArray out = env->NewByteArray(jsize(p.ink.size()));
     if (out) env->SetByteArrayRegion(out, 0, jsize(p.ink.size()), reinterpret_cast<const jbyte*>(p.ink.data()));
+    return out;
+}
+
+// The achievements' pictures (misc_picture.h): the one with this number as ARGB, its width and height in `size`; null when there is
+// none. All are read at the first call, which takes a while; -1 lets go of them. From one thread at a time.
+extern "C" JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Live_trophy(JNIEnv* env, jclass, jint number, jintArray size) {
+    static std::map<int, nier::live::MiscPicture> all;
+    static bool read = false;
+    if (number < 0) return all.clear(), read = false, nullptr;
+    if (!read) {
+        read = true;
+        std::string why;
+        const uint64_t from = nx::plat::monotonic_ns();
+        all = nier::live::trophy_pictures(nx::romfs_dir(), why);
+        nx::log("achievements: %zu pictures in the game's files, %s, in %llu ms", all.size(), why.c_str(), (unsigned long long)((nx::plat::monotonic_ns() - from) / 1000000));
+    }
+    const auto it = all.find(number);
+    if (it == all.end()) return nullptr;
+    const jint wh[2] = {it->second.width, it->second.height};
+    env->SetIntArrayRegion(size, 0, 2, wh);
+    jintArray out = env->NewIntArray(jsize(it->second.argb.size()));
+    if (out) env->SetIntArrayRegion(out, 0, jsize(it->second.argb.size()), reinterpret_cast<const jint*>(it->second.argb.data()));
     return out;
 }
 
